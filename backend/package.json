@@ -1,0 +1,26 @@
+{
+  "name": "otms-backend",
+  "version": "2.0.0",
+  "description": "Otto Transport Management System (OTMS) V2 \u2013 REST API",
+  "private": true,
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch --env-file=.env src/server.js",
+    "test": "node --test \"tests/**/*.test.js\"",
+    "check:syntax": "node scripts/check-syntax.js",
+    "check:sheets": "node --env-file=.env scripts/check-sheets.js",
+    "create-admin": "node --env-file=.env scripts/create-admin.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "express-rate-limit": "^7.5.0",
+    "google-auth-library": "^9.15.0",
+    "googleapis": "^144.0.0",
+    "helmet": "^8.0.0"
+  }
+}

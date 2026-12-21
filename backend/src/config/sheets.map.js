@@ -1,0 +1,157 @@
+'use strict';
+
+/**
+ * Map of every Google Sheets tab the backend uses.
+ *
+ * Column names here MUST match row 1 of each tab exactly. The repository
+ * reads the live header row and maps fields by name, so column ORDER in the
+ * sheet does not matter, but spelling does.
+ *
+ * kind:
+ *   'master'      – reference data (vehicles, drivers, …)
+ *   'transaction' – one row per event
+ *   'system'      – created and used only by the backend
+ *   'report'      – calculated by the backend / formulas; never written by the API
+ *
+ * idPrefix / idPad: new IDs look like `${idPrefix}-${number padded to idPad}`,
+ * matching the format already used in the sheet (e.g. VEH-0001).
+ */
+
+/** Columns the backend adds to every writable tab (appended at the right-hand end). */
+const SYSTEM_COLUMNS = Object.freeze([
+  'Created_At',
+  'Created_By',
+  'Updated_At',
+  'Updated_By',
+  'Is_Deleted',
+  'Version',
+]);
+
+const TABS = Object.freeze({
+  // ---------- Master data ----------
+  vehicles: {
+    tab: 'Vehicle_Master', kind: 'master', idColumn: 'Vehicle_ID', idPrefix: 'VEH', idPad: 4,
+    columns: ['Vehicle_ID', 'Vehicle_No', 'Vehicle_Type', 'Fuel_Type', 'Capacity', 'Make_Model',
+      'Registration_Date', 'Status', 'Vehicle_Ageing', 'Notes'],
+  },
+  drivers: {
+    tab: 'Driver_Master', kind: 'master', idColumn: 'Driver_ID', idPrefix: 'DRV', idPad: 4,
+    columns: ['Driver_ID', 'Employee_ID', 'Driver_Name', 'Mobile', 'License_No', 'License_Expiry',
+      'Employment_Type', 'Status'],
+  },
+  routes: {
+    tab: 'Route_Master', kind: 'master', idColumn: 'Route_ID', idPrefix: 'RTE', idPad: 4,
+    columns: ['Route_ID', 'Route_Name', 'From_Location', 'To_Location', 'Standard_KM', 'Route_Type', 'Status'],
+  },
+  vendors: {
+    tab: 'Vendor_Master', kind: 'master', idColumn: 'Vendor_ID', idPrefix: 'VEN', idPad: 4,
+    columns: ['Vendor_ID', 'Vendor_Name', 'Vendor_Category', 'Address', 'GSTIN', 'Status'],
+  },
+  fuelCards: {
+    tab: 'Fuel_Card_Master', kind: 'master', idColumn: 'Card_ID', idPrefix: 'FCD', idPad: 4,
+    columns: ['Card_ID', 'Card_Reference', 'Card_Type', 'Vehicle_ID', 'Vehicle_No', 'Valid_From',
+      'Valid_To', 'Status', 'Notes'],
+  },
+  users: {
+    tab: 'User_Master', kind: 'master', idColumn: 'User_ID', idPrefix: 'USR', idPad: 4,
+    // Profile and role only. Password hashes are NEVER stored in this workbook.
+    columns: ['User_ID', 'Username', 'Display_Name', 'Role', 'Status', 'Email', 'Notes'],
+  },
+  otSlabs: {
+    tab: 'OT_Slab_Master', kind: 'master', idColumn: 'Slab_ID', idPrefix: 'OT', idPad: 3,
+    columns: ['Slab_ID', 'OT_Category', 'From_Hours', 'To_Hours', 'Rate_Type', 'OT_Rate', 'Currency',
+      'Effective_From', 'Effective_To', 'Status', 'Remarks'],
+  },
+
+  // ---------- Transactions ----------
+  trips: {
+    tab: 'Trip_Transactions', kind: 'transaction', idColumn: 'Trip_ID', idPrefix: 'TRP', idPad: 6,
+    columns: ['Trip_ID', 'Trip_Date', 'Vehicle_No', 'Driver_Name', 'Route_Name', 'Start_KM', 'Closing_KM',
+      'Total_KM', 'Trip_Type', 'Employees_Travelled', 'Start_Time', 'End_Time', 'Driver_ID', 'Vehicle_ID',
+      'Route_ID', 'Entered_By_User_ID', 'Entry_Timestamp', 'Remarks'],
+  },
+  fuel: {
+    tab: 'Fuel_Transactions', kind: 'transaction', idColumn: 'Fuel_ID', idPrefix: 'FUL', idPad: 6,
+    columns: ['Vendor_ID', 'Bunk_Vendor_Name', 'Fuel_ID', 'Fuel_Card_ID', 'Transaction_Date', 'Driver_ID',
+      'Driver_Name', 'Vehicle_ID', 'Vehicle_No', 'Vehicle_Type', 'Odometer_KM', 'Product_Type', 'Quantity',
+      'Rate_Per_Unit', 'Total_Amount', 'Invoice_Receipt_No', 'Attachment_URL', 'Entered_By_User_ID', 'Remarks'],
+  },
+  maintenance: {
+    tab: 'Maintenance_Transactions', kind: 'transaction', idColumn: 'Maintenance_ID', idPrefix: 'MNT', idPad: 6,
+    columns: ['Maintenance_ID', 'Maintenance_Date', 'Bill_No', 'Bill_Date', 'Vendor_ID', 'Vendor_Name',
+      'Vehicle_ID', 'Vehicle_No', 'Odometer_KM', 'Driver_ID', 'Driver_Name', 'Work_Category',
+      'Work_Description', 'Spare_Amount', 'Labour_Amount', 'Other_Amount', 'Total_Amount', 'Attachment_URL',
+      'Entered_By_User_ID', 'Remarks'],
+  },
+  fastag: {
+    tab: 'FASTag_Transactions', kind: 'transaction', idColumn: 'FASTag_Transaction_ID', idPrefix: 'FTG', idPad: 6,
+    columns: ['FASTag_Transaction_ID', 'Transaction_Date', 'Vehicle_ID', 'Vehicle_No_Snapshot', 'FASTag_Card_ID',
+      'Plaza_Name', 'Plaza_Location', 'Lane_ID', 'Toll_Amount', 'Transaction_Reference', 'Transaction_Status',
+      'Entered_By_User_ID', 'Remarks'],
+  },
+  food: {
+    tab: 'Food_Allowance', kind: 'transaction', idColumn: 'Food_ID', idPrefix: 'FOD', idPad: 6,
+    columns: ['Food_ID', 'Allowance_Date', 'Driver_ID', 'Driver_Name', 'Vehicle_ID', 'Vehicle_No',
+      'Allocation_Type', 'Route_ID', 'Purpose_Of_Work', 'Allowance_Amount', 'Entered_By_User_ID', 'Remarks'],
+  },
+  cleaning: {
+    tab: 'Cleaning_Transactions', kind: 'transaction', idColumn: 'Cleaning_ID', idPrefix: 'CLN', idPad: 6,
+    columns: ['Cleaning_ID', 'Cleaning_Date', 'Driver_ID', 'Driver_Name', 'Vehicle_ID', 'Vehicle_No', 'Route_ID',
+      'Cleaning_OK', 'Alcohol_Check_OK', 'Uniform_OK', 'Eligible', 'Entered_By_User_ID', 'Remarks'],
+  },
+  overtime: {
+    tab: 'OT_Transactions', kind: 'transaction', idColumn: 'OT_ID', idPrefix: 'OTX', idPad: 6,
+    columns: ['OT_ID', 'OT_Date', 'OT_Category', 'Driver_ID', 'Driver_Name', 'Vehicle_ID', 'Vehicle_No',
+      'Purpose_Conference_Name', 'From_Location', 'To_Location', 'Duty_Start_DateTime', 'Duty_End_DateTime',
+      'Normal_Duty_Hours', 'Actual_Duty_Hours', 'Eligible_OT_Hours', 'Applied_Slab_ID', 'Applied_Rate',
+      'Calculated_OT_Amount', 'Entered_By_User_ID', 'Remarks'],
+  },
+
+  // ---------- Reports (read-only through the API) ----------
+  cleaningSummary: {
+    tab: 'Cleaning_Monthly_Summary', kind: 'report', idColumn: null,
+    columns: ['Month', 'Driver_ID', 'Employee_ID', 'Driver_Name', 'Scheduled_Working_Days', 'Eligible_Days',
+      'Monthly_Fixed_Allowance', 'Daily_Rate', 'Payable_Amount'],
+  },
+
+  // ---------- System tabs (to be added to the spreadsheet) ----------
+  counters: {
+    tab: 'Counters', kind: 'system', idColumn: 'Counter_Key',
+    columns: ['Counter_Key', 'Prefix', 'Next_Number', 'Pad_Length', 'Updated_At'],
+  },
+  auditLog: {
+    tab: 'Audit_Log', kind: 'system', idColumn: 'Audit_ID',
+    columns: ['Audit_ID', 'Timestamp', 'User_ID', 'Action', 'Entity', 'Record_ID', 'Before_JSON',
+      'After_JSON', 'Request_ID'],
+  },
+  approvals: {
+    tab: 'Approvals', kind: 'system', idColumn: 'Approval_ID', idPrefix: 'APR', idPad: 6,
+    columns: ['Approval_ID', 'Entity', 'Record_ID', 'Requested_By', 'Requested_At', 'Status', 'Decided_By',
+      'Decided_At', 'Comment'],
+  },
+
+  // ---------- Login data: SEPARATE "OTMS Auth" spreadsheet (store: 'auth') ----------
+  // Shared ONLY with the service account. Never with people.
+  // Both tabs also carry the six system columns. Changes are not copied into
+  // Audit_Log row by row; the auth service logs login events instead.
+  credentials: {
+    tab: 'Credentials', kind: 'system', store: 'auth', audit: false,
+    idColumn: 'User_ID', idStrategy: 'provided',
+    columns: ['User_ID', 'Password_Hash', 'Password_Updated_At', 'Must_Change_Password', 'Failed_Attempts',
+      'Locked_Until', 'Last_Login_At'],
+  },
+  sessions: {
+    tab: 'Sessions', kind: 'system', store: 'auth', audit: false,
+    idColumn: 'Session_ID', idStrategy: 'uuid',
+    columns: ['Session_ID', 'User_ID', 'Token_Hash', 'Previous_Token_Hash', 'Rotated_At', 'Expires_At',
+      'Revoked_At', 'Revoke_Reason', 'Auth_Method', 'User_Agent', 'IP_Address'],
+  },
+});
+
+function getTab(entity) {
+  const def = TABS[entity];
+  if (!def) throw new Error(`Unknown entity "${entity}"`);
+  return def;
+}
+
+module.exports = { TABS, SYSTEM_COLUMNS, getTab };

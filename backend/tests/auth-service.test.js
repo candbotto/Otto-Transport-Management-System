@@ -1,0 +1,181 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createAuthFixture } = require('./helpers/authFixture');
+const { createAuthService } = require('../src/services/auth.service');
+const { createUsersService } = require('../src/modules/users/users.service');
+const { verifyAccessToken } = require('../src/auth/tokens');
+
+const PW = 'Test-pass-123';
+const meta = { ip: '127.0.0.1', userAgent: 'test', requestId: 'req-test' };
+
+function setup({ googleVerify = null } = {}) {
+  const f = createAuthFixture();
+  const authService = createAuthService({ db: f.db, config: f.config, clock: f.clock, passwordParams: f.passwordParams, googleVerify });
+  const usersService = createUsersService({ db: f.db, authService, clock: f.clock });
+  const claims = (r) => verifyAccessToken(r.accessToken, { secret: f.config.jwt.accessSecret, now: f.clock().getTime() });
+  return { ...f, authService, usersService, claims };
+}
+
+test('login with username or email (any case) returns tokens and profile', async () => {
+  const s = setup();
+  await s.addUser({ username: 'test.op', email: 'Test.Op@example.com', password: PW });
+  const r = await s.authService.login({ identifier: 'TEST.OP', password: PW, meta });
+  assert.equal(r.user.role, 'OPERATOR');
+  assert.ok(r.user.permissions.includes('trips:create'));
+  assert.match(r.refreshCookie.value, /^[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/);
+  assert.equal(s.claims(r).sub, r.user.id);
+  const r2 = await s.authService.login({ identifier: 'test.op@example.com', password: PW, meta });
+  assert.ok(r2.accessToken);
+  assert.deepEqual(s.auditActions().filter((a) => a.startsWith('LOGIN')), ['LOGIN_SUCCESS', 'LOGIN_SUCCESS']);
+});
+
+test('sessions store only a hash of the refresh token', async () => {
+  const s = setup();
+  await s.addUser({ password: PW });
+  const r = await s.authService.login({ identifier: 'test.user', password: PW, meta });
+  const raw = r.refreshCookie.value.split('.')[1];
+  const sheet = JSON.stringify([...s.auth.tabs.get('Sessions')]);
+  assert.ok(!sheet.includes(raw));
+});
+
+test('wrong password, unknown user, inactive user and no-password user all fail the same way', async () => {
+  const s = setup();
+  await s.addUser({ username: 'test.a', password: PW });
+  await s.addUser({ username: 'test.inactive', password: PW, status: 'Inactive' });
+  await s.addUser({ username: 'test.nopw' });
+  for (const [id, pw] of [['test.a', 'Wrong-pass-123'], ['nobody', PW], ['test.inactive', PW], ['test.nopw', PW]]) {
+    await assert.rejects(s.authService.login({ identifier: id, password: pw, meta }),
+      { code: 'UNAUTHORIZED', message: 'Incorrect username or password' }, id);
+  }
+});
+
+test('five wrong passwords lock the account for 15 minutes', async () => {
+  const s = setup();
+  await s.addUser({ password: PW });
+  for (let i = 0; i < 5; i += 1) {
+    await assert.rejects(s.authService.login({ identifier: 'test.user', password: 'Wrong-pass-1', meta }), { code: 'UNAUTHORIZED' });
+  }
+  await assert.rejects(s.authService.login({ identifier: 'test.user', password: PW, meta }), { code: 'ACCOUNT_LOCKED' });
+  s.advance(16 * 60 * 1000);
+  assert.ok((await s.authService.login({ identifier: 'test.user', password: PW, meta })).accessToken);
+});
+
+test('a user without a valid role cannot sign in', async () => {
+  const s = setup();
+  await s.addUser({ password: PW, role: 'Driver' });
+  await assert.rejects(s.authService.login({ identifier: 'test.user', password: PW, meta }), { code: 'FORBIDDEN' });
+});
+
+test('refresh rotates the token; the old one inside 60s is a harmless race, later it revokes the session', async () => {
+  const s = setup();
+  await s.addUser({ password: PW });
+  const first = await s.authService.login({ identifier: 'test.user', password: PW, meta });
+  const second = await s.authService.refresh({ cookieValue: first.refreshCookie.value, meta });
+  assert.notEqual(second.refreshCookie.value, first.refreshCookie.value);
+  assert.equal(s.claims(second).sid, s.claims(first).sid);
+
+  await assert.rejects(s.authService.refresh({ cookieValue: first.refreshCookie.value, meta }), { code: 'REFRESH_RACE' });
+  s.advance(2 * 60 * 1000);
+  await assert.rejects(s.authService.refresh({ cookieValue: first.refreshCookie.value, meta }), { code: 'UNAUTHORIZED' });
+  assert.ok(s.auditActions().includes('TOKEN_REUSE'));
+  // The stolen-token alarm also kills the legitimate (newer) token.
+  await assert.rejects(s.authService.refresh({ cookieValue: second.refreshCookie.value, meta }), { code: 'UNAUTHORIZED' });
+});
+
+test('refresh fails after logout, expiry, garbage, or user deactivation', async () => {
+  const s = setup();
+  const u = await s.addUser({ password: PW });
+  const a = await s.authService.login({ identifier: 'test.user', password: PW, meta });
+  await s.authService.logout({ cookieValue: a.refreshCookie.value, meta });
+  await assert.rejects(s.authService.refresh({ cookieValue: a.refreshCookie.value, meta }), { code: 'UNAUTHORIZED' });
+  await assert.rejects(s.authService.refresh({ cookieValue: 'garbage', meta }), { code: 'UNAUTHORIZED' });
+
+  const b = await s.authService.login({ identifier: 'test.user', password: PW, meta });
+  s.advance(8 * 24 * 60 * 60 * 1000);
+  await assert.rejects(s.authService.refresh({ cookieValue: b.refreshCookie.value, meta }), { code: 'UNAUTHORIZED' });
+
+  const c = await s.authService.login({ identifier: 'test.user', password: PW, meta });
+  const users = s.db.repo('users');
+  await users.update(u.User_ID, { Status: 'Inactive' }, { expectedVersion: 1 });
+  await assert.rejects(s.authService.refresh({ cookieValue: c.refreshCookie.value, meta }), { code: 'UNAUTHORIZED' });
+});
+
+test('resolveSession rejects revoked sessions and inactive users', async () => {
+  const s = setup();
+  await s.addUser({ password: PW, role: 'MANAGER' });
+  const r = await s.authService.login({ identifier: 'test.user', password: PW, meta });
+  const user = await s.authService.resolveSession(s.claims(r));
+  assert.equal(user.role, 'MANAGER');
+  await s.authService.logout({ cookieValue: r.refreshCookie.value, meta });
+  assert.equal(await s.authService.resolveSession(s.claims(r)), null);
+});
+
+test('temporary password forces a change; changing it revokes other sessions', async () => {
+  const s = setup();
+  const admin = { id: 'USR-ADMIN' };
+  const u = await s.addUser();
+  await s.authService.setTemporaryPassword({ targetUserId: u.User_ID, password: 'Temp-pass-123', actor: admin, meta });
+  const one = await s.authService.login({ identifier: 'test.user', password: 'Temp-pass-123', meta });
+  const two = await s.authService.login({ identifier: 'test.user', password: 'Temp-pass-123', meta });
+  assert.equal(one.user.mustChangePassword, true);
+  assert.equal(s.claims(one).mcp, true);
+
+  const actor = await s.authService.resolveSession(s.claims(one));
+  await assert.rejects(s.authService.changePassword({ user: actor, currentPassword: 'nope', newPassword: 'New-pass-4567', meta }), { code: 'VALIDATION_ERROR' });
+  await assert.rejects(s.authService.changePassword({ user: actor, currentPassword: 'Temp-pass-123', newPassword: 'weak', meta }), { code: 'VALIDATION_ERROR' });
+  const changed = await s.authService.changePassword({ user: actor, currentPassword: 'Temp-pass-123', newPassword: 'New-pass-4567', meta });
+  assert.equal(changed.user.mustChangePassword, false);
+  assert.equal(s.claims(changed).mcp, false);
+  assert.equal(await s.authService.resolveSession(s.claims(two)), null); // other session revoked
+  assert.ok(await s.authService.resolveSession(s.claims(one)));        // current kept
+  assert.ok((await s.authService.login({ identifier: 'test.user', password: 'New-pass-4567', meta })).accessToken);
+});
+
+test('google sign-in only for an existing active user with that email', async () => {
+  const s = setup({ googleVerify: async (c) => ({ email: c }) });
+  await s.addUser({ username: 'test.g', email: 'Test.G@example.com' });
+  const r = await s.authService.loginWithGoogle({ credential: 'test.g@example.com', meta });
+  assert.equal(r.user.username, 'test.g');
+  await assert.rejects(s.authService.loginWithGoogle({ credential: 'stranger@example.com', meta }), { code: 'UNAUTHORIZED' });
+  const off = setup();
+  await assert.rejects(off.authService.loginWithGoogle({ credential: 'x', meta }), { code: 'GOOGLE_LOGIN_DISABLED' });
+});
+
+test('users admin: create, unique names, role and status guards', async () => {
+  const s = setup();
+  const admin = await s.addUser({ username: 'test.admin', role: 'SUPER_ADMIN', password: PW });
+  const actor = { id: admin.User_ID };
+  const created = await s.usersService.create({ username: 'test.new', displayName: 'Test New', role: 'VIEWER', temporaryPassword: 'Temp-pass-123' }, { actor, meta });
+  assert.equal(created.id, 'USR-0002');
+  assert.equal(created.hasPassword, true);
+  assert.equal(created.mustChangePassword, true);
+  await assert.rejects(s.usersService.create({ username: 'TEST.NEW', displayName: 'Dup', role: 'VIEWER' }, { actor, meta }), { code: 'VALIDATION_ERROR' });
+
+  await assert.rejects(s.usersService.update(admin.User_ID, { role: 'VIEWER', expectedVersion: 1 }, { actor, meta }), { code: 'FORBIDDEN' });
+  await assert.rejects(s.usersService.update(admin.User_ID, { status: 'Inactive', expectedVersion: 1 }, { actor, meta }), { code: 'FORBIDDEN' });
+  const other = await s.addUser({ username: 'test.admin2', role: 'SUPER_ADMIN' });
+  const demoted = await s.usersService.update(other.User_ID, { role: 'MANAGER', expectedVersion: 1 }, { actor, meta });
+  assert.equal(demoted.role, 'MANAGER');
+  await assert.rejects(s.usersService.update(other.User_ID, { role: 'VIEWER', expectedVersion: 1 }, { actor, meta }), { code: 'CONFLICT' });
+
+  const list = await s.usersService.list();
+  assert.equal(list.length, 3);
+  assert.ok(list.every((u) => !('Password_Hash' in u) && !('passwordHash' in u)));
+});
+
+test('last active Super Admin cannot be removed', async () => {
+  const s = setup();
+  const a = await s.addUser({ username: 'test.sa', role: 'SUPER_ADMIN' });
+  await assert.rejects(s.usersService.update(a.User_ID, { status: 'Inactive', expectedVersion: 1 }, { actor: { id: 'USR-OTHER' }, meta }), { code: 'VALIDATION_ERROR' });
+});
+
+test('deactivating a user ends their sessions immediately', async () => {
+  const s = setup();
+  const admin = await s.addUser({ username: 'test.admin', role: 'SUPER_ADMIN' });
+  const u = await s.addUser({ username: 'test.target', password: PW });
+  const r = await s.authService.login({ identifier: 'test.target', password: PW, meta });
+  await s.usersService.update(u.User_ID, { status: 'Inactive', expectedVersion: 1 }, { actor: { id: admin.User_ID }, meta });
+  assert.equal(await s.authService.resolveSession(s.claims(r)), null);
+});

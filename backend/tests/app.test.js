@@ -1,0 +1,165 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createAuthFixture } = require('./helpers/authFixture');
+
+// HTTP-level tests need the npm dependencies (express etc.). They run in CI
+// and locally after `npm install`; elsewhere they are skipped.
+let createApp;
+try {
+  ({ createApp } = require('../src/app'));
+} catch {
+  createApp = null;
+}
+const skip = createApp ? false : 'dependencies not installed (run npm install)';
+const silent = { debug() {}, info() {}, warn() {}, error() {} };
+const PW = 'Test-pass-123';
+const ORIGIN = 'https://otms-test.example.com';
+
+async function withServer(fn) {
+  const f = createAuthFixture();
+  const app = createApp({ config: f.config, db: f.db, logger: silent, googleVerify: null, passwordParams: f.passwordParams, clock: f.clock });
+  const server = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = (path, { method = 'GET', body, token, cookie, headers = {} } = {}) => fetch(`${base}${path}`, {
+    method,
+    headers: {
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(cookie ? { Cookie: cookie } : {}),
+      ...headers,
+    },
+    body: body ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
+  });
+  const login = async (username) => {
+    const res = await call('/api/v1/auth/login', { method: 'POST', body: { username, password: PW } });
+    const json = await res.json();
+    const setCookie = res.headers.getSetCookie().find((c) => c.startsWith('otms_rt=')) || '';
+    return { res, json, setCookie, cookie: setCookie.split(';')[0], token: json.data && json.data.accessToken };
+  };
+  try { await fn({ call, login, f }); } finally { await new Promise((r) => server.close(r)); }
+}
+
+test('health, 404, CORS and bad JSON', { skip }, async () => {
+  await withServer(async ({ call }) => {
+    const h = await call('/api/v1/health');
+    assert.equal(h.status, 200);
+    assert.equal((await h.json()).data.status, 'ok');
+    assert.equal(h.headers.get('x-powered-by'), null);
+    assert.equal(h.headers.get('x-content-type-options'), 'nosniff');
+    assert.ok(h.headers.get('x-request-id'));
+
+    const nf = await call('/api/v1/nope');
+    assert.equal(nf.status, 404);
+    assert.equal((await nf.json()).error.code, 'NOT_FOUND');
+
+    const ok = await call('/api/v1/health', { headers: { Origin: ORIGIN } });
+    assert.equal(ok.headers.get('access-control-allow-origin'), ORIGIN);
+    assert.equal(ok.headers.get('access-control-allow-credentials'), 'true');
+    const bad = await call('/api/v1/health', { headers: { Origin: 'https://evil.example.com' } });
+    assert.equal(bad.status, 403);
+
+    const json = await call('/api/v1/auth/login', { method: 'POST', body: '{bad' });
+    assert.equal(json.status, 400);
+    assert.equal((await json.json()).error.code, 'INVALID_JSON');
+  });
+});
+
+test('login sets an HttpOnly refresh cookie scoped to /api/v1/auth', { skip }, async () => {
+  await withServer(async ({ login, f, call }) => {
+    await f.addUser({ username: 'test.op', password: PW });
+    const r = await login('test.op');
+    assert.equal(r.res.status, 200);
+    assert.ok(r.token);
+    assert.equal(r.json.data.user.role, 'OPERATOR');
+    assert.match(r.setCookie, /HttpOnly/i);
+    assert.match(r.setCookie, /Path=\/api\/v1\/auth/);
+    assert.match(r.setCookie, /SameSite=Lax/i);
+    assert.equal(r.res.headers.get('cache-control'), 'no-store');
+
+    const wrong = await call('/api/v1/auth/login', { method: 'POST', body: { username: 'test.op', password: 'Wrong-pass-1' } });
+    assert.equal(wrong.status, 401);
+    const extra = await call('/api/v1/auth/login', { method: 'POST', body: { username: 'a', password: 'b', admin: true } });
+    assert.equal(extra.status, 400);
+  });
+});
+
+test('me, refresh (needs app header) and logout', { skip }, async () => {
+  await withServer(async ({ login, f, call }) => {
+    await f.addUser({ username: 'test.op', password: PW });
+    const r = await login('test.op');
+
+    assert.equal((await call('/api/v1/auth/me')).status, 401);
+    const me = await call('/api/v1/auth/me', { token: r.token });
+    assert.equal(me.status, 200);
+    assert.equal((await me.json()).data.username, 'test.op');
+
+    const noHeader = await call('/api/v1/auth/refresh', { method: 'POST', cookie: r.cookie });
+    assert.equal(noHeader.status, 403);
+    const refreshed = await call('/api/v1/auth/refresh', { method: 'POST', cookie: r.cookie, headers: { 'X-Requested-With': 'OTMS' } });
+    assert.equal(refreshed.status, 200);
+    const newCookie = refreshed.headers.getSetCookie().find((c) => c.startsWith('otms_rt=')).split(';')[0];
+    assert.notEqual(newCookie, r.cookie);
+
+    const out = await call('/api/v1/auth/logout', { method: 'POST', cookie: newCookie, headers: { 'X-Requested-With': 'OTMS' } });
+    assert.equal(out.status, 204);
+    const after = await call('/api/v1/auth/refresh', { method: 'POST', cookie: newCookie, headers: { 'X-Requested-With': 'OTMS' } });
+    assert.equal(after.status, 401);
+    assert.equal((await call('/api/v1/auth/me', { token: r.token })).status, 401);
+  });
+});
+
+test('role checks on /users and /roles', { skip }, async () => {
+  await withServer(async ({ login, f, call }) => {
+    await f.addUser({ username: 'test.admin', role: 'SUPER_ADMIN', password: PW });
+    await f.addUser({ username: 'test.op', password: PW });
+    const admin = await login('test.admin');
+    const op = await login('test.op');
+
+    assert.equal((await call('/api/v1/users')).status, 401);
+    assert.equal((await call('/api/v1/users', { token: op.token })).status, 403);
+    const list = await call('/api/v1/users', { token: admin.token });
+    assert.equal(list.status, 200);
+    assert.equal((await list.json()).data.length, 2);
+
+    const created = await call('/api/v1/users', { method: 'POST', token: admin.token, body: { username: 'test.new', displayName: 'Test New', role: 'viewer', temporaryPassword: 'Temp-pass-123' } });
+    assert.equal(created.status, 201);
+    assert.equal((await created.json()).data.role, 'VIEWER');
+
+    const badRole = await call('/api/v1/users', { method: 'POST', token: admin.token, body: { username: 'test.x', displayName: 'X', role: 'GOD' } });
+    assert.equal(badRole.status, 400);
+    const opCreate = await call('/api/v1/users', { method: 'POST', token: op.token, body: { username: 'test.y', displayName: 'Y', role: 'VIEWER' } });
+    assert.equal(opCreate.status, 403);
+
+    const roles = await call('/api/v1/roles', { token: op.token });
+    assert.equal(roles.status, 200);
+    assert.equal((await roles.json()).data.length, 5);
+  });
+});
+
+test('a temporary password blocks everything until changed', { skip }, async () => {
+  await withServer(async ({ login, f, call }) => {
+    await f.addUser({ username: 'test.admin', role: 'SUPER_ADMIN', password: PW, mustChange: true });
+    const r = await login('test.admin');
+    assert.equal(r.json.data.user.mustChangePassword, true);
+    const blocked = await call('/api/v1/users', { token: r.token });
+    assert.equal(blocked.status, 403);
+    assert.equal((await blocked.json()).error.code, 'PASSWORD_CHANGE_REQUIRED');
+
+    const changed = await call('/api/v1/auth/change-password', { method: 'POST', token: r.token, body: { currentPassword: PW, newPassword: 'New-pass-4567' } });
+    assert.equal(changed.status, 200);
+    const fresh = (await changed.json()).data.accessToken;
+    assert.equal((await call('/api/v1/users', { token: fresh })).status, 200);
+  });
+});
+
+test('auth config tells the login page whether Google sign-in is on', { skip }, async () => {
+  await withServer(async ({ call }) => {
+    const res = await call('/api/v1/auth/config');
+    assert.deepEqual((await res.json()).data, { googleEnabled: false, googleClientId: null });
+    const g = await call('/api/v1/auth/google', { method: 'POST', body: { credential: 'x'.repeat(30) } });
+    assert.equal(g.status, 400);
+    assert.equal((await g.json()).error.code, 'GOOGLE_LOGIN_DISABLED');
+  });
+});

@@ -1,0 +1,93 @@
+'use strict';
+
+/**
+ * Roles and permissions.
+ *
+ * A permission is "module:action". A user's role is the code stored in
+ * User_Master.Role (e.g. SUPER_ADMIN). The BACKEND enforces these on every
+ * request; the frontend only uses them to hide buttons.
+ *
+ * To change what a role can do, edit this file — no sheet changes needed.
+ */
+const MODULES = Object.freeze([
+  'dashboard', 'vehicles', 'drivers', 'routes', 'vendors', 'fuelCards', 'otSlabs',
+  'trips', 'fuel', 'maintenance', 'fastag', 'food', 'cleaning', 'overtime',
+  'approvals', 'reports', 'users', 'audit',
+]);
+const ACTIONS = Object.freeze(['read', 'create', 'update', 'delete', 'approve', 'export', 'manage']);
+
+const MASTERS = ['vehicles', 'drivers', 'routes', 'vendors', 'fuelCards', 'otSlabs'];
+const TRANSACTIONS = ['trips', 'fuel', 'maintenance', 'fastag', 'food', 'cleaning', 'overtime'];
+const APPROVABLE = ['trips', 'fuel', 'maintenance', 'food', 'cleaning', 'overtime'];
+
+const each = (mods, actions) => mods.flatMap((m) => actions.map((a) => `${m}:${a}`));
+
+const ROLES = Object.freeze({
+  SUPER_ADMIN: {
+    label: 'Super Admin',
+    description: 'Everything, including users and roles',
+    permissions: ['*'],
+  },
+  MANAGER: {
+    label: 'Transport Manager',
+    description: 'All transport data, approvals and reports',
+    permissions: [
+      'dashboard:read', 'users:read', 'audit:read',
+      ...each([...MASTERS, ...TRANSACTIONS], ['read', 'create', 'update', 'delete']),
+      ...each(APPROVABLE, ['approve']),
+      'approvals:read', 'approvals:approve', 'reports:read', 'reports:export',
+    ],
+  },
+  SUPERVISOR: {
+    label: 'Supervisor / Approver',
+    description: 'Enters and approves day-to-day transactions',
+    permissions: [
+      'dashboard:read',
+      ...each(MASTERS, ['read']),
+      ...each(TRANSACTIONS, ['read', 'create', 'update']),
+      ...each(APPROVABLE, ['approve']),
+      'approvals:read', 'approvals:approve', 'reports:read', 'reports:export',
+    ],
+  },
+  OPERATOR: {
+    label: 'Data Entry Operator',
+    description: 'Enters transactions; cannot delete or approve',
+    permissions: [
+      'dashboard:read',
+      ...each(MASTERS, ['read']),
+      ...each(TRANSACTIONS, ['read', 'create', 'update']),
+      'reports:read',
+    ],
+  },
+  VIEWER: {
+    label: 'Viewer / Accounts',
+    description: 'Read-only access and report export',
+    permissions: [
+      'dashboard:read',
+      ...each([...MASTERS, ...TRANSACTIONS], ['read']),
+      'approvals:read', 'reports:read', 'reports:export',
+    ],
+  },
+});
+
+const ROLE_CODES = Object.freeze(Object.keys(ROLES));
+
+/** Normalise what is typed in the sheet ("super admin", "Super_Admin") to a role code. */
+function normalizeRole(value) {
+  const code = String(value || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+  return ROLES[code] ? code : null;
+}
+
+function permissionsFor(role) {
+  const code = normalizeRole(role);
+  return code ? [...ROLES[code].permissions] : [];
+}
+
+function hasPermission(role, permission) {
+  const perms = permissionsFor(role);
+  if (perms.includes('*')) return true;
+  const [mod] = String(permission).split(':');
+  return perms.includes(permission) || perms.includes(`${mod}:*`);
+}
+
+module.exports = { ROLES, ROLE_CODES, MODULES, ACTIONS, normalizeRole, permissionsFor, hasPermission };
