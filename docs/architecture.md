@@ -1,3 +1,4 @@
+```
 otms/
 ├── .github/workflows/
 │   ├── deploy-frontend.yml      # publish frontend/ to GitHub Pages
@@ -43,9 +44,6 @@ otms/
 │   └── tests/                   # unit tests per module + API tests against a test sheet
 ├── docs/                        # API reference, sheet schema, runbook
 └── README.md
+```
 
-      # Runs a set of commands using the runners shell
-      - name: Run a multi-line script
-        run: |
-          echo Add other actions to build,
-          echo test, and deploy your project.
+     
