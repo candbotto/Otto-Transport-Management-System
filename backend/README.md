@@ -1,9 +1,9 @@
-# OTMS Backend
+# Otto Transport Management System (OTMS) V2
 
-Secure backend API for Otto Transport Management System.
+| Folder      | Purpose                                   | Hosting      |
+|-------------|-------------------------------------------|--------------|
+| `frontend/` | Web app — HTML, CSS, JavaScript            | GitHub Pages |
+| `backend/`  | REST API — Node.js, Express, Sheets API    | Render       |
+| `docs/`     | Architecture, sheet schema, runbook        | —            |
 
-Technology:
-- Node.js
-- Express
-- Google Sheets API
-- Authentication and role-based access
+Secrets are never committed. See `backend/.env.example` for required variable names.
