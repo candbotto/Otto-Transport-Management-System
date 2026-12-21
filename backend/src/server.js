@@ -23,7 +23,9 @@ function main() {
   const app = createApp({ config, db, logger });
 
   const server = app.listen(config.port, () => {
-    logger.info('server.started', { port: config.port, env: config.nodeEnv });
+    // The service-account address is not secret; logging it shows which
+    // account the spreadsheets must be shared with. The key is never logged.
+    logger.info('server.started', { port: config.port, env: config.nodeEnv, serviceAccount: clientEmail });
   });
 
   const shutdown = (signal) => {
