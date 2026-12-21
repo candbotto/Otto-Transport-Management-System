@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Block committed secrets
+        working-directory: .
+        run: |
+          if git ls-files | grep -E '(^|/)\.env$|service-account.*\.json$|credentials.*\.json$'; then
+            echo "::error::A secrets file is committed. Remove it and rotate the key."; exit 1
+          fi
+          if git grep -nE -- '-----BEGIN (RSA )?PRIVATE KEY-----' -- . ':!*.md'; then
+            echo "::error::A private key is committed. Remove it and rotate the key."; exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Syntax check
+        run: npm run check:syntax
+
+      - name: Tests
+        run: npm test
+
+      - name: Dependency audit (high and critical)
+        run: npm audit --omit=dev --audit-level=high

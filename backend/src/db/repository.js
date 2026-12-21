@@ -1,0 +1,246 @@
+'use strict';
+
+const { quoteTab, rowRange, firstRowOf } = require('./a1');
+const { sanitizeCell } = require('./sanitize');
+const { maxExistingNumber } = require('./idGenerator');
+const { getTab, SYSTEM_COLUMNS } = require('../config/sheets.map');
+const { ConfigError, ConflictError, NotFoundError, ValidationError } = require('../utils/errors');
+const { toIstIso } = require('../utils/dates');
+
+const WRITABLE_KINDS = new Set(['master', 'transaction', 'system']);
+const isTrue = (v) => v === true || String(v).trim().toUpperCase() === 'TRUE';
+const clean = (v) => (typeof v === 'string' ? v.trim() : v);
+
+/**
+ * Generic data access for one tab. The only code in the backend that reads or
+ * writes business data in Google Sheets.
+ *
+ * Reads:   findAll(), findById()       – work on any tab, cached briefly.
+ * Writes:  insert(), update(), softDelete()
+ *          – need the tab to have the six system columns
+ *            (Created_At … Version) in row 1,
+ *          – run under a per-tab lock,
+ *          – use optimistic concurrency: update/delete must send the Version
+ *            they last saw; if someone saved in between, a 409 is returned,
+ *          – never delete rows (soft delete sets Is_Deleted = TRUE),
+ *          – write an Audit_Log entry.
+ *
+ * Fields are mapped by HEADER NAME, so the column order in the sheet can change.
+ */
+class Repository {
+  constructor({ entity, client, cache, lock, idGenerator, audit, clock = () => new Date() }) {
+    this.entity = entity;
+    this.def = getTab(entity);
+    this.client = client;
+    this.cache = cache;
+    this.lock = lock;
+    this.idGenerator = idGenerator;
+    this.audit = audit;
+    this.clock = clock;
+    this.allowedFields = new Set(this.def.columns.filter((c) => c !== this.def.idColumn));
+  }
+
+  // ---------------------------------------------------------------- reads
+
+  async findAll({ includeDeleted = false } = {}) {
+    const table = await this._load();
+    return table.rows
+      .filter((r) => includeDeleted || !isTrue(r.record.Is_Deleted))
+      .map((r) => ({ ...r.record }));
+  }
+
+  async findById(id) {
+    const key = clean(id);
+    if (!key || !this.def.idColumn) return null;
+    const table = await this._load();
+    const hit = table.rows.find((r) => clean(r.record[this.def.idColumn]) === key);
+    if (!hit || isTrue(hit.record.Is_Deleted)) return null;
+    return { ...hit.record };
+  }
+
+  // --------------------------------------------------------------- writes
+
+  async insert(data, ctx = {}) {
+    this._assertWritable();
+    this._checkFields(data);
+    return this.lock.run(this.def.tab, async () => {
+      const table = await this._load({ fresh: true });
+      this._assertSystemColumns(table.header);
+      this._assertHeaderHas(table.header, Object.keys(data));
+
+      const ids = table.rows.map((r) => r.record[this.def.idColumn]);
+      const id = await this.idGenerator.next(this.entity, {
+        prefix: this.def.idPrefix, pad: this.def.idPad,
+        existingMax: maxExistingNumber(ids, this.def.idPrefix),
+      });
+
+      const now = toIstIso(this.clock());
+      const record = this._project(table.header, {
+        ...data,
+        [this.def.idColumn]: id,
+        Created_At: now, Created_By: ctx.userId || '',
+        Updated_At: now, Updated_By: ctx.userId || '',
+        Is_Deleted: false, Version: 1,
+      });
+
+      const res = await this.client.appendRow(this.def.tab, table.header.map((h) => sanitizeCell(record[h])));
+      const row = firstRowOf(res && res.updatedRange);
+      if (row !== undefined && row < 2) throw new ConfigError(`Append to ${this.def.tab} landed on the header row`);
+      this.cache.invalidate(this.def.tab);
+
+      await this._audit('CREATE', id, null, record, ctx);
+      return record;
+    });
+  }
+
+  async update(id, patch, ctx = {}) {
+    this._assertWritable();
+    this._checkFields(patch);
+    const expectedVersion = this._expectedVersion(ctx);
+    return this.lock.run(this.def.tab, async () => {
+      const { table, hit } = await this._loadForWrite(id);
+      this._assertHeaderHas(table.header, Object.keys(patch));
+      if (Number(hit.record.Version) !== expectedVersion) throw new ConflictError();
+
+      const before = { ...hit.record };
+      const after = this._project(table.header, {
+        ...before, ...patch,
+        Updated_At: toIstIso(this.clock()), Updated_By: ctx.userId || '',
+        Version: expectedVersion + 1,
+      });
+      await this._writeRow(table, hit, after);
+      await this._audit('UPDATE', hit.record[this.def.idColumn], before, after, ctx);
+      return after;
+    });
+  }
+
+  async softDelete(id, ctx = {}) {
+    this._assertWritable();
+    const expectedVersion = this._expectedVersion(ctx);
+    return this.lock.run(this.def.tab, async () => {
+      const { table, hit } = await this._loadForWrite(id);
+      if (Number(hit.record.Version) !== expectedVersion) throw new ConflictError();
+
+      const before = { ...hit.record };
+      const after = this._project(table.header, {
+        ...before, Is_Deleted: true,
+        Updated_At: toIstIso(this.clock()), Updated_By: ctx.userId || '',
+        Version: expectedVersion + 1,
+      });
+      await this._writeRow(table, hit, after);
+      await this._audit('DELETE', hit.record[this.def.idColumn], before, after, ctx);
+      return after;
+    });
+  }
+
+  // ------------------------------------------------------------- internals
+
+  async _load({ fresh = false } = {}) {
+    if (!fresh) {
+      const cached = this.cache.get(this.def.tab);
+      if (cached) return cached;
+    }
+    let values;
+    try {
+      values = await this.client.getValues(`${quoteTab(this.def.tab)}!A:ZZ`);
+    } catch (err) {
+      if (err && (err.status === 400 || err.code === 400)) {
+        throw new ConfigError(`The "${this.def.tab}" tab is missing from the spreadsheet`);
+      }
+      throw err;
+    }
+    const header = (values[0] || []).map((h) => String(h).trim());
+    this._assertHeader(header);
+
+    const rows = [];
+    for (let i = 1; i < values.length; i += 1) {
+      const cells = values[i] || [];
+      if (!cells.some((c) => c !== '' && c !== null && c !== undefined)) continue;
+      const record = {};
+      header.forEach((h, c) => { if (h) record[h] = cells[c] === undefined ? '' : cells[c]; });
+      rows.push({ rowNumber: i + 1, record });
+    }
+    return this.cache.set(this.def.tab, { header, rows });
+  }
+
+  async _loadForWrite(id) {
+    const key = clean(id);
+    if (!key) throw new ValidationError('An ID is required');
+    const table = await this._load({ fresh: true });
+    this._assertSystemColumns(table.header);
+    const hits = table.rows.filter((r) => clean(r.record[this.def.idColumn]) === key);
+    if (hits.length > 1) throw new ConfigError(`Duplicate ID ${key} found in ${this.def.tab}`);
+    if (hits.length === 0 || isTrue(hits[0].record.Is_Deleted)) throw new NotFoundError();
+    return { table, hit: hits[0] };
+  }
+
+  async _writeRow(table, hit, record) {
+    const width = table.header.length;
+    const range = rowRange(this.def.tab, hit.rowNumber, width);
+    // Someone may have inserted or sorted rows directly in Google Sheets since
+    // we read the tab. Re-check that the row still holds this record.
+    const idIndex = table.header.indexOf(this.def.idColumn);
+    const current = await this.client.getValues(range);
+    if (clean((current[0] || [])[idIndex]) !== clean(hit.record[this.def.idColumn])) {
+      this.cache.invalidate(this.def.tab);
+      throw new ConflictError('The sheet was rearranged while saving. Reload and try again.');
+    }
+    await this.client.updateRange(range, [table.header.map((h) => sanitizeCell(record[h]))]);
+    this.cache.invalidate(this.def.tab);
+  }
+
+  _project(header, source) {
+    const out = {};
+    for (const h of header) if (h) out[h] = source[h] === undefined ? '' : source[h];
+    return out;
+  }
+
+  _expectedVersion(ctx) {
+    const v = Number(ctx.expectedVersion);
+    if (!Number.isInteger(v) || v < 1) throw new ValidationError('expectedVersion is required');
+    return v;
+  }
+
+  _checkFields(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      throw new ValidationError('A record object is required');
+    }
+    const unknown = Object.keys(data).filter((k) => !this.allowedFields.has(k));
+    if (unknown.length) throw new ValidationError('Unknown or read-only fields', { fields: unknown });
+  }
+
+  _assertWritable() {
+    if (!WRITABLE_KINDS.has(this.def.kind)) throw new ConfigError(`${this.def.tab} is read-only`);
+  }
+
+  _assertHeader(header) {
+    const named = header.filter(Boolean);
+    const dupes = named.filter((h, i) => named.indexOf(h) !== i);
+    if (dupes.length) throw new ConfigError(`Duplicate column names in ${this.def.tab}: ${[...new Set(dupes)].join(', ')}`);
+    if (this.def.idColumn && !header.includes(this.def.idColumn)) {
+      throw new ConfigError(`${this.def.tab} row 1 has no "${this.def.idColumn}" column`);
+    }
+  }
+
+  _assertSystemColumns(header) {
+    const missing = SYSTEM_COLUMNS.filter((c) => !header.includes(c));
+    if (missing.length) {
+      throw new ConfigError(`${this.def.tab} is missing system columns: ${missing.join(', ')}`);
+    }
+  }
+
+  _assertHeaderHas(header, fields) {
+    const missing = fields.filter((f) => !header.includes(f));
+    if (missing.length) throw new ConfigError(`${this.def.tab} row 1 is missing: ${missing.join(', ')}`);
+  }
+
+  async _audit(action, recordId, before, after, ctx) {
+    if (!this.audit) return;
+    await this.audit.record({
+      action, entity: this.entity, recordId, before, after,
+      userId: ctx.userId, requestId: ctx.requestId,
+    });
+  }
+}
+
+module.exports = { Repository };
