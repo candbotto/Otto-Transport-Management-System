@@ -37,19 +37,40 @@ export function setSession(data) {
   if (data && data.user) listeners.session(data.user);
 }
 
+// A sleeping free-tier server can take about a minute to wake up; give up after 90 s.
+const TIMEOUT_MS = 90 * 1000;
+
 async function rawFetch(path, { method = 'GET', body, token } = {}) {
   const headers = { Accept: 'application/json', 'X-Requested-With': 'OTMS' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    return await fetch(`${API_BASE}${path}`, {
-      method, headers, credentials: 'include', cache: 'no-store',
+    const res = await fetch(`${API_BASE}${path}`, {
+      method, headers, credentials: 'include', cache: 'no-store', signal: controller.signal,
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
-  } catch {
-    throw new ApiError(0, { code: 'NETWORK', message: 'Cannot reach the server. Check your connection and try again.' });
+    if (res.status === 502 || res.status === 503 || res.status === 504) {
+      throw new ApiError(res.status, { code: 'SERVER_DOWN', message: 'The OTMS server is not available right now. Please try again in a minute.' });
+    }
+    return res;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    const timedOut = err && err.name === 'AbortError';
+    throw new ApiError(0, {
+      code: timedOut ? 'TIMEOUT' : 'NETWORK',
+      message: timedOut
+        ? 'The OTMS server did not respond. It may be starting up or unavailable. Please try again.'
+        : 'Cannot reach the OTMS server. Check your connection and try again.',
+    });
+  } finally {
+    clearTimeout(timer);
   }
 }
+
+/** Last connection problem seen while restoring a session (shown on the sign-in screen). */
+export let lastConnectionError = null;
 
 async function readJson(res) {
   if (res.status === 204) return null;
@@ -64,9 +85,15 @@ const withLock = (fn) => (navigator.locks && navigator.locks.request
 export function refreshSession() {
   if (refreshing) return refreshing;
   refreshing = withLock(async () => {
+    lastConnectionError = null;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       let res;
-      try { res = await rawFetch('/api/v1/auth/refresh', { method: 'POST' }); } catch { return null; }
+      try {
+        res = await rawFetch('/api/v1/auth/refresh', { method: 'POST' });
+      } catch (err) {
+        lastConnectionError = err;
+        return null;
+      }
       if (res.ok) {
         const json = await readJson(res);
         setSession(json.data);

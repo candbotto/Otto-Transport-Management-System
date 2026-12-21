@@ -3,7 +3,8 @@ import { auth } from './core/auth.js';
 import { createRouter } from './core/router.js';
 import { renderLogin } from './views/login.view.js';
 import { NAV, buildRoutes } from './nav.js';
-import { API_BASE } from './config.js';
+import { API_BASE, COMPANY } from './config.js';
+import { lastConnectionError } from './core/api.js';
 
 /**
  * App start-up: try to continue the session; show the sign-in screen or the
@@ -83,11 +84,27 @@ $('btn-password').addEventListener('click', () => { window.location.hash = '#/ac
 $('btn-logout').prepend(icon('logout'));
 $('btn-logout').addEventListener('click', async () => { wasSignedIn = false; await auth.logout(); showLogin('You have signed out.'); });
 
+/** Shown while the first request is in flight (a sleeping server can take a minute to wake). */
+function showConnecting() {
+  const slow = h('p', { class: 'compare hidden' }, 'The server is waking up. This can take up to a minute the first time.');
+  mount(loginView, h('div', { class: 'login-wrap' }, h('div', { class: 'login-card', 'aria-busy': 'true' },
+    h('div', { class: 'masthead' },
+      h('img', { class: 'logo-l', src: 'assets/img/otto-logo.png', alt: 'OTTO' }),
+      h('p', { class: 'company' }, COMPANY),
+      h('img', { class: 'logo-r', src: 'assets/img/cb-logo.jpg', alt: 'C&B Consulting & Beyond' })),
+    h('h1', { class: 'report-title' }, 'Connecting to OTMS…'),
+    h('div', { class: 'progress', role: 'progressbar', 'aria-label': 'Connecting' }, h('i')),
+    slow)));
+  setTimeout(() => slow.classList.remove('hidden'), 5000);
+}
+
 (async function start() {
   if (!API_BASE) {
     showLogin('This site is not connected to the OTMS server yet (API address missing in js/config.js).');
     return;
   }
+  showConnecting();
   const user = await auth.restore();
-  if (user) showShell(user); else showLogin();
+  if (user) showShell(user);
+  else showLogin(lastConnectionError ? lastConnectionError.message : undefined);
 }());

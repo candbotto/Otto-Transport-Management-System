@@ -12,7 +12,16 @@ const { ConfigError } = require('../utils/errors');
  */
 function loadEnv(source = process.env) {
   const problems = [];
-  const get = (name) => (source[name] === undefined ? '' : String(source[name]).trim());
+  // Values copied from a JSON key file often keep their quotes or a trailing
+  // comma ("value",). Strip those so a paste straight from the file works.
+  const get = (name) => {
+    let v = source[name] === undefined ? '' : String(source[name]).trim();
+    v = v.replace(/,$/, '').trim();
+    if (v.length >= 2 && ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'")))) {
+      v = v.slice(1, -1).trim();
+    }
+    return v;
+  };
 
   const nodeEnv = get('NODE_ENV') || 'development';
   if (!['development', 'test', 'production'].includes(nodeEnv)) {
@@ -37,7 +46,9 @@ function loadEnv(source = process.env) {
   if (!/^[A-Za-z0-9_-]{20,}$/.test(spreadsheetId)) problems.push('SPREADSHEET_ID is missing or invalid');
 
   const clientEmail = get('GOOGLE_SERVICE_ACCOUNT_EMAIL');
-  if (!/^[^@\s]+@[^@\s]+\.iam\.gserviceaccount\.com$/.test(clientEmail)) {
+  // Google uses several service-account domains: …@<project>.iam.gserviceaccount.com,
+  // <project>@appspot.gserviceaccount.com and …@developer.gserviceaccount.com.
+  if (!/^[^@\s"']+@([a-z0-9-]+\.)*gserviceaccount\.com$/i.test(clientEmail)) {
     problems.push('GOOGLE_SERVICE_ACCOUNT_EMAIL is missing or is not a service-account address');
   }
 

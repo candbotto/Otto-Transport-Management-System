@@ -70,3 +70,9 @@ body.forced #sidebar, body.forced #btn-password { display: none; }
   .user-bar .who { width: 100%; }
 }
 @media print { .user-bar, #toasts { display: none !important; } }
+
+/* connecting bar */
+.progress { height: 4px; background: #edf0f4; border-radius: 2px; overflow: hidden; margin: 16px 0 8px; }
+.progress i { display: block; width: 35%; height: 100%; background: var(--brand); border-radius: 2px; animation: otms-slide 1.2s ease-in-out infinite; }
+@keyframes otms-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) { .progress i { animation: none; width: 100%; opacity: .5; } }
