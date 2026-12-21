@@ -13,6 +13,9 @@
  * still work. Validation code should convert numeric input to numbers first.
  */
 const FORMULA_START = /^[=+\-@\t\r]/;
+// ISO timestamps (2026-12-21T21:05:09+05:30) are stored as text so Sheets
+// never reformats them; plain dates (2026-12-21) still become real dates.
+const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
 function sanitizeCell(value) {
   if (value === null || value === undefined) return '';
@@ -24,7 +27,7 @@ function sanitizeCell(value) {
   if (value instanceof Date) throw new TypeError('Convert dates to strings before writing');
   if (typeof value === 'object') throw new TypeError('Cannot write an object to a cell');
   const text = String(value);
-  return FORMULA_START.test(text) ? `'${text}` : text;
+  return FORMULA_START.test(text) || ISO_DATETIME.test(text) ? `'${text}` : text;
 }
 
 module.exports = { sanitizeCell };

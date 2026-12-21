@@ -13,6 +13,9 @@ const base = {
   SPREADSHEET_ID: 'TEST_SPREADSHEET_ID_000000000',
   GOOGLE_SERVICE_ACCOUNT_EMAIL: 'otms-test@test-project.iam.gserviceaccount.com',
   GOOGLE_PRIVATE_KEY: FAKE_KEY,
+  AUTH_SPREADSHEET_ID: 'TEST_AUTH_SPREADSHEET_ID_0000',
+  JWT_ACCESS_SECRET: 'test-access-secret-0123456789abcdefghij',
+  JWT_REFRESH_SECRET: 'test-refresh-secret-0123456789abcdefghij',
 };
 
 test('valid production config loads and converts \\n in the key', () => {
@@ -44,4 +47,16 @@ test('production requires https CORS origins', () => {
 test('rejects non service-account emails and short JWT secrets', () => {
   assert.throws(() => loadEnv({ ...base, GOOGLE_SERVICE_ACCOUNT_EMAIL: 'someone@gmail.com' }), /SERVICE_ACCOUNT/);
   assert.throws(() => loadEnv({ ...base, JWT_ACCESS_SECRET: 'short' }), /32 characters/);
+  assert.throws(() => loadEnv({ ...base, JWT_REFRESH_SECRET: '' }), /JWT_REFRESH_SECRET/);
+  assert.throws(() => loadEnv({ ...base, JWT_REFRESH_SECRET: base.JWT_ACCESS_SECRET }), /must be different/);
+});
+
+test('auth settings: separate auth spreadsheet, Google client ID format, defaults', () => {
+  assert.throws(() => loadEnv({ ...base, AUTH_SPREADSHEET_ID: base.SPREADSHEET_ID }), /different spreadsheet/);
+  assert.throws(() => loadEnv({ ...base, AUTH_SPREADSHEET_ID: '' }), /AUTH_SPREADSHEET_ID/);
+  assert.throws(() => loadEnv({ ...base, GOOGLE_OAUTH_CLIENT_ID: 'abc' }), /googleusercontent/);
+  const c = loadEnv({ ...base, GOOGLE_OAUTH_CLIENT_ID: '123-test.apps.googleusercontent.com', GOOGLE_ALLOWED_DOMAINS: 'Example.com, test.example.org' });
+  assert.equal(c.auth.accessTtlSeconds, 900);
+  assert.equal(c.auth.refreshTtlDays, 7);
+  assert.deepEqual(c.auth.googleAllowedDomains, ['example.com', 'test.example.org']);
 });

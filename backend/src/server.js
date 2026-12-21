@@ -16,8 +16,10 @@ function main() {
     process.exit(1);
   }
 
-  const client = createSheetsClient(config.sheets);
-  const db = createDb({ client, cacheTtlMs: config.cacheTtlMs });
+  const { spreadsheetId, authSpreadsheetId, clientEmail, privateKey } = config.sheets;
+  const client = createSheetsClient({ spreadsheetId, clientEmail, privateKey });
+  const authClient = createSheetsClient({ spreadsheetId: authSpreadsheetId, clientEmail, privateKey });
+  const db = createDb({ client, authClient, cacheTtlMs: config.cacheTtlMs });
   const app = createApp({ config, db, logger });
 
   const server = app.listen(config.port, () => {

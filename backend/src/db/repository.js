@@ -1,5 +1,6 @@
 'use strict';
 
+const { randomUUID } = require('node:crypto');
 const { quoteTab, rowRange, firstRowOf } = require('./a1');
 const { sanitizeCell } = require('./sanitize');
 const { maxExistingNumber } = require('./idGenerator');
@@ -37,7 +38,11 @@ class Repository {
     this.idGenerator = idGenerator;
     this.audit = audit;
     this.clock = clock;
+    this.idStrategy = this.def.idStrategy || 'counter';
     this.allowedFields = new Set(this.def.columns.filter((c) => c !== this.def.idColumn));
+    // With 'provided' IDs (e.g. Credentials keyed by User_ID) the caller supplies the ID on insert.
+    this.insertFields = this.idStrategy === 'provided'
+      ? new Set(this.def.columns) : this.allowedFields;
   }
 
   // ---------------------------------------------------------------- reads
@@ -49,10 +54,10 @@ class Repository {
       .map((r) => ({ ...r.record }));
   }
 
-  async findById(id) {
+  async findById(id, { fresh = false } = {}) {
     const key = clean(id);
     if (!key || !this.def.idColumn) return null;
-    const table = await this._load();
+    const table = await this._load({ fresh });
     const hit = table.rows.find((r) => clean(r.record[this.def.idColumn]) === key);
     if (!hit || isTrue(hit.record.Is_Deleted)) return null;
     return { ...hit.record };
@@ -62,17 +67,14 @@ class Repository {
 
   async insert(data, ctx = {}) {
     this._assertWritable();
-    this._checkFields(data);
+    this._checkFields(data, this.insertFields);
     return this.lock.run(this.def.tab, async () => {
       const table = await this._load({ fresh: true });
       this._assertSystemColumns(table.header);
       this._assertHeaderHas(table.header, Object.keys(data));
 
       const ids = table.rows.map((r) => r.record[this.def.idColumn]);
-      const id = await this.idGenerator.next(this.entity, {
-        prefix: this.def.idPrefix, pad: this.def.idPad,
-        existingMax: maxExistingNumber(ids, this.def.idPrefix),
-      });
+      const id = await this._newId(data, ids);
 
       const now = toIstIso(this.clock());
       const record = this._project(table.header, {
@@ -134,6 +136,20 @@ class Repository {
   }
 
   // ------------------------------------------------------------- internals
+
+  async _newId(data, existingIds) {
+    if (this.idStrategy === 'uuid') return randomUUID();
+    if (this.idStrategy === 'provided') {
+      const id = clean(data[this.def.idColumn]);
+      if (!id) throw new ValidationError(`${this.def.idColumn} is required`);
+      if (existingIds.some((x) => clean(x) === id)) throw new ConflictError(`${this.def.idColumn} ${id} already exists`);
+      return id;
+    }
+    return this.idGenerator.next(this.entity, {
+      prefix: this.def.idPrefix, pad: this.def.idPad,
+      existingMax: maxExistingNumber(existingIds, this.def.idPrefix),
+    });
+  }
 
   async _load({ fresh = false } = {}) {
     if (!fresh) {
@@ -201,11 +217,11 @@ class Repository {
     return v;
   }
 
-  _checkFields(data) {
+  _checkFields(data, allowed = this.allowedFields) {
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
       throw new ValidationError('A record object is required');
     }
-    const unknown = Object.keys(data).filter((k) => !this.allowedFields.has(k));
+    const unknown = Object.keys(data).filter((k) => !allowed.has(k));
     if (unknown.length) throw new ValidationError('Unknown or read-only fields', { fields: unknown });
   }
 
@@ -235,7 +251,7 @@ class Repository {
   }
 
   async _audit(action, recordId, before, after, ctx) {
-    if (!this.audit) return;
+    if (!this.audit || this.def.audit === false) return;
     await this.audit.record({
       action, entity: this.entity, recordId, before, after,
       userId: ctx.userId, requestId: ctx.requestId,

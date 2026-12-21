@@ -63,6 +63,10 @@ Column lists for each existing tab are exactly the current row 1 of the live spr
 
 `Counters` rows are created automatically. A missing counter starts after the highest existing ID in its tab.
 
+### Separate "OTMS Auth" spreadsheet
+
+Password hashes and sessions are **not** stored in this workbook. They live in a second spreadsheet shared only with the service account: tabs `Credentials` and `Sessions`. Exact headers and setup: [`auth-setup.md`](auth-setup.md).
+
 ## Known data issues (from the 21 Dec 2026 review, no data copied)
 
 | Issue | Plan |

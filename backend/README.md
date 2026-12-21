@@ -11,12 +11,16 @@ src/
   app.js                Express app and middleware order
   config/env.js         environment validation (refuses to start if invalid)
   config/sheets.map.js  every tab, its columns and ID format
+  config/roles.js       roles and permissions
+  auth/                 password hashing, tokens, cookies, Google ID-token check
   db/                   sheetsClient, repository, idGenerator, lock, cache, retry, sanitize
-  services/             audit log
-  middleware/           request ID, errors
-  routes/               /api/v1/health (modules added from Phase 3)
+  services/             auth (login, sessions, passwords), audit log
+  modules/users/        user administration
+  middleware/           request ID, authenticate/authorize, errors
+  routes/               health, auth, roles
 scripts/
-  check-sheets.js       read-only check of the spreadsheet headers
+  check-sheets.js       read-only check of both spreadsheets' headers
+  create-admin.js       creates the first Super Admin (interactive)
 tests/                  node:test – no real data, no network
 ```
 
@@ -43,6 +47,8 @@ Use the **OTMS TEST** spreadsheet for local work, never production.
 | Health check path | `/api/v1/health` |
 | Instances | **1** (write lock and cache are in-memory) |
 | Environment | variables from `.env.example`, entered in the Render dashboard |
+
+Login setup (auth spreadsheet, secrets, Google Sign-In, first admin): see [`docs/auth-setup.md`](../docs/auth-setup.md).
 
 ## Security notes
 

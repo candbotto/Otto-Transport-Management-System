@@ -7,7 +7,14 @@ const { rateLimit } = require('express-rate-limit');
 
 const { requestId } = require('./middleware/requestId');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
+const { authenticate } = require('./middleware/authenticate');
 const { healthRoutes } = require('./routes/health.routes');
+const { authRoutes } = require('./routes/auth.routes');
+const { rolesRoutes } = require('./routes/roles.routes');
+const { usersRoutes } = require('./modules/users/users.routes');
+const { createAuthService } = require('./services/auth.service');
+const { createUsersService } = require('./modules/users/users.service');
+const { createGoogleVerifier } = require('./auth/google');
 const { logger: defaultLogger } = require('./utils/logger');
 
 /**
@@ -16,7 +23,16 @@ const { logger: defaultLogger } = require('./utils/logger');
  *
  * `db` is passed in (not created here) so tests can supply a fake.
  */
-function createApp({ config, db, logger = defaultLogger }) {
+function createApp({
+  config, db, logger = defaultLogger, googleVerify, passwordParams, clock,
+}) {
+  const verify = googleVerify !== undefined ? googleVerify : createGoogleVerifier({
+    clientId: config.auth.googleClientId, allowedDomains: config.auth.googleAllowedDomains,
+  });
+  const authService = createAuthService({ db, config, googleVerify: verify, logger, passwordParams, clock });
+  const usersService = createUsersService({ db, authService, clock });
+  const requireUser = authenticate({ authService, secret: config.jwt.accessSecret });
+
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1); // Render puts one proxy in front of the app
@@ -34,7 +50,7 @@ function createApp({ config, db, logger = defaultLogger }) {
     },
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'X-Requested-With'],
     exposedHeaders: ['X-Request-Id'],
     maxAge: 600,
   }));
@@ -49,7 +65,11 @@ function createApp({ config, db, logger = defaultLogger }) {
   app.use(express.json({ limit: '100kb' }));
 
   app.use('/api/v1/health', healthRoutes());
-  // Business modules (vehicles, trips, …) are mounted here from Phase 3 onwards.
+  app.use('/api/v1/auth', authRoutes({ authService, config }));
+  app.use('/api/v1/roles', requireUser, rolesRoutes());
+  app.use('/api/v1/users', requireUser, usersRoutes({ usersService, authService }));
+  // Business modules (vehicles, trips, …) are mounted here from Phase 3 onwards,
+  // each behind requireUser + authorize('<module>:<action>').
 
   app.use(notFound());
   app.use(errorHandler({ logger }));

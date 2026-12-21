@@ -129,6 +129,23 @@ const TABS = Object.freeze({
     columns: ['Approval_ID', 'Entity', 'Record_ID', 'Requested_By', 'Requested_At', 'Status', 'Decided_By',
       'Decided_At', 'Comment'],
   },
+
+  // ---------- Login data: SEPARATE "OTMS Auth" spreadsheet (store: 'auth') ----------
+  // Shared ONLY with the service account. Never with people.
+  // Both tabs also carry the six system columns. Changes are not copied into
+  // Audit_Log row by row; the auth service logs login events instead.
+  credentials: {
+    tab: 'Credentials', kind: 'system', store: 'auth', audit: false,
+    idColumn: 'User_ID', idStrategy: 'provided',
+    columns: ['User_ID', 'Password_Hash', 'Password_Updated_At', 'Must_Change_Password', 'Failed_Attempts',
+      'Locked_Until', 'Last_Login_At'],
+  },
+  sessions: {
+    tab: 'Sessions', kind: 'system', store: 'auth', audit: false,
+    idColumn: 'Session_ID', idStrategy: 'uuid',
+    columns: ['Session_ID', 'User_ID', 'Token_Hash', 'Previous_Token_Hash', 'Rotated_At', 'Expires_At',
+      'Revoked_At', 'Revoke_Reason', 'Auth_Method', 'User_Agent', 'IP_Address'],
+  },
 });
 
 function getTab(entity) {

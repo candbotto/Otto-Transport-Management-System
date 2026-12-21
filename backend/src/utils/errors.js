@@ -40,7 +40,17 @@ class UpstreamError extends AppError {
   }
 }
 
+class PasswordChangeRequiredError extends AppError {
+  constructor() { super('Please change your password to continue', { status: 403, code: 'PASSWORD_CHANGE_REQUIRED' }); }
+}
+class AccountLockedError extends AppError {
+  constructor() { super('Too many failed attempts. Try again in 15 minutes.', { status: 423, code: 'ACCOUNT_LOCKED' }); }
+}
+class RefreshRaceError extends AppError {
+  constructor() { super('Session was just refreshed in another tab. Retry.', { status: 409, code: 'REFRESH_RACE' }); }
+}
+
 module.exports = {
   AppError, ValidationError, UnauthorizedError, ForbiddenError, NotFoundError,
-  ConflictError, ConfigError, UpstreamError,
+  ConflictError, ConfigError, UpstreamError, PasswordChangeRequiredError, AccountLockedError, RefreshRaceError,
 };
