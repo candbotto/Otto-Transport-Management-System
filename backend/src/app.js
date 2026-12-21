@@ -31,7 +31,7 @@ function createApp({
   });
   const authService = createAuthService({ db, config, googleVerify: verify, logger, passwordParams, clock });
   const usersService = createUsersService({ db, authService, clock });
-  const requireUser = authenticate({ authService, secret: config.jwt.accessSecret });
+  const requireUser = authenticate({ authService });
 
   const app = express();
   app.disable('x-powered-by');

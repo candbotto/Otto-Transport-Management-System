@@ -4,7 +4,7 @@ const {
   hashPassword, verifyPassword, needsRehash, burnTime, checkPasswordPolicy, DEFAULT_PARAMS,
 } = require('../auth/password');
 const {
-  signAccessToken, newRefreshToken, hashRefreshToken, safeEqual,
+  signAccessToken, verifyAccessToken, newRefreshToken, hashRefreshToken, safeEqual,
 } = require('../auth/tokens');
 const { normalizeRole, permissionsFor, ROLES } = require('../config/roles');
 const {
@@ -250,6 +250,11 @@ function createAuthService({
     await audit('LOGOUT', session.User_ID, { sessionId: session.Session_ID }, meta);
   }
 
+  /** Checks an access token's signature and expiry with this service's clock. */
+  function verifyToken(token) {
+    return verifyAccessToken(token, { secret: config.jwt.accessSecret, now: now().getTime() });
+  }
+
   /** Used by the authenticate middleware on every request (reads are cached). */
   async function resolveSession(claims) {
     const session = await sessions.findById(claims.sid);
@@ -317,7 +322,7 @@ function createAuthService({
   }
 
   return {
-    login, loginWithGoogle, refresh, logout, resolveSession, me, changePassword,
+    login, loginWithGoogle, refresh, logout, verifyToken, resolveSession, me, changePassword,
     setTemporaryPassword, revokeUserSessions, publicUser, googleEnabled: Boolean(googleVerify),
   };
 }

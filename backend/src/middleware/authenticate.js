@@ -1,6 +1,5 @@
 'use strict';
 
-const { verifyAccessToken } = require('../auth/tokens');
 const { hasPermission } = require('../config/roles');
 const {
   UnauthorizedError, ForbiddenError, PasswordChangeRequiredError,
@@ -12,12 +11,12 @@ const {
  * The role is read from User_Master (cached briefly), not from the token,
  * so role changes and deactivations take effect within ~30 seconds.
  */
-function authenticate({ authService, secret }) {
+function authenticate({ authService }) {
   return async (req, res, next) => {
     const header = req.get('Authorization') || '';
     const match = /^Bearer ([A-Za-z0-9._-]+)$/.exec(header);
     if (!match) return next(new UnauthorizedError());
-    const claims = verifyAccessToken(match[1], { secret });
+    const claims = authService.verifyToken(match[1]);
     if (!claims) return next(new UnauthorizedError('Session expired. Please sign in again.'));
     const user = await authService.resolveSession(claims);
     if (!user) return next(new UnauthorizedError('Session expired. Please sign in again.'));

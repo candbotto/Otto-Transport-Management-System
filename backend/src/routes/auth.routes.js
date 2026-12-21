@@ -69,7 +69,7 @@ function authRoutes({ authService, config }) {
     res.status(204).end();
   });
 
-  const requireUser = authenticate({ authService, secret: config.jwt.accessSecret });
+  const requireUser = authenticate({ authService });
 
   router.get('/me', requireUser, async (req, res) => {
     res.set('Cache-Control', 'no-store');
