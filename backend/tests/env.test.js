@@ -51,6 +51,19 @@ test('rejects non service-account emails and short JWT secrets', () => {
   assert.throws(() => loadEnv({ ...base, JWT_REFRESH_SECRET: base.JWT_ACCESS_SECRET }), /must be different/);
 });
 
+test('values pasted from the JSON key file (quotes, trailing comma) are accepted', () => {
+  const c = loadEnv({
+    ...base,
+    GOOGLE_SERVICE_ACCOUNT_EMAIL: ' "otms-test@test-project.iam.gserviceaccount.com", ',
+    GOOGLE_PRIVATE_KEY: `"${FAKE_KEY}\\n",`,
+  });
+  assert.equal(c.sheets.clientEmail, 'otms-test@test-project.iam.gserviceaccount.com');
+  assert.ok(c.sheets.privateKey.startsWith('-----BEGIN'));
+  assert.equal(loadEnv({ ...base, GOOGLE_SERVICE_ACCOUNT_EMAIL: 'test-project@appspot.gserviceaccount.com' }).sheets.clientEmail,
+    'test-project@appspot.gserviceaccount.com');
+  assert.throws(() => loadEnv({ ...base, GOOGLE_SERVICE_ACCOUNT_EMAIL: 'someone@gmail.com' }), /SERVICE_ACCOUNT/);
+});
+
 test('auth settings: separate auth spreadsheet, Google client ID format, defaults', () => {
   assert.throws(() => loadEnv({ ...base, AUTH_SPREADSHEET_ID: base.SPREADSHEET_ID }), /different spreadsheet/);
   assert.throws(() => loadEnv({ ...base, AUTH_SPREADSHEET_ID: '' }), /AUTH_SPREADSHEET_ID/);

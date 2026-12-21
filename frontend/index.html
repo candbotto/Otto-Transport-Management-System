@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Only our own files, the OTMS API and Google Sign-In may load. No inline scripts. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; connect-src 'self' http://localhost:3000 https://*.onrender.com https://accounts.google.com/gsi/; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <!-- Fallback API address (js/config.js has the per-host list). -->
+  <meta name="otms-api" content="">
+  <title>OTMS · Otto Transport Management System</title>
+  <link rel="icon" href="assets/img/otto-logo.png">
+  <link rel="stylesheet" href="assets/css/cb-theme.css">
+  <link rel="stylesheet" href="assets/css/app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body class="signed-out">
+  <noscript><p class="status error">OTMS needs JavaScript switched on.</p></noscript>
+
+  <!-- Sign-in screen -->
+  <div id="login-view"></div>
+
+  <!-- App shell -->
+  <div id="shell" class="hidden">
+    <aside id="sidebar" aria-label="Main menu">
+      <button id="toggle" class="nav-btn" type="button" aria-label="Collapse or expand menu" aria-expanded="true" aria-controls="nav"><span>Menu</span></button>
+      <nav id="nav"></nav>
+    </aside>
+
+    <main>
+      <div class="masthead">
+        <img class="logo-l" src="assets/img/otto-logo.png" alt="OTTO">
+        <p class="company">Otto Clothing Pvt Ltd</p>
+        <img class="logo-r" src="assets/img/cb-logo.jpg" alt="C&amp;B Consulting &amp; Beyond">
+      </div>
+      <h1 class="report-title" id="page-title">Transport Management System</h1>
+
+      <header class="user-bar">
+        <span class="who">Signed in as <b id="user-name"></b> · <span id="user-role"></span></span>
+        <span class="grow"></span>
+        <button id="btn-password" class="btn small" type="button"><span>Change password</span></button>
+        <button id="btn-logout" class="btn small" type="button"><span>Sign out</span></button>
+      </header>
+
+      <section id="view" aria-live="polite"></section>
+    </main>
+  </div>
+</body>
+</html>
