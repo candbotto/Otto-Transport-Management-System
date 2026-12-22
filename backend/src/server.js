@@ -17,16 +17,19 @@ function main() {
     process.exit(1);
   }
 
-  const { spreadsheetId, authSpreadsheetId, clientEmail, privateKey } = config.sheets;
+  const { spreadsheetId, authSpreadsheetId, reminderSheetId, clientEmail, privateKey } = config.sheets;
   const client = createSheetsClient({ spreadsheetId, clientEmail, privateKey });
   const authClient = createSheetsClient({ spreadsheetId: authSpreadsheetId, clientEmail, privateKey });
+  // Read-only use: document / licence expiry dates from the Otto Reminder Sheet.
+  const reminderClient = reminderSheetId ? createSheetsClient({ spreadsheetId: reminderSheetId, clientEmail, privateKey }) : null;
   const db = createDb({ client, authClient, cacheTtlMs: config.cacheTtlMs });
-  const app = createApp({ config, db, logger });
+  const app = createApp({ config, db, logger, reminderClient });
 
   const server = app.listen(config.port, () => {
     // The service-account address is not secret; logging it shows which
     // account the spreadsheets must be shared with. The key is never logged.
     logger.info('server.started', { port: config.port, env: config.nodeEnv, serviceAccount: clientEmail });
+    if (reminderClient) app.locals.documentSync.startSchedule();
     if (process.env.STARTUP_IMPORT) {
       const drive = (process.env.FASTAG_FOLDER_ID || process.env.FOOD_FOLDER_ID) ? createDriveReader({ clientEmail, privateKey }) : null;
       runStartupImport({ app, drive, logger }).catch((err) => logger.error('startup_import.crashed', { message: err.message }));

@@ -277,3 +277,4 @@ dialog.sheet-modal { width: min(1180px, 96vw); max-width: 96vw; }
 td.good { color: var(--good); font-weight: 700; }
 td.bad { color: var(--bad); font-weight: 700; white-space: normal; max-width: 260px; }
 .field input[readonly] { background: var(--band); color: var(--ink); }
+.sync-line .bad { color: var(--bad); font-weight: 700; }

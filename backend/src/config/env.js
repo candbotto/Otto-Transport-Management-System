@@ -85,6 +85,10 @@ function loadEnv(source = process.env) {
   if (!/^[A-Za-z0-9_-]{20,}$/.test(authSpreadsheetId)) problems.push('AUTH_SPREADSHEET_ID is missing or invalid');
   else if (authSpreadsheetId === spreadsheetId) problems.push('AUTH_SPREADSHEET_ID must be a different spreadsheet from SPREADSHEET_ID');
 
+  // Optional: the transport team's "Otto Reminder Sheet" (document and licence expiry dates, read daily).
+  const reminderSheetId = get('REMINDER_SHEET_ID');
+  if (reminderSheetId && !/^[A-Za-z0-9_-]{20,}$/.test(reminderSheetId)) problems.push('REMINDER_SHEET_ID is invalid');
+
   for (const name of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET']) {
     if (get(name).length < 32) problems.push(`${name} is required and must be at least 32 characters`);
   }
@@ -127,7 +131,7 @@ function loadEnv(source = process.env) {
 
   return Object.freeze({
     nodeEnv, isProd, port, corsOrigins, cacheTtlMs, logLevel,
-    sheets: Object.freeze({ spreadsheetId, authSpreadsheetId, clientEmail, privateKey }),
+    sheets: Object.freeze({ spreadsheetId, authSpreadsheetId, reminderSheetId: reminderSheetId || null, clientEmail, privateKey }),
     jwt: Object.freeze({ accessSecret: get('JWT_ACCESS_SECRET'), refreshSecret: get('JWT_REFRESH_SECRET') }),
     auth: Object.freeze({
       accessTtlSeconds: accessTtlMinutes * 60,

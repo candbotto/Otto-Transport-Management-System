@@ -1,14 +1,42 @@
 import { h, mount, formatDate, formatNumber } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
-import { tiles } from './expense.parts.js';
+import { tiles, toast } from './expense.parts.js';
 
 /**
  * Dashboard – what needs attention today, for everyone. No cost figures here (those are in Reports).
  */
+/** Last sync of expiry dates from the Otto Reminder Sheet, with "Sync now" for users who may edit vehicles. */
+function syncLine(sync) {
+  const when = (iso) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+  const text = h('span', {});
+  const show = (x) => {
+    if (!x) { text.textContent = 'Dates come from the Otto Reminder Sheet every morning (not synced yet since the server started).'; return; }
+    if (!x.ok) { text.textContent = `Reminder sheet sync failed (${when(x.at)}): ${x.message}`; text.className = 'bad'; return; }
+    text.className = '';
+    const n = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+    text.textContent = `Synced from the Otto Reminder Sheet ${when(x.at)}: ${n(x.vehicles.changed, 'vehicle')} and ${n(x.drivers.changed, 'driver')} updated`
+      + `${x.vehicles.notInMaster.length ? ` · not in vehicle master: ${x.vehicles.notInMaster.join(', ')}` : ''}.`;
+  };
+  show(sync);
+  const btn = auth.can('vehicles:update') ? h('button', { class: 'btn small', type: 'button' }, 'Sync now') : null;
+  if (btn) {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true; btn.textContent = 'Syncing…';
+      try {
+        const x = await api.post('/api/v1/documents/sync', {});
+        show(x);
+        toast(x.ok ? 'Expiry dates synced from the Otto Reminder Sheet' : x.message, x.ok ? undefined : 'bad');
+        if (x.ok && (x.vehicles.changed || x.drivers.changed)) setTimeout(() => window.dispatchEvent(new HashChangeEvent('hashchange')), 800);
+      } catch (err) { toast(err.message, 'bad'); } finally { btn.disabled = false; btn.textContent = 'Sync now'; }
+    });
+  }
+  return h('p', { class: 'note sync-line' }, text, ' ', btn);
+}
+
 export async function render(outlet) {
   const user = auth.user;
-  const d = await api.get('/api/v1/dashboard');
+  const [d, sync] = await Promise.all([api.get('/api/v1/dashboard'), api.get('/api/v1/documents/sync').catch(() => null)]);
   const t = d.todayStats;
   const m = d.month;
   const monthLabel = new Date(`${m.month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -49,7 +77,8 @@ export async function render(outlet) {
           expired.length ? h('tr', { class: 'sub' }, h('td', { colspan: 4 }, h('b', {}, `Expired – ${formatNumber(expired.length)}`))) : null, expired.map(alertRow),
         ];
       })()))) : h('p', { class: 'empty' }, 'Nothing expired or due soon.'),
-    d.docsMissing ? h('p', { class: 'note' }, `${formatNumber(d.docsMissing)} active vehicles have no insurance / FC / permit / PUC / road tax dates yet – add them in Masters › Vehicles to get these alerts.`) : null);
+    d.docsMissing ? h('p', { class: 'note' }, `${formatNumber(d.docsMissing)} active vehicles have no insurance / FC / permit / PUC / road tax dates yet – add them in Masters › Vehicles to get these alerts.`) : null,
+    syncLine(sync));
   const alcohol = h('div', { class: 'card' }, h('h2', {}, 'Alcohol check failures', h('small', {}, ` ${monthLabel}`)),
     d.alcohol.length ? h('div', { class: 'tbl-wrap scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Driver', 'Vehicle', 'Failures', 'Last'].map((x, i) => h('th', { class: i === 2 ? 'num' : null }, x)))),

@@ -266,3 +266,11 @@ Food entries linked to the Driver master by employee no, then exact name (startu
 A driver picked from the Driver master always carries the master's Employee_ID into Employee_No (the form fills
 and locks it); typed only for "Other" drivers. The `food-drivers` step also fills Employee_No on entries already linked.
 Driver_Master licence expiry updated for 8 inactive drivers from the reminder sheet's DL Renewal tab (Updated_By = DL-IMPORT).
+
+### Expiry dates synced from the Otto Reminder Sheet
+`REMINDER_SHEET_ID` (Render) = the transport team's "Otto Reminder Sheet". Every morning after 6 AM IST (checked every
+30 minutes while the server is awake) and on "Sync now" (Dashboard, users who may edit vehicles), OTMS reads its
+Vehicles tab (FC / INS / PERMIT / PCC / TAX DUE DATE) and DL Renewal tab (EMP CODE, LIC NO, LIC DUE DATE) and writes
+only the dates that differ into Vehicle_Master / Driver_Master (Updated_By = DOC-SYNC, audit entry). The reminder
+sheet is the master copy for these dates; blank or unreadable cells never clear a date. Read-only: the sheet must be
+shared as Viewer with the service account otto-worker@otto-transport.iam.gserviceaccount.com.

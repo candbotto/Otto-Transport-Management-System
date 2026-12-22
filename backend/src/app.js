@@ -27,7 +27,8 @@ const { createCleaningService } = require('./modules/cleaning/cleaning.service')
 const { cleaningRoutes } = require('./modules/cleaning/cleaning.routes');
 const { createReportsService } = require('./modules/reports/reports.service');
 const { createDashboardService } = require('./modules/reports/dashboard.service');
-const { reportsRoutes, dashboardRoutes } = require('./modules/reports/reports.routes');
+const { reportsRoutes, dashboardRoutes, documentsRoutes } = require('./modules/reports/reports.routes');
+const { createDocumentSync } = require('./modules/reports/documentSync.service');
 const { createFuelService } = require('./modules/fuel/fuel.service');
 const { createMaintenanceService } = require('./modules/maintenance/maintenance.service');
 const { fastagRoutes, foodRoutes, fuelRoutes, maintenanceRoutes } = require('./modules/expenses/expense.routes');
@@ -40,7 +41,7 @@ const { logger: defaultLogger } = require('./utils/logger');
  * `db` is passed in (not created here) so tests can supply a fake.
  */
 function createApp({
-  config, db, logger = defaultLogger, googleVerify, passwordParams, clock,
+  config, db, logger = defaultLogger, googleVerify, passwordParams, clock, reminderClient = null,
 }) {
   const verify = googleVerify !== undefined ? googleVerify : createGoogleVerifier({
     clientId: config.auth.googleClientId, allowedDomains: config.auth.googleAllowedDomains,
@@ -110,6 +111,9 @@ function createApp({
   const services = { trips: tripsService, fuel: fuelService, maintenance: maintenanceService, fastag: fastagService, food: foodService };
   app.use('/api/v1/reports', requireUser, reportsRoutes({ service: createReportsService({ db, services, clock }) }));
   app.use('/api/v1/dashboard', requireUser, dashboardRoutes({ service: createDashboardService({ db, services, clock }) }));
+  const documentSync = createDocumentSync({ db, source: reminderClient, clock: clock || (() => new Date()), logger });
+  app.locals.documentSync = documentSync;
+  app.use('/api/v1/documents', requireUser, documentsRoutes({ service: documentSync }));
 
   app.use(notFound());
   app.use(errorHandler({ logger }));

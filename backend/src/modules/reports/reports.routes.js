@@ -29,4 +29,18 @@ function dashboardRoutes({ service }) {
   return r;
 }
 
-module.exports = { reportsRoutes, dashboardRoutes };
+/**
+ * /api/v1/documents – expiry dates synced from the Otto Reminder Sheet.
+ *   GET  /sync   last sync (time, what changed, or why it failed)   dashboard:read
+ *   POST /sync   run it now                                         vehicles:update
+ */
+function documentsRoutes({ service }) {
+  const r = express.Router();
+  r.get('/sync', authorize('dashboard:read'), async (req, res) => { res.json({ data: service.status() }); });
+  r.post('/sync', authorize('vehicles:update'), async (req, res) => {
+    res.json({ data: await service.run({ trigger: 'manual', userId: req.user.id, requestId: req.id }) });
+  });
+  return r;
+}
+
+module.exports = { reportsRoutes, dashboardRoutes, documentsRoutes };
