@@ -5,9 +5,11 @@ const { AppError, ValidationError, NotFoundError } = require('../../utils/errors
 const {
   MAX_TRIP_KM, buildIndex, checkClash, checkDateOrder, clashMessage, fmtDate, fmtKm, toNum, vehicleKey,
 } = require('./trips.rules');
+const {
+  SHIFTS, DEADLINES, toTime24, seatsOf, shiftFromRoute, reachTimeFor, arrivalStatus, minutesLate, loadStatus,
+} = require('./trips.insights');
 
 const TRIP_TYPES = ['Regular Route', 'Other'];
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const collapse = (v) => String(v).replace(/\s+/g, ' ').trim();
 const MAX_PAGE = 500;
 const MAX_EXPORT = 20000;
@@ -15,7 +17,7 @@ const MAX_EXPORT = 20000;
 /** Fields a user may send. Everything else (IDs of the record, totals, snapshots) is worked out here. */
 const INPUT_FIELDS = new Set([
   'Trip_Date', 'Vehicle_ID', 'Driver_ID', 'Driver_Name', 'Route_ID', 'Route_Name', 'Start_KM', 'Closing_KM',
-  'Trip_Type', 'Employees_Travelled', 'Start_Time', 'End_Time', 'Remarks',
+  'Trip_Type', 'Employees_Travelled', 'Start_Time', 'End_Time', 'Remarks', 'Shift', 'Factory_Reach_Time',
 ]);
 
 class DuplicateTripError extends AppError {
@@ -51,7 +53,12 @@ function createTripsService({ db, clock = () => new Date() }) {
   const repo = db.repo('trips');
   const today = () => toIstDate(clock());
 
-  function present(r) {
+  /**
+   * Shapes a stored trip for the API. Shift, punctuality and load are worked out
+   * again here, so old trips (imported without them) get them too.
+   * `seatsByVehicle` maps vehicle key → seats from the vehicle master.
+   */
+  function present(r, seatsByVehicle) {
     const out = { ...r };
     const d = normalizeDate(out.Trip_Date);
     out.Trip_Date = d === null ? String(out.Trip_Date) : d;
@@ -59,8 +66,30 @@ function createTripsService({ db, clock = () => new Date() }) {
       const n = toNum(out[k]);
       out[k] = n === null ? '' : n;
     }
+    if (out.Total_KM === '' && out.Start_KM !== '' && out.Closing_KM !== '') out.Total_KM = out.Closing_KM - out.Start_KM;
+    out.Start_Time = toTime24(out.Start_Time) || '';
+    out.End_Time = toTime24(out.End_Time) || '';
+    const reachStored = toTime24(out.Factory_Reach_Time) || '';
+    out.Shift = SHIFTS.includes(out.Shift) ? out.Shift
+      : (shiftFromRoute({ name: out.Route_Name }) || (reachStored ? (reachStored < '13:00' ? 'Morning' : 'Evening') : ''));
+    out.Factory_Reach_Time = reachStored || reachTimeFor(out.Shift, out.Start_Time, out.End_Time);
+    out.Arrival_Status = arrivalStatus(out.Shift, out.Factory_Reach_Time);
+    out.Minutes_Late = minutesLate(out.Shift, out.Factory_Reach_Time);
+    const seats = seatsByVehicle ? seatsByVehicle.get(vehicleKey(out)) ?? toNum(out.Seating_Capacity) : toNum(out.Seating_Capacity);
+    out.Seating_Capacity = seats ?? '';
+    out.Load_Status = loadStatus(out.Employees_Travelled, seats);
+    out.Excess_Passengers = out.Load_Status === 'Overloaded' ? out.Employees_Travelled - seats : 0;
     out.Version = Number(out.Version) || null;
     return out;
+  }
+
+  async function seatsMap() {
+    const m = new Map();
+    for (const v of await db.repo('vehicles').findAll()) {
+      const seats = seatsOf(v.Capacity);
+      if (seats) m.set(vehicleKey(v), seats);
+    }
+    return m;
   }
 
   function cleanInput(input, errors, creating) {
@@ -100,12 +129,18 @@ function createTripsService({ db, clock = () => new Date() }) {
       else data.Trip_Type = type;
     } else if (creating) data.Trip_Type = 'Regular Route';
 
-    for (const k of ['Start_Time', 'End_Time']) {
+    for (const k of ['Start_Time', 'End_Time', 'Factory_Reach_Time']) {
       const v = take(k);
       if (v === undefined) continue;
-      const s = collapse(v);
-      if (s && !TIME.test(s)) errors[k] = 'must be a time like 07:30';
-      else data[k] = s;
+      const t = toTime24(v);
+      if (t === null) errors[k] = 'must be a time like 07:30 or 7:30 AM';
+      else data[k] = t;
+    }
+
+    const shift = take('Shift');
+    if (shift !== undefined) {
+      if (shift !== '' && !SHIFTS.includes(shift)) errors.Shift = `must be one of: ${SHIFTS.join(', ')}`;
+      else data.Shift = shift;
     }
 
     for (const [k, max] of [['Driver_Name', 80], ['Route_Name', 120], ['Remarks', 500]]) {
@@ -134,10 +169,12 @@ function createTripsService({ db, clock = () => new Date() }) {
 
     // Masters: vehicle must exist; driver/route copy their names when picked.
     const lookups = [['Vehicle_ID', 'vehicles'], ['Driver_ID', 'drivers'], ['Route_ID', 'routes']];
+    const found = {};
     for (const [k, entity] of lookups) {
       if (!data[k]) continue;
       const rec = await db.repo(entity).findById(data[k]);
       if (!rec) { errors[k] = 'does not match an existing record'; continue; }
+      found[k] = rec;
       if (k === 'Vehicle_ID') data.Vehicle_No = rec.Vehicle_No;
       if (k === 'Driver_ID') data.Driver_Name = rec.Driver_Name;
       if (k === 'Route_ID') data.Route_Name = rec.Route_Name;
@@ -159,6 +196,25 @@ function createTripsService({ db, clock = () => new Date() }) {
     if (Object.keys(errors).length) throw new ValidationError('Please check the highlighted fields', { fields: errors });
 
     if (data.Start_KM !== undefined || data.Closing_KM !== undefined || creating) data.Total_KM = close - start;
+
+    // Shift → factory reach time → On time / Late; seats → load. Stored so the sheet reads on its own.
+    const route = found.Route_ID || (m.Route_ID ? await db.repo('routes').findById(m.Route_ID) : null);
+    const explicitShift = data.Shift !== undefined ? data.Shift : (current && SHIFTS.includes(current.Shift) && !data.Route_ID && !data.Route_Name ? current.Shift : '');
+    const explicitReach = data.Factory_Reach_Time !== undefined ? data.Factory_Reach_Time
+      : (current && data.Start_Time === undefined && data.End_Time === undefined ? toTime24(current.Factory_Reach_Time) || '' : '');
+    let shiftNow = explicitShift
+      || shiftFromRoute(route ? { from: route.From_Location, to: route.To_Location, name: route.Route_Name } : { name: m.Route_Name });
+    if (!shiftNow && explicitReach) shiftNow = explicitReach < '13:00' ? 'Morning' : 'Evening';
+    const reach = explicitReach || reachTimeFor(shiftNow, m.Start_Time, m.End_Time);
+    const vehicle = found.Vehicle_ID || (m.Vehicle_ID ? await db.repo('vehicles').findById(m.Vehicle_ID) : null);
+    const seats = vehicle ? seatsOf(vehicle.Capacity) : null;
+    Object.assign(data, {
+      Shift: shiftNow,
+      Factory_Reach_Time: reach,
+      Arrival_Status: arrivalStatus(shiftNow, reach),
+      Seating_Capacity: seats ?? '',
+      Load_Status: loadStatus(m.Employees_Travelled, seats),
+    });
     return { data, merged: { ...m, Total_KM: close - start } };
   }
 
@@ -181,7 +237,14 @@ function createTripsService({ db, clock = () => new Date() }) {
     const route = String(q.route || '').trim().toUpperCase();
     const text = String(q.q || '').trim().toUpperCase();
     const type = String(q.type || '').trim();
+    const shift = String(q.shift || '').trim();
+    const arrival = String(q.arrival || '').trim();
+    const load = String(q.load || '').trim();
     return rows.filter((r) => {
+      if (shift && r.Shift !== shift) return false;
+      if (arrival === 'none' ? r.Arrival_Status : (arrival && r.Arrival_Status !== arrival)) return false;
+      if (load === 'overloaded' && r.Load_Status !== 'Overloaded') return false;
+      if (load === 'unknown' && r.Load_Status) return false;
       if (from && r.Trip_Date < from) return false;
       if (to && r.Trip_Date > to) return false;
       if (veh && r.Vehicle_ID !== veh && vehicleKey(r) !== vehKey) return false;
@@ -199,10 +262,13 @@ function createTripsService({ db, clock = () => new Date() }) {
 
     /**
      * Filtered, paged list, newest first, with totals for the whole filtered set.
-     * Query: from, to (YYYY-MM-DD), vehicle (ID or number), driver, route, q, type, page, pageSize.
+     * Query: from, to (YYYY-MM-DD), vehicle (ID or number), driver, route, q, type,
+     *        shift (Morning|Evening), arrival (On time|Late|none), load (overloaded|unknown), page, pageSize.
+     * `byVehicle` gives trips, KM, overloaded, on-time and late counts per vehicle for the filtered set.
      */
     async list(query = {}) {
-      const all = (await repo.findAll()).map(present);
+      const seats = await seatsMap();
+      const all = (await repo.findAll()).map((r) => present(r, seats));
       const latestDate = all.reduce((m, r) => (r.Trip_Date > m ? r.Trip_Date : m), '');
       let vehKey = '';
       if (query.vehicle) {
@@ -219,18 +285,36 @@ function createTripsService({ db, clock = () => new Date() }) {
         km: rows.reduce((s, r) => s + (toNum(r.Total_KM) || 0), 0),
         employees: rows.reduce((s, r) => s + (toNum(r.Employees_Travelled) || 0), 0),
         vehicles: new Set(rows.map(vehicleKey)).size,
+        overloaded: rows.filter((r) => r.Load_Status === 'Overloaded').length,
+        excessPassengers: rows.reduce((s, r) => s + (r.Excess_Passengers || 0), 0),
+        onTime: rows.filter((r) => r.Arrival_Status === 'On time').length,
+        late: rows.filter((r) => r.Arrival_Status === 'Late').length,
+        deadlines: DEADLINES,
       };
+      const byVeh = new Map();
+      for (const r of rows) {
+        const k = vehicleKey(r);
+        if (!byVeh.has(k)) byVeh.set(k, { Vehicle_ID: r.Vehicle_ID, Vehicle_No: r.Vehicle_No, seats: r.Seating_Capacity, trips: 0, km: 0, overloaded: 0, maxPassengers: 0, onTime: 0, late: 0 });
+        const g = byVeh.get(k);
+        g.trips += 1;
+        g.km += toNum(r.Total_KM) || 0;
+        if (r.Load_Status === 'Overloaded') g.overloaded += 1;
+        g.maxPassengers = Math.max(g.maxPassengers, toNum(r.Employees_Travelled) || 0);
+        if (r.Arrival_Status === 'On time') g.onTime += 1;
+        if (r.Arrival_Status === 'Late') g.late += 1;
+      }
+      const byVehicle = [...byVeh.values()].sort((a, b) => b.overloaded - a.overloaded || b.late - a.late || b.trips - a.trips);
       const limit = query.export === '1' ? MAX_EXPORT : MAX_PAGE;
       const pageSize = Math.min(Math.max(Number.parseInt(query.pageSize, 10) || 25, 1), limit);
       const pages = Math.max(1, Math.ceil(rows.length / pageSize));
       const page = Math.min(Math.max(Number.parseInt(query.page, 10) || 1, 1), pages);
-      return { data: rows.slice((page - 1) * pageSize, page * pageSize), page, pageSize, pages, total: rows.length, summary, latestDate };
+      return { data: rows.slice((page - 1) * pageSize, page * pageSize), page, pageSize, pages, total: rows.length, summary, byVehicle, latestDate };
     },
 
     async get(id) {
       const r = await repo.findById(id);
       if (!r) throw new NotFoundError('Trip not found');
-      return present(r);
+      return present(r, await seatsMap());
     },
 
     /** The latest trip of a vehicle (highest Closing KM), to fill the next Start KM. */
@@ -244,7 +328,7 @@ function createTripsService({ db, clock = () => new Date() }) {
         const c = toNum(r.Closing_KM);
         if (c !== null && (!best || c > toNum(best.Closing_KM))) best = r;
       }
-      return best ? present(best) : null;
+      return best ? present(best, await seatsMap()) : null;
     },
 
     async create(input, ctx = {}) {

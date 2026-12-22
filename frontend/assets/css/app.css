@@ -137,3 +137,9 @@ details summary { cursor: pointer; font-size: 13px; margin: 6px 0; }
 }
 .periods { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .periods .btn.small { padding: 3px 10px; font-size: 12px; }
+tr.overload td { background: var(--bad-soft); }
+tr.overload td:first-child { box-shadow: inset 3px 0 0 var(--bad); }
+.insights details { margin: 4px 0 12px; }
+.tbl-wrap.scroll { max-height: 340px; overflow: auto; }
+.trip-total.muted { color: var(--muted); font-weight: 400; }
+td .pill + .pill { margin-left: 4px; }

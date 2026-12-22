@@ -139,3 +139,17 @@ vehicle the same driver drove that day (from Trips) is used if exactly one fits,
 "Vehicle from trip TRP-…". No duplicates: the same driver, date, purpose and amount cannot be entered twice.
 Vehicle-wise reports count vehicles in the vehicle master only; entries without a vehicle are shown as one
 "not linked" line.
+
+### Trip insights (added columns)
+
+`Trip_Transactions` has five more columns, filled by the server on every save (old trips get them worked out on screen):
+
+| Column | Rule |
+|---|---|
+| Shift | Morning = route goes **to** the factory; Evening = route starts **at** the factory (from the route's From/To or name; can be chosen on the form) |
+| Factory_Reach_Time | 24-hour `HH:MM`. Morning: End time; Evening: Start time (can be typed on the form) |
+| Arrival_Status | Morning: **On time** if reached by 09:10, else **Late**. Evening: **On time** if by 17:50, else **Late** |
+| Seating_Capacity | Seats of the vehicle from the vehicle master (`55+1` → 55) |
+| Load_Status | **Overloaded** if passengers (Employees_Travelled) are more than the seats, else **Within capacity** |
+
+`Total_KM` is the distance travelled: Closing KM − Start KM.

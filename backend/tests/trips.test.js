@@ -20,7 +20,7 @@ function setup({ trips = [], source = null } = {}) {
     Counters: [getTab('counters').columns],
     Audit_Log: [getTab('auditLog').columns],
     Vehicle_Master: [withSys('vehicles'),
-      ['VEH-9001', 'TEST 01 A 0001', ...Array(withSys('vehicles').length - 8).fill(''), ...sys],
+      ['VEH-9001', 'TEST 01 A 0001', '', '', '30+1', ...Array(withSys('vehicles').length - 11).fill(''), ...sys],
       ['VEH-9002', 'TEST 01 A 0002', ...Array(withSys('vehicles').length - 8).fill(''), ...sys]],
     Driver_Master: [withSys('drivers'),
       ['DRV-9001', 'E1', 'TESTDRIVER ONE.K', ...Array(withSys('drivers').length - 9).fill(''), ...sys],
@@ -107,7 +107,7 @@ test('create: validation rules', async () => {
   assert.equal(await f(trip({ Route_ID: '', Trip_Type: 'Other' })), null);
   assert.equal((await f(trip({ Total_KM: 5 }))).Total_KM, 'is not allowed');
   assert.equal((await f(trip({ Start_KM: 10.5 }))).Start_KM, 'must be a whole number of KM');
-  assert.equal((await f(trip({ Start_Time: '7.30' }))).Start_Time, 'must be a time like 07:30');
+  assert.equal((await f(trip({ Start_Time: '25:00' }))).Start_Time, 'must be a time like 07:30 or 7:30 AM');
 });
 
 test('update: own KM do not count as an overlap; others still do', async () => {
@@ -127,7 +127,8 @@ test('list: filters, newest first, totals over the filtered set, paging', async 
   const all = await svc.list({});
   assert.equal(all.total, 3);
   assert.equal(all.data[0].Trip_Date, '2026-12-02');
-  assert.deepEqual(all.summary, { trips: 3, km: 130, employees: 70, vehicles: 2 });
+  const { trips: n, km, employees, vehicles } = all.summary;
+  assert.deepEqual({ trips: n, km, employees, vehicles }, { trips: 3, km: 130, employees: 70, vehicles: 2 });
   const v1 = await svc.list({ vehicle: 'VEH-9001' });
   assert.equal(v1.total, 2);
   assert.equal((await svc.list({ from: '2026-12-02', to: '2026-12-02' })).total, 2);
@@ -200,4 +201,39 @@ test('import: only one job at a time', async () => {
   const job = importer.start({ dryRun: true }, ctx);
   assert.throws(() => importer.start({ dryRun: true }, ctx), (e) => e.code === 'CONFLICT');
   await importer.wait(job.id);
+});
+
+const { toTime24, to12, seatsOf, shiftFromRoute, arrivalStatus } = require('../src/modules/trips/trips.insights');
+
+test('insights: times, seats, shift and punctuality rules', () => {
+  assert.equal(toTime24('8:05 pm'), '20:05');
+  assert.equal(toTime24('12:10 AM'), '00:10');
+  assert.equal(toTime24('09:10:00'), '09:10');
+  assert.equal(toTime24('13:00 pm'), null);
+  assert.equal(to12('17:50'), '5:50 PM');
+  assert.equal(seatsOf('55+1'), 55);
+  assert.equal(seatsOf(''), null);
+  assert.equal(shiftFromRoute({ from: 'TESTVILLE', to: 'TEST FACTORY' }), 'Morning');
+  assert.equal(shiftFromRoute({ name: 'otto to testville' }), 'Evening');
+  assert.equal(arrivalStatus('Morning', '09:10'), 'On time');
+  assert.equal(arrivalStatus('Morning', '09:11'), 'Late');
+  assert.equal(arrivalStatus('Evening', '17:50'), 'On time');
+  assert.equal(arrivalStatus('Evening', '17:51'), 'Late');
+});
+
+test('trips: shift from route, factory reach time, On time / Late, overload against seats', async () => {
+  const { svc } = setup();
+  // RTE-9001 is TESTVILLE TO TEST FACTORY → Morning; reach = End time.
+  const a = await svc.create(trip({ Start_Time: '07:40', End_Time: '9:25 AM', Employees_Travelled: 33 }), ctx);
+  assert.deepEqual([a.Shift, a.Factory_Reach_Time, a.Arrival_Status, a.Seating_Capacity, a.Load_Status, a.Excess_Passengers],
+    ['Morning', '09:25', 'Late', 30, 'Overloaded', 3]);
+  const b = await svc.create(trip({ Start_KM: 1040, Closing_KM: 1080, Route_ID: '', Route_Name: 'test factory to testville', Start_Time: '17:45', End_Time: '18:40', Employees_Travelled: 30 }), ctx);
+  assert.deepEqual([b.Shift, b.Factory_Reach_Time, b.Arrival_Status, b.Load_Status], ['Evening', '17:45', 'On time', 'Within capacity']);
+  const c = await svc.update(a.Trip_ID, { expectedVersion: 1, Factory_Reach_Time: '09:05' }, ctx);
+  assert.equal(c.Arrival_Status, 'On time');
+  const l = await svc.list({});
+  assert.deepEqual([l.summary.overloaded, l.summary.onTime, l.summary.late], [1, 2, 0]); // a: still 33 on 30 seats, now 09:05
+  assert.equal(l.byVehicle[0].trips, 2);
+  assert.equal((await svc.list({ load: 'overloaded' })).total, 1);
+  assert.equal((await svc.list({ shift: 'Evening' })).total, 1);
 });
