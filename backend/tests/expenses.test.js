@@ -119,6 +119,7 @@ test('food: import links vehicles from the sheet or from that day\'s trip, skips
 });
 
 const { createFuelService, strictDmy, productOf } = require('../src/modules/fuel/fuel.service');
+const { round2 } = require('../src/modules/expenses/expense.common');
 
 test('fuel: only correct rows are imported; the rest go to the review tab', async () => {
   const H = ['S. NO', 'BUNK NAME', 'VEHICLE NO', 'MODEL', 'CARD NO', 'DATE', 'BILL NO', 'KM', 'OTHERS', 'RATE', 'DIESEL - Ltrs', 'AMOUNT', 'Month-Year', 'Genset', 'Discount'];
@@ -186,8 +187,9 @@ test('fuel: fuel-by-vehicle counts diesel and petrol only, lists all products, t
   });
   const fuel = createFuelService({ db: createDb({ client: sheets, clock: () => NOW }), clock: () => NOW });
   const l = await fuel.list({ from: '2026-11-01', to: '2026-11-30' });
-  assert.deepEqual(l.fuelByVehicle.map((v) => [v.Vehicle_No, v.Vehicle_Type, v.products.join('+'), v.fills, v.litres, v.amount]),
-    [['TEST 09 AB 0001', 'Bus', 'DIESEL+ADBLUE', 1, 100, 10000], ['TEST 09 AB 0002', 'Bike', 'PETROL', 1, 5, 500]]);
+  assert.deepEqual(l.fuelByVehicle.map((v) => [v.Vehicle_No, v.Vehicle_Type, v.Fuel_Type, v.fuelFills, v.fuelLitres, v.adblue.litres, v.amount]),
+    [['TEST 09 AB 0001', 'Bus', 'DIESEL', 1, 100, 10, 10600], ['TEST 09 AB 0002', 'Bike', 'PETROL', 1, 5, 0, 500]]);
+  assert.equal(l.fuelByVehicle[0].share, round2(10600 / 11100 * 100));
   assert.deepEqual(l.summary.vehicleTypes, ['Bike', 'Bus']);
   assert.equal((await fuel.list({ from: '2026-11-01', to: '2026-11-30', vtype: 'Bike' })).fuelByVehicle.length, 1);
 });

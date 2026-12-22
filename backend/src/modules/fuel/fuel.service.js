@@ -216,28 +216,46 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
       }
       const byBunk = [...bunkMap.values()].map((g) => ({ ...g, litres: round2(g.litres), amount: round2(g.amount) })).sort((a, b) => b.amount - a.amount);
 
-      // Fuel by vehicle: vehicle-master vehicles; fills, litres and expense for DIESEL and PETROL only,
-      // with every product the vehicle took in the period listed alongside.
+      // Fuel by vehicle (vehicle-master vehicles): fuel type, fuel litres (diesel/petrol/LPG),
+      // litres of AdBlue, coolant, oil and distilled water, overall expense of all products and its share.
+      const fuelTypeOf = new Map(masterVehicles.map((v) => [v.Vehicle_ID, collapse(v.Fuel_Type).toUpperCase()]));
+      const FUELS = new Set(['DIESEL', 'PETROL', 'LPG']);
+      const EXTRA = { ADBLUE: 'adblue', COOLANT: 'coolant', OIL: 'oil', 'DISTILLED WATER': 'water' };
       const fv = new Map();
       for (const r of rows) {
         if (!r.Vehicle_ID) continue;
         if (!fv.has(r.Vehicle_ID)) {
-          fv.set(r.Vehicle_ID, { Vehicle_ID: r.Vehicle_ID, Vehicle_No: r.Vehicle_No, Vehicle_Type: r.Vehicle_Type || '', products: new Set(), dieselFills: 0, petrolFills: 0, litres: 0, amount: 0 });
+          fv.set(r.Vehicle_ID, {
+            Vehicle_ID: r.Vehicle_ID, Vehicle_No: r.Vehicle_No, Vehicle_Type: r.Vehicle_Type || '',
+            fuelFills: 0, fuelLitres: 0, fuelAmount: 0, filled: {},
+            adblue: { litres: 0, amount: 0 }, coolant: { litres: 0, amount: 0 }, oil: { litres: 0, amount: 0 }, water: { litres: 0, amount: 0 },
+            amount: 0,
+          });
         }
         const g = fv.get(r.Vehicle_ID);
-        if (r.Product_Type) g.products.add(r.Product_Type);
-        if (r.Product_Type === 'DIESEL' || r.Product_Type === 'PETROL') {
-          if (r.Product_Type === 'DIESEL') g.dieselFills += 1; else g.petrolFills += 1;
-          g.litres += toNum(r.Quantity) || 0;
-          g.amount += amount(r);
+        const q = toNum(r.Quantity) || 0;
+        const a = amount(r);
+        g.amount += a;
+        if (FUELS.has(r.Product_Type)) {
+          g.fuelFills += 1; g.fuelLitres += q; g.fuelAmount += a;
+          g.filled[r.Product_Type] = (g.filled[r.Product_Type] || 0) + q;
+        } else if (EXTRA[r.Product_Type]) {
+          g[EXTRA[r.Product_Type]].litres += q; g[EXTRA[r.Product_Type]].amount += a;
         }
       }
-      const order = ['DIESEL', 'PETROL', 'ADBLUE', 'COOLANT', 'OIL', 'LPG', 'DISTILLED WATER'];
-      const fuelByVehicle = [...fv.values()].map((g) => ({
-        ...g,
-        products: [...g.products].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99)),
-        fills: g.dieselFills + g.petrolFills, litres: round2(g.litres), amount: round2(g.amount),
-      })).sort((a, b) => b.amount - a.amount);
+      const overall = [...fv.values()].reduce((t, g) => t + g.amount, 0);
+      const fuelByVehicle = [...fv.values()].map((g) => {
+        const master = fuelTypeOf.get(g.Vehicle_ID) || '';
+        const mostFilled = Object.entries(g.filled).sort((x, y) => y[1] - x[1])[0];
+        const out = {
+          Vehicle_ID: g.Vehicle_ID, Vehicle_No: g.Vehicle_No, Vehicle_Type: g.Vehicle_Type,
+          Fuel_Type: master || (mostFilled ? mostFilled[0] : ''), fuelTypeFrom: master ? 'master' : (mostFilled ? 'fills' : ''),
+          fuelFills: g.fuelFills, fuelLitres: round2(g.fuelLitres), fuelAmount: round2(g.fuelAmount),
+          amount: round2(g.amount), share: overall ? round2((g.amount / overall) * 100) : 0,
+        };
+        for (const k of ['adblue', 'coolant', 'oil', 'water']) out[k] = { litres: round2(g[k].litres), amount: round2(g[k].amount) };
+        return out;
+      }).sort((a, b) => b.amount - a.amount);
 
       return { ...paginate(rows, query), summary: { ...summary, vehicleTypes }, byVehicle: list, fuelByVehicle, outside: vehicles.outside, byProduct, byMonth, byBunk, latestDate };
     },
