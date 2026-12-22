@@ -1,15 +1,16 @@
 /**
  * Menu and routes. A menu item only shows if the user's role has its permission.
- * Modules marked `pending` open a holding page until their phase is built.
+ * Modules marked `master` use the shared master-data screen; `pending` ones open
+ * a holding page until their phase is built.
  */
 export const NAV = [
   { name: 'dashboard', label: 'Dashboard', icon: 'home', perm: 'dashboard:read' },
   { section: 'Masters' },
-  { name: 'vehicles', label: 'Vehicles', icon: 'truck', perm: 'vehicles:read', pending: 'Phase 3' },
-  { name: 'drivers', label: 'Drivers', icon: 'user', perm: 'drivers:read', pending: 'Phase 3' },
-  { name: 'routes', label: 'Routes', icon: 'route', perm: 'routes:read', pending: 'Phase 3' },
-  { name: 'vendors', label: 'Vendors', icon: 'store', perm: 'vendors:read', pending: 'Phase 3' },
-  { name: 'fuel-cards', label: 'Fuel cards', icon: 'card', perm: 'fuelCards:read', pending: 'Phase 3' },
+  { name: 'vehicles', label: 'Vehicles', icon: 'truck', perm: 'vehicles:read', master: true },
+  { name: 'drivers', label: 'Drivers', icon: 'user', perm: 'drivers:read', master: true },
+  { name: 'routes', label: 'Routes', icon: 'route', perm: 'routes:read', master: true },
+  { name: 'vendors', label: 'Vendors', icon: 'store', perm: 'vendors:read', master: true },
+  { name: 'fuel-cards', label: 'Fuel cards', icon: 'card', perm: 'fuelCards:read', master: true },
   { section: 'Operations' },
   { name: 'trips', label: 'Trips', icon: 'trip', perm: 'trips:read', pending: 'Phase 4' },
   { name: 'fuel', label: 'Fuel', icon: 'fuel', perm: 'fuel:read', pending: 'Phase 4' },
@@ -32,6 +33,9 @@ export function buildRoutes() {
     'account/password': { title: 'Change password', view: () => import('./views/password.view.js') },
   };
   for (const item of NAV) {
+    if (item.master) {
+      routes[item.name] = { title: item.label, perm: item.perm, master: item.name, view: () => import('./views/master.view.js') };
+    }
     if (item.pending) {
       routes[item.name] = { title: item.label, perm: item.perm, pending: item.pending, view: () => import('./views/pending.view.js') };
     }

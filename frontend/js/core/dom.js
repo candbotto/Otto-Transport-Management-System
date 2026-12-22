@@ -80,6 +80,19 @@ export function formatDateTime(value) {
   const t = Date.parse(String(value || ''));
   return Number.isNaN(t) ? '' : dtFmt.format(new Date(t));
 }
+/** "2026-12-22" -> "22 Dec 2026" (dates are calendar dates; no time zone shift). */
+export function formatDate(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
+  if (!m) return String(ymd || '');
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${Number(m[3])} ${months[Number(m[2]) - 1]} ${m[1]}`;
+}
+
+/** Today's date in India as "YYYY-MM-DD". */
+export function todayIst() {
+  return new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+}
+
 export function formatNumber(n) {
   return new Intl.NumberFormat('en-IN').format(n);
 }

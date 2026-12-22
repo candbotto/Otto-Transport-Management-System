@@ -124,4 +124,5 @@ export const api = {
   get: (p, o) => request(p, { ...o, method: 'GET' }),
   post: (p, body, o) => request(p, { ...o, method: 'POST', body }),
   patch: (p, body, o) => request(p, { ...o, method: 'PATCH', body }),
+  del: (p, o) => request(p, { ...o, method: 'DELETE' }),
 };

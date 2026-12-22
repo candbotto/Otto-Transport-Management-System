@@ -1,0 +1,117 @@
+/**
+ * Screen definitions for the master-data pages. The server applies the real
+ * rules (masters.config.js on the backend); these only drive the forms/tables.
+ *
+ * Form field types: text | upper | number | date | status | suggest | vehicle | textarea
+ *   suggest – free text with suggestions taken from values already used
+ *   vehicle – pick from active vehicles
+ * `expiry` – a date column shown as Valid / Expiring / Expired, with a filter.
+ */
+export const MASTER_SCREENS = {
+  vehicles: {
+    path: 'vehicles', perm: 'vehicles', title: 'Vehicles', singular: 'vehicle', idField: 'Vehicle_ID', nameField: 'Vehicle_No',
+    columns: [
+      { key: 'Vehicle_ID', label: 'ID' },
+      { key: 'Vehicle_No', label: 'Vehicle No', strong: true },
+      { key: 'Vehicle_Type', label: 'Type' },
+      { key: 'Fuel_Type', label: 'Fuel' },
+      { key: 'Capacity', label: 'Seats', num: true },
+      { key: 'Make_Model', label: 'Make / model' },
+      { key: 'Registration_Date', label: 'Registered', date: true, sub: (r) => (r.Vehicle_Ageing !== '' && r.Vehicle_Ageing !== undefined ? `${r.Vehicle_Ageing} yrs` : '') },
+      { key: 'Status', label: 'Status', status: true },
+    ],
+    fields: [
+      { key: 'Vehicle_No', label: 'Vehicle number', type: 'upper', required: true, max: 20, hint: 'e.g. TN 01 AB 1234' },
+      { key: 'Vehicle_Type', label: 'Vehicle type', type: 'suggest', max: 50 },
+      { key: 'Fuel_Type', label: 'Fuel type', type: 'suggest', max: 30 },
+      { key: 'Capacity', label: 'Seating capacity', type: 'number', min: 0, max: 200, step: 1 },
+      { key: 'Make_Model', label: 'Make / model', type: 'text', max: 100 },
+      { key: 'Registration_Date', label: 'Registration date', type: 'date', hint: 'Vehicle age is worked out from this.' },
+      { key: 'Status', label: 'Status', type: 'status' },
+      { key: 'Notes', label: 'Notes', type: 'textarea', max: 500 },
+    ],
+  },
+  drivers: {
+    path: 'drivers', perm: 'drivers', title: 'Drivers', singular: 'driver', idField: 'Driver_ID', nameField: 'Driver_Name',
+    expiry: { key: 'License_Expiry', label: 'Licence' },
+    columns: [
+      { key: 'Driver_ID', label: 'ID' },
+      { key: 'Driver_Name', label: 'Name', strong: true },
+      { key: 'Employee_ID', label: 'Employee ID' },
+      { key: 'Mobile', label: 'Mobile' },
+      { key: 'License_No', label: 'Licence No' },
+      { key: 'License_Expiry', label: 'Licence expiry', date: true, expiry: true },
+      { key: 'Employment_Type', label: 'Employment' },
+      { key: 'Status', label: 'Status', status: true },
+    ],
+    fields: [
+      { key: 'Driver_Name', label: 'Driver name', type: 'text', required: true, max: 100 },
+      { key: 'Employee_ID', label: 'Employee ID', type: 'upper', max: 30 },
+      { key: 'Mobile', label: 'Mobile number', type: 'text', max: 16, inputmode: 'tel', hint: '10-digit Indian mobile' },
+      { key: 'License_No', label: 'Driving licence number', type: 'upper', max: 30 },
+      { key: 'License_Expiry', label: 'Licence expiry', type: 'date' },
+      { key: 'Employment_Type', label: 'Employment type', type: 'suggest', max: 30 },
+      { key: 'Status', label: 'Status', type: 'status' },
+    ],
+  },
+  routes: {
+    path: 'routes', perm: 'routes', title: 'Routes', singular: 'route', idField: 'Route_ID', nameField: 'Route_Name',
+    columns: [
+      { key: 'Route_ID', label: 'ID' },
+      { key: 'Route_Name', label: 'Route', strong: true },
+      { key: 'From_Location', label: 'From' },
+      { key: 'To_Location', label: 'To' },
+      { key: 'Standard_KM', label: 'Standard KM', num: true },
+      { key: 'Route_Type', label: 'Type' },
+      { key: 'Status', label: 'Status', status: true },
+    ],
+    fields: [
+      { key: 'Route_Name', label: 'Route name', type: 'text', required: true, max: 150 },
+      { key: 'From_Location', label: 'From', type: 'suggest', max: 100 },
+      { key: 'To_Location', label: 'To', type: 'suggest', max: 100 },
+      { key: 'Standard_KM', label: 'Standard distance (KM)', type: 'number', min: 0, max: 10000, step: 0.1 },
+      { key: 'Route_Type', label: 'Route type', type: 'suggest', max: 50 },
+      { key: 'Status', label: 'Status', type: 'status' },
+    ],
+  },
+  vendors: {
+    path: 'vendors', perm: 'vendors', title: 'Vendors', singular: 'vendor', idField: 'Vendor_ID', nameField: 'Vendor_Name',
+    columns: [
+      { key: 'Vendor_ID', label: 'ID' },
+      { key: 'Vendor_Name', label: 'Vendor', strong: true },
+      { key: 'Vendor_Category', label: 'Category' },
+      { key: 'GSTIN', label: 'GSTIN' },
+      { key: 'Address', label: 'Address' },
+      { key: 'Status', label: 'Status', status: true },
+    ],
+    fields: [
+      { key: 'Vendor_Name', label: 'Vendor name', type: 'text', required: true, max: 150 },
+      { key: 'Vendor_Category', label: 'Category', type: 'suggest', max: 50, hint: 'e.g. fuel bunk, workshop, tyres' },
+      { key: 'GSTIN', label: 'GSTIN', type: 'upper', max: 15, hint: '15 characters, optional' },
+      { key: 'Address', label: 'Address', type: 'textarea', max: 300 },
+      { key: 'Status', label: 'Status', type: 'status' },
+    ],
+  },
+  'fuel-cards': {
+    path: 'fuel-cards', perm: 'fuelCards', title: 'Fuel cards', singular: 'fuel card', idField: 'Card_ID', nameField: 'Card_Reference',
+    expiry: { key: 'Valid_To', label: 'Card' },
+    columns: [
+      { key: 'Card_ID', label: 'ID' },
+      { key: 'Card_Reference', label: 'Card reference', strong: true },
+      { key: 'Card_Type', label: 'Type' },
+      { key: 'Vehicle_No', label: 'Vehicle' },
+      { key: 'Valid_From', label: 'Valid from', date: true },
+      { key: 'Valid_To', label: 'Valid to', date: true, expiry: true },
+      { key: 'Status', label: 'Status', status: true },
+    ],
+    fields: [
+      { key: 'Card_Reference', label: 'Card reference', type: 'upper', required: true, max: 40, hint: 'Fleet card reference only. Never a bank card number or PIN.' },
+      { key: 'Card_Type', label: 'Card type', type: 'suggest', max: 30 },
+      { key: 'Vehicle_ID', label: 'Linked vehicle', type: 'vehicle' },
+      { key: 'Valid_From', label: 'Valid from', type: 'date' },
+      { key: 'Valid_To', label: 'Valid to', type: 'date' },
+      { key: 'Status', label: 'Status', type: 'status' },
+      { key: 'Notes', label: 'Notes', type: 'textarea', max: 500 },
+    ],
+  },
+};
