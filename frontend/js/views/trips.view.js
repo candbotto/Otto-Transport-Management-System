@@ -29,15 +29,18 @@ const shiftOfRoute = (r) => {
   return '';
 };
 const loadPill = (r) => {
-  if (r.Load_Status === 'Overloaded') return h('span', { class: 'load-over', title: `${r.Employees_Travelled} passengers for ${r.Seating_Capacity} seats` }, `Overloaded +${r.Excess_Passengers}`);
+  if (r.Load_Status === 'Overloaded') return h('span', { class: 'status-red', title: `${r.Employees_Travelled} passengers for ${r.Seating_Capacity} seats` }, `Overloaded +${r.Excess_Passengers}`);
   if (r.Load_Status) return h('span', { class: 'pill good' }, 'Within capacity');
   return h('span', { class: 's', title: r.Seating_Capacity ? 'Passengers not entered' : 'Seats not set in the vehicle master' }, '—');
 };
 const timeCell = (t) => (t ? [h('b', {}, t), h('div', { class: 's' }, to12(t))] : h('span', { class: 's' }, '—'));
-const arrivalPill = (r) => (r.Arrival_Status
-  ? h('span', { class: `pill ${r.Arrival_Status === 'Late' ? 'bad' : 'good'}`, title: r.Minutes_Late !== null ? `${Math.abs(r.Minutes_Late)} min ${r.Minutes_Late > 0 ? 'after' : 'before'} ${to12(DEADLINE[r.Shift])}` : '' },
-    r.Arrival_Status === 'Late' ? `Late ${r.Minutes_Late} min` : 'On time')
-  : h('span', { class: 's' }, 'No time'));
+const arrivalPill = (r) => {
+  if (r.Arrival_Status === 'Late') {
+    return h('span', { class: 'status-red', title: `Reached ${to12(r.Factory_Reach_Time)} – ${r.Minutes_Late} min after ${to12(DEADLINE[r.Shift])}` }, `Late ${r.Minutes_Late} min`);
+  }
+  if (r.Arrival_Status === 'On time') return h('span', { class: 'pill good' }, 'On time');
+  return h('span', { class: 's' }, 'No time');
+};
 const km = (v) => (v === '' || v === null || v === undefined ? '' : formatNumber(v));
 
 /**
@@ -129,7 +132,7 @@ export async function render(outlet) {
       ['Trips', formatNumber(summary.trips), `${formatNumber(summary.vehicles)} vehicles · ${formatNumber(summary.employees)} passengers`],
       ['Distance travelled', `${formatNumber(summary.km)} KM`, 'Closing KM − Start KM'],
       ['Overloaded trips', formatNumber(summary.overloaded), summary.overloaded ? `${formatNumber(summary.excessPassengers)} passengers over seats` : 'All within seating capacity'],
-      ['On time / Late', `${formatNumber(summary.onTime)} / ${formatNumber(summary.late)}`, timed ? `${((summary.onTime / timed) * 100).toFixed(1)}% on time · by 9:10 AM / 5:50 PM` : 'No factory times entered', summary.late ? 'warn' : ''],
+      ['On time / Late', `${formatNumber(summary.onTime)} / ${formatNumber(summary.late)}`, timed ? `${((summary.onTime / timed) * 100).toFixed(1)}% on time · by 9:10 AM / 5:50 PM` : 'No factory times entered'],
     ].map(([k, v, sub, tone]) => h('div', { class: 'tile' }, h('div', { class: 'k' }, k), h('div', { class: `v${tone ? ` tone-${tone}` : ''}` }, v), sub ? h('div', { class: 's' }, sub) : null)));
     drawInsights(state.result.byVehicle || []);
 
@@ -181,7 +184,7 @@ export async function render(outlet) {
             h('td', { class: 'num' }, formatNumber(v.overloaded)),
             h('td', { class: 'num' }, v.maxPassengers ? formatNumber(v.maxPassengers) : '—'),
             h('td', { class: 'num' }, formatNumber(v.onTime)),
-            h('td', { class: `num${v.late ? ' tone-bad' : ''}` }, formatNumber(v.late)),
+            h('td', { class: 'num' }, formatNumber(v.late)),
             h('td', { class: 'num' }, timed ? `${((v.onTime / timed) * 100).toFixed(0)}%` : '—'));
         }))))));
   }

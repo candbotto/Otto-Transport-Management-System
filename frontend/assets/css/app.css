@@ -143,5 +143,5 @@ details summary { cursor: pointer; font-size: 13px; margin: 6px 0; }
 td .pill + .pill { margin-left: 4px; }
 .trips-table th { white-space: normal; line-height: 1.2; }
 .trips-table td { padding-left: 8px; padding-right: 8px; }
-/* Overload is shown only in the Load status cell */
-.load-over { display: inline-block; background: var(--bad); color: #fff; font-weight: 700; border-radius: 999px; padding: 2px 10px; font-size: 12px; }
+/* Overloaded / Late are shown in red only in their own status cells */
+.status-red { display: inline-block; background: var(--bad); color: #fff; font-weight: 700; border-radius: 999px; padding: 2px 10px; font-size: 12px; }
