@@ -153,3 +153,23 @@ Vehicle-wise reports count vehicles in the vehicle master only; entries without 
 | Load_Status | **Overloaded** if passengers (Employees_Travelled) are more than the seats, else **Within capacity** |
 
 `Total_KM` is the distance travelled: Closing KM − Start KM.
+
+## Fuel (Phase 4)
+
+Old fills come from the "Fuel Fill Details" workbook: its DATA SHEET tab is copied into the OTMS spreadsheet as
+`IMPORT_Fuel_Transactions` and imported with Fuel → **Import old fuel fills** (Super Admin). Only rows that check out
+are imported – a real dd/mm/yyyy date (not future, same month as Month-Year), a vehicle number, rate and litres above 0
+(at most 500 L), and AMOUNT = RATE × litres within ₹2 / 1% (a blank AMOUNT is worked out and noted). Repeats (same
+vehicle, date, bill no, litres, amount) are skipped. Everything else is listed in `Fuel_Import_Review` with the reason.
+
+| Fuel sheet | Fuel_Transactions |
+|---|---|
+| BUNK NAME | Bunk_Vendor_Name (+ Vendor_ID when it matches the vendor master, e.g. SARATH → SARATH FUELS) |
+| VEHICLE NO | Vehicle_No (+ Vehicle_ID, Vehicle_Type from the vehicle master) |
+| DATE / BILL NO / KM | Transaction_Date / Invoice_Receipt_No / Odometer_KM (numbers only) |
+| OTHERS | Product_Type: ADBLUE, PETROL, LPG, OIL, COOLANT, DISTILLED WATER; otherwise DIESEL. Other text goes to Remarks |
+| RATE / DIESEL - Ltrs / AMOUNT | Rate_Per_Unit / Quantity / Total_Amount |
+| Discount TRUE | "Discount" in Remarks |
+
+Driver and fuel card are left empty (to be added later). MODEL and CARD NO are lookups in the old workbook and do not
+copy; vehicle type comes from the vehicle master instead.

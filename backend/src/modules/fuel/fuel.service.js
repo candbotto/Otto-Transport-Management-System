@@ -1,0 +1,254 @@
+'use strict';
+
+const { toIstDate, toIstIso } = require('../../utils/dates');
+const { ConfigError, NotFoundError } = require('../../utils/errors');
+const { quoteTab } = require('../../db/a1');
+const { sanitizeCell } = require('../../db/sanitize');
+const {
+  collapse, letters, toNum, round2, anyDate, vehicleLookup, paginate, byVehicle,
+} = require('../expenses/expense.common');
+
+/**
+ * Fuel fills.
+ *
+ * Old data comes from the "Fuel Fill Details" DATA SHEET, copied as the
+ * IMPORT_Fuel_Transactions tab. Only rows that check out are imported; every
+ * other row goes to Fuel_Import_Review with the reason:
+ *   - a real date (dd/mm/yyyy), not in the future, in the same month as "Month-Year"
+ *   - a vehicle number
+ *   - rate and litres above 0, at most 500 litres in one fill
+ *   - AMOUNT = RATE × litres (within ₹2 or 1%); when AMOUNT is blank it is worked out
+ *     from RATE × litres and that is noted in Remarks
+ *   - not a repeat of a fill already taken (same vehicle, date, bill no, litres and amount)
+ *
+ * Sheet column    → Fuel_Transactions column
+ *   BUNK NAME     → Bunk_Vendor_Name (+ Vendor_ID when it matches the vendor master)
+ *   VEHICLE NO    → Vehicle_No (+ Vehicle_ID and Vehicle_Type from the vehicle master)
+ *   DATE          → Transaction_Date      BILL NO → Invoice_Receipt_No
+ *   KM            → Odometer_KM (only when it is a number)
+ *   OTHERS        → Product_Type (ADBLUE, PETROL, …); otherwise DIESEL
+ *   RATE / DIESEL - Ltrs / AMOUNT → Rate_Per_Unit / Quantity / Total_Amount
+ *   Discount TRUE → noted in Remarks
+ * Driver and fuel card are left empty (added later).
+ */
+const SOURCE_TAB = 'IMPORT_Fuel_Transactions';
+const REVIEW_TAB = 'Fuel_Import_Review';
+const REVIEW_COLUMNS = ['Source_Row', 'Bunk', 'Vehicle_No', 'Date', 'Bill_No', 'KM', 'Others', 'Rate', 'Litres', 'Amount', 'Problem'];
+const MAX_LITRES = 500;
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+
+function strictDmy(v) {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(collapse(v));
+  if (!m) return null;
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+/**
+ * OTHERS → a clean product type. Spelling variants are merged; text that is not a
+ * product (dates, places, codes like IN/W) leaves the fill as DIESEL and is kept in Remarks.
+ */
+const PRODUCTS = [
+  ['ADBLUE', /^AD\s*B?L?U?I?E|^ADLUE|^ADBLIE/],
+  ['PETROL', /PETROL/],
+  ['LPG', /^LPG$/],
+  ['COOLANT', /KOOL|COOL/],
+  ['DISTILLED WATER', /WATER/],
+  ['OIL', /OIL|ATF|GREASE|15\s*W|1SW|15\/40|20\/40/],
+];
+function productOf(others) {
+  const t = collapse(others).toUpperCase();
+  if (!t || t === '-') return { product: 'DIESEL', note: '' };
+  for (const [name, re] of PRODUCTS) if (re.test(t)) return { product: name, note: name === t ? '' : `Others: ${collapse(others)}` };
+  return { product: 'DIESEL', note: `Others: ${collapse(others)}` };
+}
+
+const dupKey = (r) => [
+  letters(r.Vehicle_No) + String(r.Vehicle_No || '').replace(/\D/g, ''), anyDate(r.Transaction_Date) || '',
+  collapse(r.Invoice_Receipt_No).toUpperCase(), round2(toNum(r.Quantity) || 0), round2(toNum(r.Total_Amount) || 0),
+].join('|');
+
+function createFuelService({ db, clock = () => new Date(), logger }) {
+  const repo = db.repo('fuel');
+  const present = (r) => ({
+    ...r,
+    Transaction_Date: anyDate(r.Transaction_Date) || String(r.Transaction_Date || ''),
+    Quantity: toNum(r.Quantity) ?? '', Rate_Per_Unit: toNum(r.Rate_Per_Unit) ?? '', Total_Amount: toNum(r.Total_Amount) ?? '',
+    Odometer_KM: toNum(r.Odometer_KM) ?? '',
+    Version: Number(r.Version) || null,
+  });
+
+  async function vendorLookup() {
+    const vendors = await db.repo('vendors').findAll();
+    return (bunk) => {
+      const k = letters(bunk);
+      if (!k) return null;
+      let hit = vendors.filter((v) => letters(v.Vendor_Name) === k);
+      if (!hit.length) hit = vendors.filter((v) => letters(v.Vendor_Name).startsWith(k) && /fuel/i.test(v.Vendor_Category || ''));
+      return hit.length === 1 ? hit[0] : null;
+    };
+  }
+
+  function check(raw, row, today) {
+    const g = (...names) => { for (const n of names) if (raw[n] !== undefined) return raw[n]; return ''; };
+    const out = {
+      Source_Row: row, Bunk: collapse(g('BUNK NAME')), Vehicle_No: collapse(g('VEHICLE NO')).toUpperCase(),
+      Date: collapse(g('DATE')), Bill_No: collapse(g('BILL NO')), KM: collapse(g('KM')), Others: collapse(g('OTHERS')),
+      Rate: collapse(g('RATE')), Litres: collapse(g('DIESEL - Ltrs', 'DIESEL - LTRS', 'LITRES')), Amount: collapse(g('AMOUNT')),
+    };
+    const date = strictDmy(out.Date);
+    if (!date) return { out, problem: out.Date ? 'Date is not a real dd/mm/yyyy date' : 'Date missing' };
+    if (date > today) return { out, problem: 'Date is in the future' };
+    const my = collapse(g('Month-Year')).toLowerCase().split('-');
+    if (my.length === 2 && MONTHS.includes(my[0])) {
+      if (MONTHS.indexOf(my[0]) + 1 !== Number(date.slice(5, 7)) || Number(my[1]) !== Number(date.slice(0, 4))) {
+        return { out, problem: 'Date does not match the Month-Year column' };
+      }
+    }
+    if (!out.Vehicle_No) return { out, problem: 'Vehicle number missing' };
+    const rate = toNum(out.Rate);
+    const qty = toNum(out.Litres);
+    if (!rate || rate <= 0) return { out, problem: 'Rate missing or not a number' };
+    if (!qty || qty <= 0) return { out, problem: 'Litres missing or not a number' };
+    if (qty > MAX_LITRES) return { out, problem: `More than ${MAX_LITRES} litres in one fill` };
+    let amount = toNum(out.Amount);
+    let worked = false;
+    if (amount === null) { amount = round2(rate * qty); worked = true; } else if (Math.abs(rate * qty - amount) > Math.max(2, amount * 0.01)) {
+      return { out, problem: `Amount ${amount} does not match rate × litres (${round2(rate * qty)})` };
+    }
+    return { out, date, rate, qty, amount, worked };
+  }
+
+  async function writeReview(items) {
+    const titles = await db.client.getSheetTitles();
+    if (!titles.includes(REVIEW_TAB)) throw new ConfigError(`Add a tab named "${REVIEW_TAB}" to the spreadsheet`);
+    await db.client.clearRange(`${quoteTab(REVIEW_TAB)}!A:Z`);
+    const rows = [REVIEW_COLUMNS, ...items.map((it) => REVIEW_COLUMNS.map((c) => sanitizeCell(it[c] ?? '')))];
+    for (let i = 0; i < rows.length; i += 5000) {
+      const slice = rows.slice(i, i + 5000);
+      await db.client.updateRange(`${quoteTab(REVIEW_TAB)}!A${i + 1}:K${i + slice.length}`, slice);
+    }
+  }
+
+  return {
+    SOURCE_TAB,
+    REVIEW_TAB,
+
+    async list(query = {}) {
+      const from = String(query.from || '');
+      const to = String(query.to || '');
+      const scope = query.scope || 'master';
+      const text = collapse(query.q).toUpperCase();
+      const all = (await repo.findAll()).map(present);
+      const latestDate = all.reduce((m, r) => (r.Transaction_Date > m ? r.Transaction_Date : m), '');
+      const rows = all.filter((r) => {
+        if (from && r.Transaction_Date < from) return false;
+        if (to && r.Transaction_Date > to) return false;
+        if (scope === 'master' && !r.Vehicle_ID) return false;
+        if (scope === 'outside' && r.Vehicle_ID) return false;
+        if (query.vehicle && r.Vehicle_ID !== query.vehicle) return false;
+        if (query.product && r.Product_Type !== query.product) return false;
+        if (text && ![r.Fuel_ID, r.Vehicle_No, r.Bunk_Vendor_Name, r.Invoice_Receipt_No, r.Remarks].some((v) => String(v || '').toUpperCase().includes(text))) return false;
+        return true;
+      });
+      rows.sort((a, b) => b.Transaction_Date.localeCompare(a.Transaction_Date) || String(b.Fuel_ID).localeCompare(String(a.Fuel_ID)));
+      const amount = (r) => toNum(r.Total_Amount) || 0;
+      const vehicles = byVehicle(rows, amount);
+      const qty = (pred) => round2(rows.filter(pred).reduce((s, r) => s + (toNum(r.Quantity) || 0), 0));
+      const summary = {
+        fills: rows.length,
+        amount: round2(rows.reduce((s, r) => s + amount(r), 0)),
+        dieselLitres: qty((r) => r.Product_Type === 'DIESEL'),
+        vehicles: new Set(rows.filter((r) => r.Vehicle_ID).map((r) => r.Vehicle_ID)).size,
+        products: [...new Set(all.map((r) => r.Product_Type).filter(Boolean))].sort(),
+      };
+      // Litres per vehicle as well, for the vehicle table.
+      const litres = new Map();
+      for (const r of rows) if (r.Vehicle_ID) litres.set(r.Vehicle_ID, (litres.get(r.Vehicle_ID) || 0) + (toNum(r.Quantity) || 0));
+      const list = vehicles.list.map((v) => ({ ...v, litres: round2(litres.get(v.Vehicle_ID) || 0) }));
+      return { ...paginate(rows, query), summary, byVehicle: list, outside: vehicles.outside, latestDate };
+    },
+
+    async remove(id, { expectedVersion, ...ctx }) {
+      const r = await repo.findById(id);
+      if (!r) throw new NotFoundError('Fuel entry not found');
+      return present(await repo.softDelete(id, { ...ctx, expectedVersion }));
+    },
+
+    /** Imports the IMPORT_Fuel_Transactions tab. Safe to run again: fills already in OTMS are skipped. */
+    async importFromTab({ dryRun = true, ...ctx } = {}) {
+      const values = await db.client.getValues(`${quoteTab(SOURCE_TAB)}!A:Z`);
+      const hIdx = values.findIndex((r) => (r || []).map((c) => collapse(c).toUpperCase()).includes('VEHICLE NO') && (r || []).map((c) => collapse(c).toUpperCase()).includes('DATE'));
+      if (hIdx < 0) throw new ConfigError(`"${SOURCE_TAB}" has no header row with VEHICLE NO and DATE`);
+      const header = values[hIdx].map(collapse);
+      const findVehicle = await vehicleLookup(db);
+      const findVendor = await vendorLookup();
+      const today = toIstDate(clock());
+      const counts = {
+        sourceRows: 0, toImport: 0, alreadyIn: 0, repeated: 0, invalid: 0, amountWorkedOut: 0,
+        outsideMaster: 0, vendorLinked: 0, amount: 0, litres: 0, firstDate: '', lastDate: '', reasons: {},
+      };
+      const review = [];
+      const result = await repo.bulkInsert(async (existing) => {
+        const seen = new Set(existing.map(dupKey));
+        const inRun = new Set();
+        const records = [];
+        for (let i = hIdx + 1; i < values.length; i += 1) {
+          const cells = values[i] || [];
+          if (!cells.some((c) => collapse(c) !== '' && collapse(c).toUpperCase() !== 'FALSE')) continue;
+          const raw = {};
+          header.forEach((h, c) => { if (h) raw[h] = cells[c] ?? ''; });
+          counts.sourceRows += 1;
+          const c = check(raw, i + 1, today);
+          if (c.problem) {
+            counts.invalid += 1;
+            counts.reasons[c.problem.replace(/[\d.,]+/g, '#')] = (counts.reasons[c.problem.replace(/[\d.,]+/g, '#')] || 0) + 1;
+            review.push({ ...c.out, Problem: c.problem });
+            continue;
+          }
+          const vehicle = findVehicle(c.out.Vehicle_No);
+          const vendor = findVendor(c.out.Bunk);
+          const prod = productOf(c.out.Others);
+          const km = /^\d+(\.\d+)?$/.test(c.out.KM.replace(/,/g, '')) ? Number(c.out.KM.replace(/,/g, '')) : '';
+          const notes = [];
+          if (c.worked) notes.push('Amount worked out as rate × litres');
+          if (collapse(raw.Discount).toUpperCase() === 'TRUE') notes.push('Discount');
+          if (c.out.KM && km === '' && c.out.KM !== '-') notes.push(`KM written as "${c.out.KM}"`);
+          if (prod.note) notes.push(prod.note);
+          const rec = {
+            Vendor_ID: vendor ? vendor.Vendor_ID : '', Bunk_Vendor_Name: c.out.Bunk.toUpperCase(),
+            Fuel_Card_ID: '', Transaction_Date: c.date, Driver_ID: '', Driver_Name: '',
+            Vehicle_ID: vehicle ? vehicle.Vehicle_ID : '', Vehicle_No: vehicle ? vehicle.Vehicle_No : c.out.Vehicle_No,
+            Vehicle_Type: vehicle ? collapse(vehicle.Vehicle_Type) : '', Odometer_KM: km,
+            Product_Type: prod.product, Quantity: round2(c.qty), Rate_Per_Unit: c.rate, Total_Amount: round2(c.amount),
+            Invoice_Receipt_No: c.out.Bill_No, Attachment_URL: '', Entered_By_User_ID: 'IMPORT', Remarks: notes.join(' · '),
+          };
+          const key = dupKey(rec);
+          if (inRun.has(key)) { counts.repeated += 1; review.push({ ...c.out, Problem: 'Repeat of an earlier row (same vehicle, date, bill no, litres and amount) – skipped' }); continue; }
+          if (seen.has(key)) { counts.alreadyIn += 1; continue; }
+          inRun.add(key);
+          records.push(rec);
+          if (c.worked) counts.amountWorkedOut += 1;
+          if (!vehicle) counts.outsideMaster += 1;
+          if (vendor) counts.vendorLinked += 1;
+          counts.amount += rec.Total_Amount;
+          counts.litres += rec.Quantity;
+        }
+        records.sort((a, b) => a.Transaction_Date.localeCompare(b.Transaction_Date));
+        counts.toImport = records.length;
+        counts.amount = round2(counts.amount);
+        counts.litres = round2(counts.litres);
+        if (records.length) { counts.firstDate = records[0].Transaction_Date; counts.lastDate = records[records.length - 1].Transaction_Date; }
+        return { records };
+      }, { ...ctx, dryRun, auditNote: () => ({ source: SOURCE_TAB, invalid: counts.invalid, repeated: counts.repeated }) });
+      await writeReview(review);
+      const summary = { ...counts, imported: result.inserted.length, reviewRows: review.length, at: toIstIso(clock()) };
+      if (logger) logger.info('fuel.import', summary);
+      return summary;
+    },
+  };
+}
+
+module.exports = { createFuelService, strictDmy, productOf, SOURCE_TAB, REVIEW_TAB };

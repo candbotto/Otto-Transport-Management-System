@@ -59,4 +59,23 @@ function foodRoutes({ service }) {
   return r;
 }
 
-module.exports = { fastagRoutes, foodRoutes };
+/**
+ * /api/v1/fuel
+ *   GET    /                      list + totals + vehicle-wise fuel expense   fuel:read
+ *   POST   /import                { dryRun } import the IMPORT_Fuel_Transactions tab   fuel:manage (Super Admin)
+ *   DELETE /:id?expectedVersion=N soft delete                                  fuel:delete
+ */
+function fuelRoutes({ service }) {
+  const r = express.Router();
+  r.get('/', authorize('fuel:read'), async (req, res) => { res.json(await service.list(req.query)); });
+  r.post('/import', authorize('fuel:manage'), async (req, res) => {
+    res.json({ data: await service.importFromTab({ dryRun: !(req.body && req.body.dryRun === false), ...metaOf(req) }) });
+  });
+  r.delete('/:id', authorize('fuel:delete'), async (req, res) => {
+    await service.remove(req.params.id, { ...metaOf(req), expectedVersion: versionFrom(req.query.expectedVersion) });
+    res.status(204).end();
+  });
+  return r;
+}
+
+module.exports = { fastagRoutes, foodRoutes, fuelRoutes };

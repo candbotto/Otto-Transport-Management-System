@@ -6,7 +6,8 @@ const { readTable } = require('../utils/tableFile');
  * One-off imports run by the server itself after it starts, switched on with
  * environment variables (and switched off again afterwards):
  *
- *   STARTUP_IMPORT   = "trips,fastag,food"  (any of them, in that order)
+ *   STARTUP_IMPORT   = "trips,fuel,fastag,food"  (any of them, in that order)
+ *                      fuel reads the IMPORT_Fuel_Transactions tab (no Drive needed)
  *   FASTAG_FOLDER_ID = Google Drive folder with the FASTag statements
  *   FOOD_FOLDER_ID   = Google Drive folder with the food expenses workbook
  *
@@ -26,6 +27,13 @@ async function runStartupImport({ env = process.env, app, drive, logger }) {
       const done = await importer.wait(job.id);
       logger.info('startup_import.trips', { state: done.state, summary: done.summary, error: done.error });
     } catch (err) { logger.error('startup_import.trips_failed', { message: err.message }); }
+  }
+
+  if (wanted.includes('fuel')) {
+    try {
+      const r = await app.locals.fuelService.importFromTab({ dryRun: false, ...ctx });
+      logger.info('startup_import.fuel', { imported: r.imported, alreadyIn: r.alreadyIn, invalid: r.invalid, repeated: r.repeated, reasons: r.reasons, amount: r.amount, firstDate: r.firstDate, lastDate: r.lastDate });
+    } catch (err) { logger.error('startup_import.fuel_failed', { message: err.message }); }
   }
 
   const fromFolder = async (name, folderId, fn) => {

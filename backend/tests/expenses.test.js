@@ -117,3 +117,41 @@ test('food: import links vehicles from the sheet or from that day\'s trip, skips
   assert.equal(again.imported, 0);
   assert.equal(again.alreadyIn, 4); // the repeated row now matches what is in OTMS too
 });
+
+const { createFuelService, strictDmy, productOf } = require('../src/modules/fuel/fuel.service');
+
+test('fuel: only correct rows are imported; the rest go to the review tab', async () => {
+  const H = ['S. NO', 'BUNK NAME', 'VEHICLE NO', 'MODEL', 'CARD NO', 'DATE', 'BILL NO', 'KM', 'OTHERS', 'RATE', 'DIESEL - Ltrs', 'AMOUNT', 'Month-Year', 'Genset', 'Discount'];
+  const sheets = createFakeSheets({
+    Counters: [getTab('counters').columns], Audit_Log: [getTab('auditLog').columns],
+    Vehicle_Master: [W('vehicles'), row('vehicles', { Vehicle_ID: 'VEH-9001', Vehicle_No: 'TEST 09 AB 0001', Vehicle_Type: 'Bus' })],
+    Vendor_Master: [W('vendors'), row('vendors', { Vendor_ID: 'VEN-9001', Vendor_Name: 'TESTBUNK FUELS', Vendor_Category: 'Fuel' })],
+    Fuel_Transactions: [W('fuel')], Fuel_Import_Review: [[]],
+    IMPORT_Fuel_Transactions: [['1', '2'], H,
+      ['1', 'TESTBUNK', 'TEST09AB0001', '', '', '01/11/2026', 'B1', '1000', '', '100', '10', '₹1,000.00', 'November-2026', '', 'TRUE'], // ok
+      ['2', 'TESTBUNK', 'TEST09AB0001', '', '', '01/11/2026', 'B1', '1000', '', '100', '10', '₹1,000.00', 'November-2026', '', 'FALSE'], // repeat
+      ['3', 'OTHERBUNK', 'TEST 99', '', '', '02/11/2026', 'B2', '-', 'ADBLIE', '60', '5', '', 'November-2026', '', 'FALSE'], // ok, amount worked out
+      ['4', 'TESTBUNK', 'TEST09AB0001', '', '', '03/11/2026', 'B3', '1100', '', '100', '10', '₹5,000.00', 'November-2026', '', 'FALSE'], // amount wrong
+      ['5', 'TESTBUNK', 'TEST09AB0001', '', '', '31/11/2026', 'B4', '', '', '100', '10', '₹1,000.00', 'November-2026', '', 'FALSE'], // no such date
+      ['6', 'TESTBUNK', 'TEST09AB0001', '', '', '04/11/2026', 'B5', '', '', '100', '900', '₹90,000.00', 'November-2026', '', 'FALSE'], // too many litres
+      ['', '', '', '', '', '', '', '', '', '', '', '', '', '', 'FALSE']],
+  });
+  const db = createDb({ client: sheets, clock: () => NOW });
+  const fuel = createFuelService({ db, clock: () => NOW });
+  const r = await fuel.importFromTab({ dryRun: false, ...ctx });
+  assert.deepEqual([r.sourceRows, r.imported, r.repeated, r.invalid, r.amountWorkedOut, r.outsideMaster, r.vendorLinked], [6, 2, 1, 3, 1, 1, 1]);
+  const tab = sheets.tabs.get('Fuel_Transactions');
+  const recs = tab.slice(1).map((x) => Object.fromEntries(tab[0].map((k, i) => [k, x[i]])));
+  assert.deepEqual([recs[0].Vendor_ID, recs[0].Vehicle_ID, recs[0].Vehicle_Type, recs[0].Odometer_KM, recs[0].Product_Type, recs[0].Total_Amount, recs[0].Driver_Name, recs[0].Fuel_Card_ID],
+    ['VEN-9001', 'VEH-9001', 'Bus', 1000, 'DIESEL', 1000, '', '']);
+  assert.match(recs[0].Remarks, /Discount/);
+  assert.deepEqual([recs[1].Product_Type, recs[1].Total_Amount, recs[1].Odometer_KM], ['ADBLUE', 300, '']);
+  assert.match(recs[1].Remarks, /Amount worked out/);
+  assert.equal(sheets.tabs.get('Fuel_Import_Review').length, 5); // header + repeat + 3 problems
+  const again = await fuel.importFromTab({ dryRun: false, ...ctx });
+  assert.equal(again.imported, 0);
+  const l = await fuel.list({});
+  assert.deepEqual([l.summary.fills, l.summary.amount, l.byVehicle[0].litres], [1, 1000, 10]); // vehicle master only by default
+  assert.equal(strictDmy('29/02/2025'), null);
+  assert.equal(productOf('NAGPUR').product, 'DIESEL');
+});
