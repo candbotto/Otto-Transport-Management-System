@@ -232,3 +232,28 @@ test('trips: permissions, duplicate refused with 409, list totals, import is Sup
     assert.equal((await call('/api/v1/trips/import', { method: 'POST', token: mgr.token, body: { dryRun: true } })).status, 403);
   });
 });
+
+test('cleaning: permissions, duplicate 409, working days and monthly report', { skip }, async () => {
+  await withServer(async ({ login, f, call }) => {
+    await f.addUser({ username: 'test.manager', role: 'MANAGER', password: PW });
+    await f.addUser({ username: 'test.viewer', role: 'VIEWER', password: PW });
+    const mgr = await login('test.manager');
+    const viewer = await login('test.viewer');
+    const veh = await call('/api/v1/vehicles', { method: 'POST', token: mgr.token, body: { Vehicle_No: 'TEST 0010' } });
+    const { Vehicle_ID } = (await veh.json()).data;
+    const body = { Cleaning_Date: '2026-02-02', Vehicle_ID, Driver_Name: 'Test Driver', Cleaning_Status: 'OK', Alcohol_Check: 'OK', Uniform_Check: 'OK' };
+
+    assert.equal((await call('/api/v1/cleaning', { method: 'POST', token: viewer.token, body })).status, 403);
+    const first = await call('/api/v1/cleaning', { method: 'POST', token: mgr.token, body });
+    assert.equal(first.status, 201);
+    assert.equal((await first.json()).data.Eligible, 'Yes');
+    const again = await call('/api/v1/cleaning', { method: 'POST', token: mgr.token, body });
+    assert.equal(again.status, 409);
+
+    assert.equal((await call('/api/v1/cleaning/working-days/2026-02', { method: 'PUT', token: viewer.token, body: { Working_Days: 24 } })).status, 403);
+    assert.equal((await call('/api/v1/cleaning/working-days/2026-02', { method: 'PUT', token: mgr.token, body: { Working_Days: 25 } })).status, 200);
+    const rep = await (await call('/api/v1/cleaning/summary/2026-02', { token: viewer.token })).json();
+    assert.equal(rep.data.totals.payable, 100);
+    assert.equal((await call('/api/v1/cleaning/summary/2026-2', { token: viewer.token })).status, 400);
+  });
+});

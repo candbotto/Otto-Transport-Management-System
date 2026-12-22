@@ -125,6 +125,7 @@ export async function request(path, { method = 'GET', body, auth = true, retry =
 export const api = {
   get: (p, o) => request(p, { ...o, method: 'GET' }),
   post: (p, body, o) => request(p, { ...o, method: 'POST', body }),
+  put: (p, body, o) => request(p, { ...o, method: 'PUT', body }),
   patch: (p, body, o) => request(p, { ...o, method: 'PATCH', body }),
   del: (p, o) => request(p, { ...o, method: 'DELETE' }),
 };

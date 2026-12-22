@@ -98,8 +98,8 @@ const TABS = Object.freeze({
   },
   cleaning: {
     tab: 'Cleaning_Transactions', kind: 'transaction', idColumn: 'Cleaning_ID', idPrefix: 'CLN', idPad: 6,
-    columns: ['Cleaning_ID', 'Cleaning_Date', 'Driver_ID', 'Driver_Name', 'Vehicle_ID', 'Vehicle_No', 'Route_ID',
-      'Cleaning_OK', 'Alcohol_Check_OK', 'Uniform_OK', 'Eligible', 'Entered_By_User_ID', 'Remarks'],
+    columns: ['Cleaning_ID', 'Cleaning_Date', 'Vehicle_ID', 'Vehicle_No', 'Driver_ID', 'Driver_Name', 'Route_ID', 'Route_Name',
+      'Cleaning_Status', 'Alcohol_Check', 'Uniform_Check', 'Eligible', 'Entered_By_User_ID', 'Remarks'],
   },
   overtime: {
     tab: 'OT_Transactions', kind: 'transaction', idColumn: 'OT_ID', idPrefix: 'OTX', idPad: 6,
@@ -112,8 +112,13 @@ const TABS = Object.freeze({
   // ---------- Reports (read-only through the API) ----------
   cleaningSummary: {
     tab: 'Cleaning_Monthly_Summary', kind: 'report', idColumn: null,
-    columns: ['Month', 'Driver_ID', 'Employee_ID', 'Driver_Name', 'Scheduled_Working_Days', 'Eligible_Days',
-      'Monthly_Fixed_Allowance', 'Daily_Rate', 'Payable_Amount'],
+    // Written by "Save to sheet" on the Cleaning screen (one block of rows per month).
+    columns: ['Month', 'Driver_ID', 'Employee_ID', 'Driver_Name', 'Days_Checked', 'Cleaning_OK_Days', 'Alcohol_OK_Days',
+      'Uniform_OK_Days', 'Eligible_Days', 'Working_Days', 'Monthly_Fixed_Amount', 'Daily_Rate', 'Payable_Amount', 'Generated_At'],
+  },
+  cleaningMonths: {
+    tab: 'Cleaning_Working_Days', kind: 'master', idColumn: 'Month', idStrategy: 'provided',
+    columns: ['Month', 'Working_Days', 'Fixed_Amount', 'Notes'],
   },
 
   // ---------- System tabs (to be added to the spreadsheet) ----------

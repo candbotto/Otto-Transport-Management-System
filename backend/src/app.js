@@ -23,6 +23,8 @@ const { createTripImporter } = require('./modules/trips/trips.import');
 const { tripsRoutes } = require('./modules/trips/trips.routes');
 const { createFastagService } = require('./modules/fastag/fastag.service');
 const { createFoodService } = require('./modules/food/food.service');
+const { createCleaningService } = require('./modules/cleaning/cleaning.service');
+const { cleaningRoutes } = require('./modules/cleaning/cleaning.routes');
 const { createFuelService } = require('./modules/fuel/fuel.service');
 const { createMaintenanceService } = require('./modules/maintenance/maintenance.service');
 const { fastagRoutes, foodRoutes, fuelRoutes, maintenanceRoutes } = require('./modules/expenses/expense.routes');
@@ -60,7 +62,7 @@ function createApp({
       return cb(Object.assign(new Error('Origin not allowed'), { code: 'CORS_REJECTED' }));
     },
     credentials: true,
-    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'X-Requested-With'],
     exposedHeaders: ['X-Request-Id'],
     maxAge: 600,
@@ -93,13 +95,15 @@ function createApp({
   app.use('/api/v1/trips', requireUser, tripsRoutes({ tripsService, importer }));
   const fastagService = createFastagService({ db });
   const foodService = createFoodService({ db, clock });
+  const cleaningService = createCleaningService({ db, clock });
   const fuelService = createFuelService({ db, clock, logger });
   const maintenanceService = createMaintenanceService({ db, clock, logger });
-  Object.assign(app.locals, { fastagService, foodService, fuelService, maintenanceService });
+  Object.assign(app.locals, { cleaningService, fastagService, foodService, fuelService, maintenanceService });
   app.use('/api/v1/maintenance', requireUser, maintenanceRoutes({ service: maintenanceService }));
   app.use('/api/v1/fuel', requireUser, fuelRoutes({ service: fuelService }));
   app.use('/api/v1/fastag', requireUser, fastagRoutes({ service: fastagService }));
   app.use('/api/v1/food', requireUser, foodRoutes({ service: foodService }));
+  app.use('/api/v1/cleaning', requireUser, cleaningRoutes({ service: cleaningService }));
 
   app.use(notFound());
   app.use(errorHandler({ logger }));

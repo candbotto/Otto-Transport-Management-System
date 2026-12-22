@@ -17,7 +17,7 @@ export const NAV = [
   { name: 'maintenance', label: 'Maintenance', icon: 'wrench', perm: 'maintenance:read' },
   { name: 'fastag', label: 'FASTag', icon: 'tag', perm: 'fastag:read' },
   { name: 'food', label: 'Food allowance', icon: 'food', perm: 'food:read' },
-  { name: 'cleaning', label: 'Cleaning', icon: 'clean', perm: 'cleaning:read', pending: 'Phase 5' },
+  { name: 'cleaning', label: 'Cleaning', icon: 'clean', perm: 'cleaning:read' },
   { name: 'overtime', label: 'Overtime', icon: 'clock', perm: 'overtime:read', pending: 'Phase 5' },
   { name: 'approvals', label: 'Approvals', icon: 'check', perm: 'approvals:read', pending: 'Phase 4' },
   { name: 'reports', label: 'Reports', icon: 'chart', perm: 'reports:read', pending: 'Phase 6' },
@@ -35,6 +35,7 @@ export function buildRoutes() {
     maintenance: { title: 'Maintenance', perm: 'maintenance:read', view: () => import('./views/maintenance.view.js') },
     fastag: { title: 'FASTag', perm: 'fastag:read', view: () => import('./views/fastag.view.js') },
     food: { title: 'Food allowance', perm: 'food:read', view: () => import('./views/food.view.js') },
+    cleaning: { title: 'Cleaning', perm: 'cleaning:read', view: () => import('./views/cleaning.view.js') },
     'account/password': { title: 'Change password', view: () => import('./views/password.view.js') },
   };
   for (const item of NAV) {

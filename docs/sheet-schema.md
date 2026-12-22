@@ -200,3 +200,22 @@ now has an **Employee_No** column (after Driver_Name). Date (dd/mm/yyyy, dd-mm-y
 (as written, upper case); Route → Purpose_Of_Work; Amt → Allowance_Amount. With no vehicle written, the vehicle the
 driver drove that day (Trips) is used when only one fits. Exact repeats and unreadable rows go to `Food_Import_Review`.
 The Food allowance screen shows vehicle-wise, driver-wise (names compared without spaces, dots or case) and monthly totals.
+
+## Cleaning (Phase 5)
+
+`Cleaning_Transactions` – one check per driver per day:
+Cleaning_ID · Cleaning_Date · Vehicle_ID · Vehicle_No · Driver_ID · Driver_Name · Route_ID · Route_Name ·
+Cleaning_Status · Alcohol_Check · Uniform_Check (each `OK` / `Not OK`) · Eligible (`Yes` only when all three are OK) ·
+Entered_By_User_ID · Remarks + system columns.
+
+`Cleaning_Working_Days` – keyed by Month (`2026-11`): Working_Days · Fixed_Amount (default 2500) · Notes + system columns.
+
+`Cleaning_Monthly_Summary` – written by "Save to sheet" (a month's old rows are replaced):
+Month · Driver_ID · Employee_ID · Driver_Name · Days_Checked · Cleaning_OK_Days · Alcohol_OK_Days · Uniform_OK_Days ·
+Eligible_Days · Working_Days · Monthly_Fixed_Amount · Daily_Rate · Payable_Amount · Generated_At.
+
+Rule: Daily rate = Fixed_Amount ÷ Working_Days; Payable = Daily rate × Eligible days (capped at the working days),
+rounded to the rupee. No amount is worked out until the month's working days are entered.
+
+Live sheet migration (needs approval): the live `Cleaning_Transactions` and `Cleaning_Monthly_Summary` still have the
+old Phase 1 headers, and `Cleaning_Working_Days` does not exist there yet.
