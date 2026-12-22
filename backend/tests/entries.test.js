@@ -75,3 +75,12 @@ test('fastag add entry: positive amount typed, refunds stored negative, repeats 
   const e = await tag.update(t.FASTag_Transaction_ID, { Amount: 90, expectedVersion: 1 }, ctx);
   assert.deepEqual([e.Toll_Amount, e.Transaction_Date, e.Transaction_Reference], [90, '2026-12-21T09:15:00', t.Transaction_Reference]);
 });
+
+test('lists: sort=entered puts the latest entered first, whatever the date', async () => {
+  const { fuel } = setup();
+  const base = { Vehicle_ID: 'VEH-9001', Product_Type: 'DIESEL', Quantity: 10, Rate_Per_Unit: 90 };
+  await fuel.create({ ...base, Transaction_Date: '2026-12-20', Invoice_Receipt_No: 'A' }, ctx);
+  await fuel.create({ ...base, Transaction_Date: '2026-11-01', Invoice_Receipt_No: 'B' }, ctx); // older date, entered later
+  assert.deepEqual((await fuel.list({ scope: 'all', sort: 'entered' })).data.map((r) => r.Invoice_Receipt_No), ['B', 'A']);
+  assert.deepEqual((await fuel.list({ scope: 'all' })).data.map((r) => r.Invoice_Receipt_No), ['A', 'B']);
+});

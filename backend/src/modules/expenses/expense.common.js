@@ -72,4 +72,11 @@ function byVehicle(rows, amountOf, countOf = () => 1) {
   return { list, outside: { rows: outside.rows, amount: round2(outside.amount) } };
 }
 
-module.exports = { plateKey, letters, collapse, toNum, round2, anyDate, dateTimeIso, vehicleLookup, paginate, byVehicle };
+/**
+ * "Latest entered first": IDs are handed out in entry order (FUL-000123), so a higher number was entered later.
+ * Use as rows.sort(enteredFirst('Fuel_ID')).
+ */
+const idNumber = (v) => Number(String(v || '').replace(/\D/g, '')) || 0;
+const enteredFirst = (idCol) => (a, b) => idNumber(b[idCol]) - idNumber(a[idCol]);
+
+module.exports = { enteredFirst, plateKey, letters, collapse, toNum, round2, anyDate, dateTimeIso, vehicleLookup, paginate, byVehicle };

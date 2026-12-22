@@ -6,6 +6,7 @@ const { quoteTab } = require('../../db/a1');
 const { sanitizeCell } = require('../../db/sanitize');
 const {
   collapse, letters, toNum, round2, anyDate, vehicleLookup, paginate, byVehicle,
+  enteredFirst,
 } = require('../expenses/expense.common');
 const { buildEntry, DuplicateEntryError, fieldError } = require('../expenses/expense.entry');
 
@@ -202,7 +203,8 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
         if (text && ![r.Fuel_ID, r.Vehicle_No, r.Bunk_Vendor_Name, r.Invoice_Receipt_No, r.Remarks].some((v) => String(v || '').toUpperCase().includes(text))) return false;
         return true;
       });
-      rows.sort((a, b) => b.Transaction_Date.localeCompare(a.Transaction_Date) || String(b.Fuel_ID).localeCompare(String(a.Fuel_ID)));
+      if (query.sort === 'entered') rows.sort(enteredFirst('Fuel_ID'));
+      else rows.sort((a, b) => b.Transaction_Date.localeCompare(a.Transaction_Date) || String(b.Fuel_ID).localeCompare(String(a.Fuel_ID)));
       const amount = (r) => toNum(r.Total_Amount) || 0;
       const vehicles = byVehicle(rows, amount);
       const qty = (pred) => round2(rows.filter(pred).reduce((s, r) => s + (toNum(r.Quantity) || 0), 0));

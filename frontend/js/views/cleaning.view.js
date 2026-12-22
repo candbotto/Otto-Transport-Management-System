@@ -53,7 +53,7 @@ export async function render(outlet) {
     const mine = ++seq;
     busy.hidden = false;
     try {
-      const res = await api.get(`/api/v1/cleaning?${qs({ pageSize: 25 })}`, { full: true });
+      const res = await api.get(`/api/v1/cleaning?${qs({ pageSize: 15, sort: 'entered' })}`, { full: true });
       if (mine !== seq) return;
       state.page = res.page;
       drawChecks(res);
@@ -419,10 +419,7 @@ export async function render(outlet) {
   exportBtn.addEventListener('click', () => exportChecks(exportBtn));
   mount(outlet,
     h('header', {}, filters),
-    tileBox,
-    busy,
-    reportBox,
-    h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Daily checks ', driverChip),
+    h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Daily checks ', h('small', {}, ' latest entered first'), ' ', driverChip),
       exportBtn,
       can.create ? h('button', { class: 'btn', onclick: openDaySheet }, 'Daily sheet') : null,
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add check') : null),
@@ -430,6 +427,9 @@ export async function render(outlet) {
       h('thead', {}, h('tr', {}, ['ID', 'Date', 'Vehicle no', 'Driver name', 'Route', 'Cleaning', 'Alcohol check', 'Uniform', 'Result'].map((x) => h('th', {}, x)), (can.update || can.delete) ? h('th', {}, '') : null)),
       tbody)),
     pagerBox,
+    busy,
+    tileBox,
+    reportBox,
     monthsBox,
     h('p', { class: 'note' }, 'Saved in the Cleaning_Transactions sheet; working days in Cleaning_Working_Days. Deleted checks stay in the sheet marked as deleted.'));
   await loadAll();

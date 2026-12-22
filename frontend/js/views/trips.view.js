@@ -4,7 +4,7 @@ import { auth } from '../core/auth.js';
 import { dialog, confirmDialog } from '../core/dialog.js';
 import { periodButtons, autoLatestMonth } from './expense.parts.js';
 
-const PAGE = 25;
+const PAGE = 15;
 const OTHER = '__other__';
 
 function csvCell(v) {
@@ -192,7 +192,7 @@ export async function render(outlet) {
     const mine = ++seq;
     busy.hidden = false;
     try {
-      const res = await api.get(`/api/v1/trips?${query({ page: state.page, pageSize: PAGE })}`, { full: true });
+      const res = await api.get(`/api/v1/trips?${query({ page: state.page, pageSize: PAGE, sort: 'entered' })}`, { full: true });
       if (mine !== seq) return;
       if (first) { first = false; if (autoLatestMonth(res, state, setRange)) return; }
       state.result = res;
@@ -508,12 +508,10 @@ export async function render(outlet) {
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
     h('header', {}, filters, periodButtons(setRange)),
-    tiles,
-    h('div', { class: 'tbl-tools' }, h('span', { class: 'grow' }),
+    h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Trips', h('small', {}, ' latest entered first')),
       exportBtn,
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
-    insights,
     h('div', { class: 'tbl-wrap' }, h('table', { class: 'trips-table' },
       h('thead', {}, h('tr', {},
         ['Trip ID', 'Date', 'Vehicle', 'Driver', 'Route'].map((t) => h('th', {}, t)),
@@ -521,6 +519,8 @@ export async function render(outlet) {
         h('th', {}, 'Load status'), h('th', {}, 'Factory reach'), h('th', {}, 'Arrival status'), (can.update || can.delete) ? h('th', {}, '') : null)),
       tbody)),
     pager,
+    tiles,
+    insights,
     h('p', { class: 'note' }, 'Totals are for all trips matching the filters. Distance = Closing KM − Start KM. Overloaded = more passengers than the seats in the vehicle master (55+1 counts as 55 seats). On time = reached the factory by 9:10 AM (morning) or 5:50 PM (evening); times are kept in 24-hour form and shown in 12-hour form too. Trips are saved in the Trip_Transactions sheet; deleted trips stay there marked as deleted, and every change is recorded in the audit log.'));
   await load();
 }

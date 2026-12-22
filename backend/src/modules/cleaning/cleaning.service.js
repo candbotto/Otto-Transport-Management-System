@@ -4,7 +4,7 @@ const { toIstDate, toIstIso } = require('../../utils/dates');
 const { quoteTab } = require('../../db/a1');
 const { sanitizeCell } = require('../../db/sanitize');
 const { AppError, ValidationError, NotFoundError } = require('../../utils/errors');
-const { collapse, letters, toNum, anyDate, paginate } = require('../expenses/expense.common');
+const { collapse, letters, toNum, anyDate, paginate, enteredFirst } = require('../expenses/expense.common');
 
 /**
  * Daily cleaning check of each vehicle and its driver.
@@ -224,7 +224,8 @@ function createCleaningService({ db, clock = () => new Date() }) {
         if (text && ![r.Cleaning_ID, r.Driver_Name, r.Vehicle_No, r.Route_Name, r.Remarks].some((v) => String(v || '').toUpperCase().includes(text))) return false;
         return true;
       });
-      rows.sort((a, b) => b.Cleaning_Date.localeCompare(a.Cleaning_Date) || String(b.Cleaning_ID).localeCompare(String(a.Cleaning_ID)));
+      if (query.sort === 'entered') rows.sort(enteredFirst('Cleaning_ID'));
+      else rows.sort((a, b) => b.Cleaning_Date.localeCompare(a.Cleaning_Date) || String(b.Cleaning_ID).localeCompare(String(a.Cleaning_ID)));
       const summary = {
         checks: rows.length,
         eligible: rows.filter((r) => r.Eligible === 'Yes').length,

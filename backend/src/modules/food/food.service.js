@@ -6,6 +6,7 @@ const { sanitizeCell } = require('../../db/sanitize');
 const { AppError, ValidationError, NotFoundError, ConfigError } = require('../../utils/errors');
 const {
   collapse, letters, toNum, round2, anyDate, vehicleLookup, paginate, byVehicle,
+  enteredFirst,
 } = require('../expenses/expense.common');
 
 /**
@@ -162,7 +163,8 @@ function createFoodService({ db, clock = () => new Date() }) {
         if (text && ![r.Food_ID, r.Driver_Name, r.Employee_No, r.Purpose_Of_Work, r.Vehicle_No, r.Remarks].some((v) => String(v || '').toUpperCase().includes(text))) return false;
         return true;
       });
-      rows.sort((a, b) => b.Allowance_Date.localeCompare(a.Allowance_Date) || String(b.Food_ID).localeCompare(String(a.Food_ID)));
+      if (query.sort === 'entered') rows.sort(enteredFirst('Food_ID'));
+      else rows.sort((a, b) => b.Allowance_Date.localeCompare(a.Allowance_Date) || String(b.Food_ID).localeCompare(String(a.Food_ID)));
       const amount = (r) => toNum(r.Allowance_Amount) || 0;
       const vehicles = byVehicle(rows, amount);
       const linked = rows.filter((r) => r.Vehicle_ID);

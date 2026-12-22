@@ -4,6 +4,7 @@ const { createHash } = require('node:crypto');
 const { ValidationError, NotFoundError } = require('../../utils/errors');
 const {
   collapse, toNum, round2, dateTimeIso, vehicleLookup, paginate, byVehicle,
+  enteredFirst,
 } = require('../expenses/expense.common');
 const { toIstDate } = require('../../utils/dates');
 const { buildEntry, DuplicateEntryError, fieldError } = require('../expenses/expense.entry');
@@ -166,7 +167,8 @@ function createFastagService({ db, clock = () => new Date() }) {
         if (text && ![r.Vehicle_No, r.Plaza_Name, r.Transaction_Reference, r.Remarks].some((v) => String(v || '').toUpperCase().includes(text))) return false;
         return true;
       });
-      rows.sort((a, b) => String(b.Transaction_Date).localeCompare(String(a.Transaction_Date)));
+      if (query.sort === 'entered') rows.sort(enteredFirst('FASTag_Transaction_ID'));
+      else rows.sort((a, b) => String(b.Transaction_Date).localeCompare(String(a.Transaction_Date)));
       const spend = (r) => (EXPENSE.has(r.Transaction_Status) ? r.Toll_Amount : 0);
       const summary = {
         expense: round2(rows.reduce((s, r) => s + spend(r), 0)),

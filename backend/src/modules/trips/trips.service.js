@@ -2,6 +2,7 @@
 
 const { normalizeDate, toIstDate, toIstIso } = require('../../utils/dates');
 const { AppError, ValidationError, NotFoundError } = require('../../utils/errors');
+const { enteredFirst } = require('../expenses/expense.common');
 const {
   MAX_TRIP_KM, buildIndex, checkClash, checkDateOrder, clashMessage, fmtDate, fmtKm, toNum, vehicleKey,
 } = require('./trips.rules');
@@ -277,7 +278,8 @@ function createTripsService({ db, clock = () => new Date() }) {
         vehKey = vehicleKey(v || { Vehicle_No: id });
       }
       const rows = filterRows(all, query, vehKey);
-      rows.sort((a, b) => (b.Trip_Date.localeCompare(a.Trip_Date))
+      if (query.sort === 'entered') rows.sort(enteredFirst('Trip_ID'));
+      else rows.sort((a, b) => (b.Trip_Date.localeCompare(a.Trip_Date))
         || String(a.Vehicle_No).localeCompare(String(b.Vehicle_No))
         || ((toNum(b.Start_KM) || 0) - (toNum(a.Start_KM) || 0)));
       const summary = {

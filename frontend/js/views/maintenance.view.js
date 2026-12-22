@@ -47,7 +47,7 @@ export async function render(outlet) {
     const mine = ++seq;
     busy.hidden = false;
     try {
-      const res = await api.get(`/api/v1/maintenance?${qs({ pageSize: 25 })}`, { full: true });
+      const res = await api.get(`/api/v1/maintenance?${qs({ pageSize: 15, sort: 'entered' })}`, { full: true });
       if (mine !== seq) return;
       if (first) { first = false; if (autoLatestMonth(res, state, setRange)) return; }
       state.page = res.page;
@@ -172,16 +172,17 @@ export async function render(outlet) {
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
     h('header', {}, filters, periodButtons(setRange)),
-    h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Maintenance by vehicle – vehicle master vehicles'),
+    h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Bills', h('small', {}, ' latest entered first')),
       can.manage ? h('button', { class: 'btn', onclick: relink, title: 'Match unlinked bills to the vendor master again' }, 'Link vendors again') : null,
       exportBtn, can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
-    busy, vehBox,
-    h('h2', { class: 'sec-title' }, 'Bills'),
+    busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['ID', 'Entry date', 'Bill date', 'Vehicle no', 'Vehicle type', 'Vendor', 'Work'].map((x) => h('th', {}, x)), h('th', {}, 'Bill no'),
         ['Spares', 'Labour', 'Total'].map((x) => h('th', { class: 'num' }, x)), can.update || can.delete ? h('th', {}, '') : null)),
       tbody)),
     pagerBox,
+    h('h2', { class: 'sec-title' }, 'Maintenance by vehicle – vehicle master vehicles'),
+    vehBox,
     h('p', { class: 'note' }, 'Entry date is the date the work was entered (the period filters and monthly totals use it); Bill date is the date on the vendor\'s bill. Vendors are linked to the vendor master where the name could be matched; other names are kept as written. Saved in the Maintenance_Transactions sheet.'));
   await load();
 }

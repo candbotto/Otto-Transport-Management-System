@@ -47,7 +47,7 @@ export async function render(outlet) {
     const mine = ++seq;
     busy.hidden = false;
     try {
-      const res = await api.get(`/api/v1/fastag?${qs({ pageSize: 25 })}`, { full: true });
+      const res = await api.get(`/api/v1/fastag?${qs({ pageSize: 15, sort: 'entered' })}`, { full: true });
       if (mine !== seq) return;
       if (first) { first = false; if (autoLatestMonth(res, state, setRange)) return; }
       state.page = res.page;
@@ -133,14 +133,15 @@ export async function render(outlet) {
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
     h('header', {}, filters, periodButtons(setRange)),
-    h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Expense by vehicle'),
+    h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Transactions', h('small', {}, ' latest entered first')),
       exportBtn, can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
-    busy, vehBox,
-    h('h2', { class: 'sec-title' }, 'Transactions'),
+    busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Date', 'Vehicle', 'Plaza', 'Type'].map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'), h('th', {}, 'Reference'), can.update || can.delete ? h('th', {}, '') : null)),
       tbody)),
     pagerBox,
+    h('h2', { class: 'sec-title' }, 'Expense by vehicle'),
+    vehBox,
     h('p', { class: 'note' }, 'Amount: money spent is positive, money received (recharges, refunds) negative. FASTag expense = tolls + toll corrections + tag fees; recharges and transfers between tags are not counted. Saved in the FASTag_Transactions sheet.'));
   await load();
 }

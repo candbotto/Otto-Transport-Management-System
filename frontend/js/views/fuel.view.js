@@ -47,7 +47,7 @@ export async function render(outlet) {
     const mine = ++seq;
     busy.hidden = false;
     try {
-      const res = await api.get(`/api/v1/fuel?${qs({ pageSize: 25 })}`, { full: true });
+      const res = await api.get(`/api/v1/fuel?${qs({ pageSize: 15, sort: 'entered' })}`, { full: true });
       if (mine !== seq) return;
       if (first) { first = false; if (autoLatestMonth(res, state, setRange)) return; }
       state.page = res.page;
@@ -176,15 +176,16 @@ export async function render(outlet) {
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
     h('header', {}, filters, periodButtons(setRange)),
-    h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Fuel by vehicle – vehicle master vehicles'),
+    h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Fills', h('small', {}, ' latest entered first')),
       exportBtn, can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
-    busy, vehBox,
-    h('h2', { class: 'sec-title' }, 'Fills'),
+    busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['ID', 'Date', 'Vehicle', 'Vehicle type', 'Bunk', 'Product'].map((x) => h('th', {}, x)),
         ['Litres', 'Rate', 'Amount', 'KM'].map((x) => h('th', { class: 'num' }, x)), h('th', {}, 'Bill no'), can.update || can.delete ? h('th', {}, '') : null)),
       tbody)),
     pagerBox,
+    h('h2', { class: 'sec-title' }, 'Fuel by vehicle – vehicle master vehicles'),
+    vehBox,
     h('p', { class: 'note' }, 'The vehicle table counts vehicles in the vehicle master only. Saved in the Fuel_Transactions sheet.'));
   await load();
 }

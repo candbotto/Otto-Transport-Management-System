@@ -6,6 +6,7 @@ const { quoteTab } = require('../../db/a1');
 const { sanitizeCell } = require('../../db/sanitize');
 const {
   collapse, letters, toNum, round2, anyDate, vehicleLookup, paginate,
+  enteredFirst,
 } = require('../expenses/expense.common');
 const { createVendorMatcher } = require('./vendorMatch');
 const { buildEntry, DuplicateEntryError, fieldError } = require('../expenses/expense.entry');
@@ -135,7 +136,8 @@ function createMaintenanceService({ db, clock = () => new Date(), logger }) {
         return true;
       };
       const rows = all.filter((r) => keep(r, false));
-      rows.sort((a, b) => b.Maintenance_Date.localeCompare(a.Maintenance_Date) || String(b.Maintenance_ID).localeCompare(String(a.Maintenance_ID)));
+      if (query.sort === 'entered') rows.sort(enteredFirst('Maintenance_ID'));
+      else rows.sort((a, b) => b.Maintenance_Date.localeCompare(a.Maintenance_Date) || String(b.Maintenance_ID).localeCompare(String(a.Maintenance_ID)));
       const sum = (list, k) => round2(list.reduce((s, r) => s + (r[k] || 0), 0));
 
       const summary = {
