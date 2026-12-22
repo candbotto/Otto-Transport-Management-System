@@ -57,16 +57,19 @@ function seatsOf(capacity) {
   return m ? Number(m[1]) : null;
 }
 
-/** Shift from route ends: To = factory → Morning; From = factory → Evening. */
+/**
+ * Shift from the route (Otto's rule, 22 Dec 2026):
+ *   a route that STARTS at the factory ("OTTO FACTORY TO AVADI")   → Morning
+ *   a route that ENDS at the factory   ("AVADI TO OTTO FACTORY")   → Evening
+ * The route NAME is read first, because some From/To columns in the route master do not match the name.
+ */
 function shiftFromRoute({ from = '', to = '', name = '' } = {}) {
-  let f = String(from).toUpperCase();
-  let t = String(to).toUpperCase();
-  if (!f && !t && name) {
-    const parts = String(name).toUpperCase().split(/\s+TO\s+/);
-    if (parts.length >= 2) { f = parts[0]; t = parts[parts.length - 1]; }
-  }
-  if (FACTORY.test(t) && !FACTORY.test(f)) return 'Morning';
-  if (FACTORY.test(f) && !FACTORY.test(t)) return 'Evening';
+  let f = '';
+  let t = '';
+  const parts = String(name || '').toUpperCase().split(/\s+TO\s+/);
+  if (parts.length >= 2) { f = parts[0]; t = parts[parts.length - 1]; } else { f = String(from).toUpperCase(); t = String(to).toUpperCase(); }
+  if (FACTORY.test(f) && !FACTORY.test(t)) return 'Morning';
+  if (FACTORY.test(t) && !FACTORY.test(f)) return 'Evening';
   return '';
 }
 

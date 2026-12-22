@@ -5,6 +5,27 @@ const { ValidationError, NotFoundError } = require('../../utils/errors');
 const {
   collapse, toNum, round2, dateTimeIso, vehicleLookup, paginate, byVehicle,
 } = require('../expenses/expense.common');
+const { toIstDate } = require('../../utils/dates');
+const { buildEntry, DuplicateEntryError, fieldError } = require('../expenses/expense.entry');
+
+/**
+ * Add entry / Edit. The amount is typed as a positive number; money received
+ * (Toll correction, Recharge) is stored as negative, like the statements.
+ */
+const ENTRY_TYPES = { Toll: 1, 'Tag fee': 1, 'Toll correction': -1, Recharge: -1 };
+const ENTRY_FIELDS = {
+  Transaction_Date: { type: 'date', required: true },
+  Transaction_Time: { type: 'text', max: 5 },
+  Vehicle_ID: { type: 'ref', entity: 'vehicles', required: true, snapshot: { Vehicle_No_Snapshot: 'Vehicle_No' } },
+  FASTag_Card_ID: { type: 'text', max: 40, upper: true },
+  Transaction_Status: { type: 'enum', options: Object.keys(ENTRY_TYPES), required: true },
+  Plaza_Name: { type: 'text', max: 120, upper: true },
+  Plaza_Location: { type: 'text', max: 120 },
+  Lane_ID: { type: 'text', max: 20, upper: true },
+  Amount: { type: 'number', min: 0, minExclusive: true, max: 100000, required: true },
+  Transaction_Reference: { type: 'text', max: 60 },
+  Remarks: { type: 'text', max: 500 },
+};
 
 /**
  * FASTag transactions, taken from the bank's FASTag account statements
@@ -81,8 +102,37 @@ function mapStatementRow(raw, findVehicle) {
   };
 }
 
-function createFastagService({ db }) {
+function createFastagService({ db, clock = () => new Date() }) {
   const repo = db.repo('fastag');
+
+  async function entry(input, { creating, current }) {
+    const cur = current ? {
+      ...current,
+      Transaction_Time: String(current.Transaction_Date || '').slice(11, 16),
+      Transaction_Date: String(current.Transaction_Date || '').slice(0, 10),
+      Amount: Math.abs(toNum(current.Toll_Amount) || 0),
+    } : null;
+    const res = await buildEntry(input, ENTRY_FIELDS, { db, today: toIstDate(clock()), creating, current: cur });
+    const m = res.merged;
+    const time = collapse(m.Transaction_Time);
+    if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw fieldError('Transaction_Time', 'must look like 14:30');
+    if (m.Transaction_Status === 'Toll' && !collapse(m.Plaza_Name)) throw fieldError('Plaza_Name', 'is required for a toll');
+    const data = { ...res.data };
+    delete data.Transaction_Time; delete data.Amount;
+    data.Transaction_Date = `${m.Transaction_Date}T${time || '00:00'}:00`;
+    data.Toll_Amount = round2(ENTRY_TYPES[m.Transaction_Status] * toNum(m.Amount));
+    const ref = collapse(m.Transaction_Reference);
+    data.Transaction_Reference = ref || (current && String(current.Transaction_Reference || '').startsWith('MANUAL-') ? current.Transaction_Reference
+      : `MANUAL-${createHash('sha256').update([data.Transaction_Date, m.Vehicle_ID, data.Toll_Amount, m.Plaza_Name, m.Transaction_Status].join('|')).digest('hex').slice(0, 16)}`);
+    return { data, merged: { ...(current || {}), ...data } };
+  }
+  const sameTrip = (a, b) => a.Transaction_Date === b.Transaction_Date && a.Vehicle_ID === b.Vehicle_ID
+    && round2(toNum(a.Toll_Amount)) === round2(toNum(b.Toll_Amount)) && a.Transaction_Status === b.Transaction_Status
+    && collapse(a.Plaza_Name).toUpperCase() === collapse(b.Plaza_Name).toUpperCase();
+  const guardFor = (merged) => async (others) => {
+    const other = others.find((r) => collapse(r.Transaction_Reference) === merged.Transaction_Reference || sameTrip(r, merged));
+    if (other) throw new DuplicateEntryError(`This transaction is already entered as ${other.FASTag_Transaction_ID}.`, other.FASTag_Transaction_ID);
+  };
 
   const present = (r) => ({
     ...r,
@@ -162,6 +212,23 @@ function createFastagService({ db }) {
         return { records };
       }, { ...ctx, dryRun, auditNote: { source: file || 'FASTag statement' } });
       return { ...counts, imported: result.inserted.length, dryRun };
+    },
+
+    ENTRY_TYPES: Object.keys(ENTRY_TYPES),
+
+    async create(input, ctx = {}) {
+      const { data, merged } = await entry(input, { creating: true });
+      data.Entered_By_User_ID = ctx.userId || '';
+      return present(await repo.insert(data, { ...ctx, guard: guardFor(merged) }));
+    },
+
+    async update(id, input, ctx = {}) {
+      const { expectedVersion, ...body } = input || {};
+      const current = await repo.findById(id, { fresh: true });
+      if (!current) throw new NotFoundError('FASTag transaction not found');
+      if (!ENTRY_TYPES[current.Transaction_Status]) throw new ValidationError(`A ${current.Transaction_Status || 'statement'} row cannot be edited here`);
+      const { data, merged } = await entry(body, { creating: false, current });
+      return present(await repo.update(id, data, { ...ctx, expectedVersion, guard: guardFor(merged) }));
     },
 
     async remove(id, { expectedVersion, ...ctx }) {

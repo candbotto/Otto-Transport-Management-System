@@ -3,12 +3,12 @@ import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { dialog, confirmDialog } from '../core/dialog.js';
 import {
-  money, monthStart, tiles, vehicleTable, pager, downloadCsv, importDialog, dateRange, toast, periodButtons, autoLatestMonth,
+  money, monthStart, vehicleTable, pager, downloadCsv, toast, periodButtons, autoLatestMonth,
 } from './expense.parts.js';
 
 const OTHER = '__other__';
 
-/** Food allowance: expense per vehicle (vehicle master), entries with add/edit, import of the old sheet. */
+/** Food allowance: expense per vehicle (vehicle master), driver-wise table, entries with add/edit. */
 export async function render(outlet) {
   const can = {
     create: auth.can('food:create'), update: auth.can('food:update'), delete: auth.can('food:delete'), manage: auth.can('food:manage'),
@@ -31,12 +31,9 @@ export async function render(outlet) {
     h('input', { type: 'search', placeholder: 'Driver', 'aria-label': 'Driver', oninput: typed('driver') }),
     h('input', { type: 'search', placeholder: 'Search purpose, remarks…', 'aria-label': 'Search', oninput: typed('q') }));
 
-  const tileBox = h('div', { class: 'tiles' });
   const vehBox = h('div');
   const driverBox = h('div', { class: 'card' });
-  const monthBox = h('div', { class: 'card' });
   const driverChip = h('span');
-  const monthName = (ym) => { const [y, m] = ym.split('-').map(Number); return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]} ${y}`; };
   const tbody = h('tbody');
   const pagerBox = h('div', { class: 'pager' });
   const busy = h('div', { class: 'progress', hidden: true }, h('i'));
@@ -63,12 +60,6 @@ export async function render(outlet) {
 
   function draw(res) {
     const s = res.summary;
-    tiles(tileBox, [
-      ['Food expense', money(s.amount), `${formatNumber(s.entries)} entries`],
-      ['Linked to vehicles', money(s.vehicleAmount), `${formatNumber(s.vehicles)} vehicles in the master`],
-      ['Not linked to a vehicle', money(s.amount - s.vehicleAmount)],
-      ['Drivers', formatNumber(s.drivers)],
-    ]);
     mount(driverChip, state.driverKey ? h('span', { class: 'pill warn' }, `Driver: ${(res.byDriver[0] || {}).Driver_Name || state.driverKey} `,
       h('button', { class: 'link', title: 'Show all drivers', onclick: () => { state.driverKey = ''; state.page = 1; load(); } }, '✕')) : null);
     const dTot = res.byDriver.reduce((a, d) => ({ entries: a.entries + d.entries, amount: a.amount + d.amount }), { entries: 0, amount: 0 });
@@ -84,18 +75,6 @@ export async function render(outlet) {
             h('td', { class: 'num' }, formatNumber(d.entries)), h('td', { class: 'num' }, money(d.amount)), h('td', { class: 'num' }, `${d.share.toFixed(1)}%`))),
           res.byDriver.length ? h('tr', { class: 'total' }, h('td', {}, `Total – ${formatNumber(res.byDriver.length)} drivers`), h('td', {}), h('td', {}),
             h('td', { class: 'num' }, formatNumber(dTot.entries)), h('td', { class: 'num' }, money(Math.round(dTot.amount * 100) / 100)), h('td', {})) : null))));
-
-    const mTot = res.byMonth.reduce((a, m) => ({ entries: a.entries + m.entries, amount: a.amount + m.amount, vehicleAmount: a.vehicleAmount + m.vehicleAmount }), { entries: 0, amount: 0, vehicleAmount: 0 });
-    mount(monthBox, h('h2', {}, 'Every month', h('small', {}, ' all dates')),
-      h('div', { class: 'tbl-wrap scroll' }, h('table', {},
-        h('thead', {}, h('tr', {}, h('th', {}, 'Month'), ['Drivers', 'Vehicles', 'Entries', 'Amount', 'Linked to vehicles'].map((x) => h('th', { class: 'num' }, x)))),
-        h('tbody', {},
-          res.byMonth.map((m) => h('tr', {},
-            h('td', {}, h('button', { class: 'link', title: 'Show this month', onclick: () => { const [y, mo] = m.month.split('-').map(Number); setRange(`${m.month}-01`, new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10)); } }, monthName(m.month))),
-            h('td', { class: 'num' }, formatNumber(m.drivers)), h('td', { class: 'num' }, formatNumber(m.vehicles)), h('td', { class: 'num' }, formatNumber(m.entries)),
-            h('td', { class: 'num' }, money(m.amount)), h('td', { class: 'num' }, money(m.vehicleAmount)))),
-          res.byMonth.length ? h('tr', { class: 'total' }, h('td', {}, 'Overall'), h('td', {}), h('td', {}), h('td', { class: 'num' }, formatNumber(mTot.entries)),
-            h('td', { class: 'num' }, money(Math.round(mTot.amount))), h('td', { class: 'num' }, money(Math.round(mTot.vehicleAmount)))) : null))));
 
     vehicleTable(vehBox, {
       list: res.byVehicle, outside: res.outside, countLabel: 'Entries',
@@ -201,36 +180,15 @@ export async function render(outlet) {
     } catch (err) { toast(err.message, 'bad'); } finally { btn.disabled = false; }
   }
 
-  const openImport = () => importDialog({
-    title: 'Import food expenses',
-    intro: 'Choose the food expenses Excel file (columns Date, Emp No & Vehicle No, Driver Name, Route, Amt). Rows are matched to the Food_Allowance columns. A vehicle number in the file links the row to that vehicle; otherwise the vehicle the same driver drove that day (from Trips) is used when only one fits – import trips first for the best match. Duplicates are skipped.',
-    endpoint: '/api/v1/food/import', accept: '.xlsx,.csv,.xls', multiple: false,
-    summaryRows: (s, dry) => [
-      ['Rows read', s.rows],
-      [dry ? 'Entries to import' : 'Entries imported', dry ? s.toImport : s.imported, 'good'],
-      s.firstDate ? ['Dates', dateRange(s.firstDate, s.lastDate)] : null,
-      ['Total amount', money(s.amount)],
-      ['Linked to a vehicle', money(s.vehicleAmount)],
-      ['Vehicle from the file', s.vehicleFromSheet],
-      ['Vehicle from that day\'s trip', s.vehicleFromTrips],
-      ['No vehicle found (kept, shown as "not linked")', s.noVehicle, s.noVehicle ? 'warn' : ''],
-      ['Driver linked by employee number', s.driverLinked],
-      ['Duplicates skipped (in file / already in OTMS)', `${formatNumber(s.repeatedInFile || 0)} / ${formatNumber(s.alreadyIn || 0)}`],
-      ['Unreadable rows', s.unreadable, s.unreadable ? 'bad' : ''],
-    ],
-    onDone: load,
-  });
-
   const exportBtn = h('button', { class: 'btn' }, 'Export CSV');
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
     h('header', {}, filters, periodButtons(setRange)),
-    tileBox,
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Expense by vehicle'),
-      can.manage ? h('button', { class: 'btn', onclick: openImport }, 'Import food expenses') : null, exportBtn,
+      exportBtn,
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy, vehBox,
-    driverBox, monthBox,
+    driverBox,
     h('h2', { class: 'sec-title' }, 'Entries ', driverChip),
     h('div', { class: 'tbl-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['ID', 'Date', 'Driver', 'Emp no', 'Vehicle', 'Purpose'].map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'), (can.update || can.delete) ? h('th', {}, '') : null)),

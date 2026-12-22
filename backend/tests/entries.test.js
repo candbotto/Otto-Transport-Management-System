@@ -1,0 +1,77 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createFakeSheets } = require('./helpers/fakeSheets');
+const { createDb } = require('../src/db');
+const { getTab, SYSTEM_COLUMNS } = require('../src/config/sheets.map');
+const { createFuelService } = require('../src/modules/fuel/fuel.service');
+const { createMaintenanceService } = require('../src/modules/maintenance/maintenance.service');
+const { createFastagService } = require('../src/modules/fastag/fastag.service');
+
+// Clearly fake test data only.
+const NOW = new Date('2026-12-22T05:00:00Z');
+const ctx = { userId: 'USR-TEST' };
+const W = (e) => [...getTab(e).columns, ...SYSTEM_COLUMNS];
+const row = (entity, vals) => { const h = W(entity); const o = Array(h.length).fill(''); Object.entries(vals).forEach(([k, v]) => { o[h.indexOf(k)] = v; }); o[h.indexOf('Is_Deleted')] = 'FALSE'; o[h.indexOf('Version')] = 1; return o; };
+const fields = (e) => (e.details && e.details.fields) || {};
+
+function setup() {
+  const sheets = createFakeSheets({
+    Counters: [getTab('counters').columns], Audit_Log: [getTab('auditLog').columns],
+    Vehicle_Master: [W('vehicles'), row('vehicles', { Vehicle_ID: 'VEH-9001', Vehicle_No: 'TEST 09 AB 0001', Vehicle_Type: 'Bus' })],
+    Driver_Master: [W('drivers'), row('drivers', { Driver_ID: 'DRV-9001', Driver_Name: 'TESTDRIVER ONE' })],
+    Vendor_Master: [W('vendors'), row('vendors', { Vendor_ID: 'VEN-9001', Vendor_Name: 'TEST BUNK', Vendor_Category: 'Fuel' })],
+    Fuel_Card_Master: [W('fuelCards')],
+    Fuel_Transactions: [W('fuel')], Maintenance_Transactions: [W('maintenance')], FASTag_Transactions: [W('fastag')],
+  });
+  const db = createDb({ client: sheets, clock: () => NOW });
+  return {
+    fuel: createFuelService({ db, clock: () => NOW }),
+    mnt: createMaintenanceService({ db, clock: () => NOW }),
+    tag: createFastagService({ db, clock: () => NOW }),
+  };
+}
+
+test('fuel add entry: amount worked out, snapshots, duplicates refused, edit keeps amount right', async () => {
+  const { fuel } = setup();
+  const base = { Transaction_Date: '2026-12-20', Vehicle_ID: 'VEH-9001', Vendor_ID: 'VEN-9001', Driver_ID: 'DRV-9001', Product_Type: 'Diesel', Quantity: 50, Rate_Per_Unit: 92.5, Invoice_Receipt_No: 'b1' };
+  const f = await fuel.create(base, ctx);
+  assert.deepEqual([f.Total_Amount, f.Vehicle_No, f.Vehicle_Type, f.Bunk_Vendor_Name, f.Driver_Name, f.Product_Type, f.Invoice_Receipt_No], [4625, 'TEST 09 AB 0001', 'Bus', 'TEST BUNK', 'TESTDRIVER ONE', 'DIESEL', 'b1']);
+  await assert.rejects(fuel.create(base, ctx), { code: 'DUPLICATE_ENTRY' });
+  await assert.rejects(fuel.create({ ...base, Invoice_Receipt_No: 'b2', Total_Amount: 5000 }, ctx), (e) => Boolean(fields(e).Total_Amount));
+  await assert.rejects(fuel.create({ ...base, Quantity: 600 }, ctx), (e) => Boolean(fields(e).Quantity));
+  await assert.rejects(fuel.create({ ...base, Product_Type: 'Water' }, ctx), (e) => Boolean(fields(e).Product_Type));
+  await assert.rejects(fuel.create({ Transaction_Date: '2026-12-30' }, ctx), (e) => Boolean(fields(e).Transaction_Date && fields(e).Vehicle_ID && fields(e).Quantity));
+  const typed = await fuel.create({ ...base, Vendor_ID: undefined, Bunk_Vendor_Name: 'other bunk', Invoice_Receipt_No: 'b3' }, ctx);
+  assert.equal(typed.Bunk_Vendor_Name, 'OTHER BUNK');
+  const e = await fuel.update(f.Fuel_ID, { Quantity: 40, expectedVersion: 1 }, ctx);
+  assert.equal(e.Total_Amount, 3700);
+});
+
+test('maintenance add entry: entry and bill dates, total = spares + labour + other', async () => {
+  const { mnt } = setup();
+  const base = { Maintenance_Date: '2026-12-21', Bill_Date: '2026-12-20', Bill_No: 'tb-1', Vendor_ID: 'VEN-9001', Vehicle_ID: 'VEH-9001', Work_Description: 'Test brake work', Spare_Amount: 1200, Labour_Amount: 300 };
+  const m = await mnt.create(base, ctx);
+  assert.deepEqual([m.Total_Amount, m.Vendor_Name, m.Bill_No, m.Bill_Date, m.Maintenance_Date], [1500, 'TEST BUNK', 'TB-1', '2026-12-20', '2026-12-21']);
+  await assert.rejects(mnt.create(base, ctx), { code: 'DUPLICATE_ENTRY' });
+  await assert.rejects(mnt.create({ ...base, Bill_No: 'tb-2', Bill_Date: '2026-12-22' }, ctx), (e) => Boolean(fields(e).Bill_Date));
+  await assert.rejects(mnt.create({ ...base, Bill_No: 'tb-3', Spare_Amount: 0, Labour_Amount: 0 }, ctx), (e) => Boolean(fields(e).Spare_Amount));
+  const e = await mnt.update(m.Maintenance_ID, { Other_Amount: 100, expectedVersion: 1 }, ctx);
+  assert.equal(e.Total_Amount, 1600);
+});
+
+test('fastag add entry: positive amount typed, refunds stored negative, repeats refused', async () => {
+  const { tag } = setup();
+  const base = { Transaction_Date: '2026-12-21', Transaction_Time: '09:15', Vehicle_ID: 'VEH-9001', Transaction_Status: 'Toll', Plaza_Name: 'Test plaza', Amount: 85 };
+  const t = await tag.create(base, ctx);
+  assert.deepEqual([t.Transaction_Date, t.Toll_Amount, t.Vehicle_No, t.Plaza_Name], ['2026-12-21T09:15:00', 85, 'TEST 09 AB 0001', 'TEST PLAZA']);
+  assert.match(t.Transaction_Reference, /^MANUAL-/);
+  await assert.rejects(tag.create(base, ctx), { code: 'DUPLICATE_ENTRY' });
+  await assert.rejects(tag.create({ ...base, Plaza_Name: '' }, ctx), (e) => Boolean(fields(e).Plaza_Name));
+  await assert.rejects(tag.create({ ...base, Transaction_Time: '25:00' }, ctx), (e) => Boolean(fields(e).Transaction_Time));
+  const r = await tag.create({ ...base, Transaction_Status: 'Toll correction', Amount: 85 }, ctx);
+  assert.equal(r.Toll_Amount, -85);
+  const e = await tag.update(t.FASTag_Transaction_ID, { Amount: 90, expectedVersion: 1 }, ctx);
+  assert.deepEqual([e.Toll_Amount, e.Transaction_Date, e.Transaction_Reference], [90, '2026-12-21T09:15:00', t.Transaction_Reference]);
+});

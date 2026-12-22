@@ -8,6 +8,27 @@ const {
   collapse, letters, toNum, round2, anyDate, vehicleLookup, paginate,
 } = require('../expenses/expense.common');
 const { createVendorMatcher } = require('./vendorMatch');
+const { buildEntry, DuplicateEntryError, fieldError } = require('../expenses/expense.entry');
+
+const WORK_CATEGORIES = ['Service', 'Spares', 'Tyres', 'Battery', 'Body work', 'Electrical', 'Hydraulic', 'Engine', 'Brakes', 'AC', 'Other'];
+/** Fields of the Add entry / Edit form. Maintenance_Date is the entry date; Bill_Date is the date on the bill. */
+const ENTRY_FIELDS = {
+  Maintenance_Date: { type: 'date', required: true },
+  Bill_Date: { type: 'date' },
+  Bill_No: { type: 'text', max: 40, upper: true },
+  Vendor_Name: { type: 'text', max: 100, upper: true },
+  Vendor_ID: { type: 'ref', entity: 'vendors', snapshot: { Vendor_Name: 'Vendor_Name' } },
+  Vehicle_ID: { type: 'ref', entity: 'vehicles', required: true, snapshot: { Vehicle_No: 'Vehicle_No' } },
+  Odometer_KM: { type: 'number', min: 0, max: 5000000 },
+  Driver_Name: { type: 'text', max: 80, upper: true },
+  Driver_ID: { type: 'ref', entity: 'drivers', snapshot: { Driver_Name: 'Driver_Name' } },
+  Work_Category: { type: 'text', max: 60 },
+  Work_Description: { type: 'text', max: 500, required: true },
+  Spare_Amount: { type: 'number', min: 0, max: 10000000 },
+  Labour_Amount: { type: 'number', min: 0, max: 10000000 },
+  Other_Amount: { type: 'number', min: 0, max: 10000000 },
+  Remarks: { type: 'text', max: 500 },
+};
 
 /**
  * Maintenance bills.
@@ -49,6 +70,23 @@ const dupKey = (r) => [
 
 function createMaintenanceService({ db, clock = () => new Date(), logger }) {
   const repo = db.repo('maintenance');
+
+  /** Add entry / Edit: total = spares + labour + other, and must be above 0. */
+  async function entry(input, { creating, current }) {
+    const res = await buildEntry(input, ENTRY_FIELDS, { db, today: toIstDate(clock()), creating, current });
+    const m = res.merged;
+    if (m.Bill_Date && m.Maintenance_Date && m.Bill_Date > m.Maintenance_Date) throw fieldError('Bill_Date', 'cannot be after the entry date');
+    const total = round2((toNum(m.Spare_Amount) || 0) + (toNum(m.Labour_Amount) || 0) + (toNum(m.Other_Amount) || 0));
+    if (total <= 0) throw fieldError('Spare_Amount', 'enter the spares, labour or other amount');
+    res.data.Total_Amount = total;
+    res.merged = { ...m, Total_Amount: total };
+    return res;
+  }
+  const guardFor = (merged) => async (others) => {
+    const key = dupKey(merged);
+    const other = others.find((r) => dupKey(r) === key);
+    if (other) throw new DuplicateEntryError(`This bill is already entered as ${other.Maintenance_ID}.`, other.Maintenance_ID);
+  };
   const present = (r) => ({
     ...r,
     Maintenance_Date: anyDate(r.Maintenance_Date) || String(r.Maintenance_Date || ''),
@@ -145,6 +183,22 @@ function createMaintenanceService({ db, clock = () => new Date(), logger }) {
         .map((g) => ({ ...g, spares: round2(g.spares), labour: round2(g.labour), total: round2(g.total), vehicles: g.vehicles.size }));
 
       return { ...paginate(rows, query), summary, byVehicle, outside, byVendor, byMonth, latestDate };
+    },
+
+    WORK_CATEGORIES,
+
+    async create(input, ctx = {}) {
+      const { data, merged } = await entry(input, { creating: true });
+      data.Entered_By_User_ID = ctx.userId || '';
+      return present(await repo.insert(data, { ...ctx, guard: guardFor(merged) }));
+    },
+
+    async update(id, input, ctx = {}) {
+      const { expectedVersion, ...body } = input || {};
+      const current = await repo.findById(id, { fresh: true });
+      if (!current) throw new NotFoundError('Maintenance entry not found');
+      const { data, merged } = await entry(body, { creating: false, current: present(current) });
+      return present(await repo.update(id, data, { ...ctx, expectedVersion, guard: guardFor(merged) }));
     },
 
     async remove(id, { expectedVersion, ...ctx }) {

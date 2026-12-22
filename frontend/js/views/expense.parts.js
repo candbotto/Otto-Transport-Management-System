@@ -1,9 +1,8 @@
 import { h, mount, clear, toast, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
-import { confirmDialog } from '../core/dialog.js';
-import { readTableFile } from '../core/fileread.js';
+import { confirmDialog, dialog } from '../core/dialog.js';
 
-/** Pieces shared by the expense screens (FASTag, food): money, tiles, vehicle table, pager, CSV, file import. */
+/** Pieces shared by the expense screens: money, tiles, vehicle table, pager, CSV, add / edit form. */
 
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 export const money = (n) => (n === '' || n === null || n === undefined ? '' : inr.format(n));
@@ -65,78 +64,6 @@ export function downloadCsv(name, cols, rows) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
-/**
- * File import dialog: pick one or more files → read in the browser → preview
- * (nothing saved) → import. `summaryRows(result)` lists what the preview shows.
- */
-export function importDialog({ title, intro, endpoint, accept, multiple, summaryRows, onDone }) {
-  const picker = h('input', { type: 'file', accept, multiple, 'aria-label': 'Choose files' });
-  const status = h('div', { class: 'status', role: 'status' });
-  const out = h('div', { class: 'import-out' });
-  const previewBtn = h('button', { class: 'btn', type: 'button' }, 'Preview');
-  const runBtn = h('button', { class: 'btn primary', type: 'button', hidden: true }, 'Import');
-  const dlg = h('dialog', { class: 'modal wide-modal', 'aria-label': title },
-    h('h2', {}, title), h('p', {}, intro), h('div', { class: 'field' }, picker), status, out,
-    h('div', { class: 'modal-actions' }, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Close'), previewBtn, runBtn));
-  dlg.addEventListener('close', () => dlg.remove());
-  document.body.appendChild(dlg);
-  dlg.showModal();
-
-  let files = [];
-  picker.addEventListener('change', () => { files = [...picker.files]; runBtn.hidden = true; clear(out); status.textContent = ''; });
-
-  const add = (a, b) => {
-    const o = { ...a };
-    for (const [k, v] of Object.entries(b)) {
-      if (typeof v === 'number') o[k] = (o[k] || 0) + v;
-      else if (k === 'firstDate') o[k] = !o[k] || (v && v < o[k]) ? v : o[k];
-      else if (k === 'lastDate') o[k] = !o[k] || (v && v > o[k]) ? v : o[k];
-    }
-    return o;
-  };
-
-  async function go(dryRun) {
-    if (!files.length) { status.className = 'status error'; status.textContent = 'Choose a file first.'; return; }
-    previewBtn.disabled = true; runBtn.disabled = true; clear(out); status.className = 'status';
-    let total = {};
-    const perFile = [];
-    try {
-      for (const [i, f] of files.entries()) {
-        status.textContent = `${dryRun ? 'Checking' : 'Importing'} ${f.name} (${i + 1} of ${files.length})…`;
-        const rows = await readTableFile(f);
-        if (!rows.length) throw new Error(`${f.name}: no table found`);
-        const r = await api.post(endpoint, { rows, file: f.name, dryRun });
-        perFile.push([f.name, r]);
-        total = add(total, r);
-      }
-      mount(out,
-        h('table', { class: 'kv' }, h('tbody', {}, summaryRows(total, dryRun).filter(Boolean).map(([k, v, tone]) =>
-          h('tr', {}, h('td', {}, k), h('td', { class: `num${tone ? ` tone-${tone}` : ''}` }, typeof v === 'number' ? formatNumber(v) : (v || '—')))))),
-        files.length > 1 ? h('details', {}, h('summary', {}, 'Per file'), h('table', { class: 'kv' }, h('tbody', {},
-          perFile.map(([n, r]) => h('tr', {}, h('td', {}, n), h('td', { class: 'num' }, `${formatNumber(dryRun ? r.toImport : r.imported)} new · ${formatNumber(r.alreadyIn)} already in`)))))) : null);
-      if (dryRun) {
-        status.textContent = total.toImport ? 'Preview ready – nothing has been saved yet.' : 'Nothing new to import: everything in these files is already in OTMS.';
-        runBtn.hidden = !total.toImport;
-        runBtn.textContent = `Import ${formatNumber(total.toImport)} rows`;
-      } else {
-        status.className = 'status ok';
-        status.textContent = `Done. ${formatNumber(total.imported)} rows imported.`;
-        runBtn.hidden = true;
-        onDone();
-      }
-    } catch (err) {
-      status.className = 'status error';
-      status.textContent = err.message;
-    } finally {
-      previewBtn.disabled = false; runBtn.disabled = false;
-    }
-  }
-  previewBtn.addEventListener('click', () => go(true));
-  runBtn.addEventListener('click', async () => {
-    if (await confirmDialog(`${title}?`, `${runBtn.textContent}. This adds rows to the sheet and is recorded in the audit log.`, 'Import')) go(false);
-  });
-}
-
 export const dateRange = (a, b) => (a ? `${formatDate(a)} – ${formatDate(b)}` : '');
 export { toast };
 
@@ -170,4 +97,67 @@ export function autoLatestMonth(res, state, set) {
   set(f, t);
   toast(`Nothing yet this month – showing ${formatDate(res.latestDate).replace(/^\d+ /, '')}, the latest month with data.`, 'warn');
   return true;
+}
+
+/**
+ * Add entry / Edit form shared by the expense screens.
+ * fields: [{ key, label, type: 'date'|'number'|'text'|'select'|'textarea'|'time', options: [[value, label]],
+ *            required, wide, max, step, placeholder, list (datalist values), hint }]
+ * extra(els): optional — wire live hints between fields; may return a node shown under the fields.
+ * save(payload): POST or PATCH; the form shows the server's field errors.
+ */
+export function entryForm({ title, fields, record, save, extra, note, saveLabel }) {
+  const editing = Boolean(record);
+  const els = {};
+  const errs = {};
+  const val = (f) => (record && record[f.key] !== undefined && record[f.key] !== null ? String(record[f.key]) : (f.value ?? ''));
+  const nodes = fields.map((f) => {
+    const id = `ef-${f.key}`;
+    let el;
+    if (f.type === 'select') {
+      el = h('select', { id }, h('option', { value: '' }, f.required ? '— Choose —' : (f.emptyLabel || '— None —')),
+        (f.options || []).map(([v, l]) => h('option', { value: v, selected: val(f) === String(v) }, l)));
+      if (val(f) && !(f.options || []).some(([v]) => String(v) === val(f))) el.appendChild(h('option', { value: val(f), selected: true }, f.missingLabel ? f.missingLabel(record) : val(f)));
+    } else if (f.type === 'textarea') {
+      el = h('textarea', { id, rows: 2, maxlength: f.max || 500 }, val(f));
+    } else {
+      el = h('input', {
+        id, type: f.type || 'text', value: val(f), step: f.step, min: f.min, max: f.type === 'date' ? todayIst() : undefined,
+        maxlength: f.type === 'text' || !f.type ? (f.max || 120) : undefined, placeholder: f.placeholder || '', class: f.upper ? 'upper' : '',
+        list: f.list ? `${id}-list` : undefined,
+      });
+    }
+    els[f.key] = el;
+    errs[f.key] = h('div', { class: 'field-error' });
+    return h('div', { class: `field${f.wide ? ' wide' : ''}` },
+      h('label', { for: id }, f.label, f.required ? h('span', { class: 'req' }, ' *') : null), el,
+      f.list ? h('datalist', { id: `${id}-list` }, f.list.map((v) => h('option', { value: v }))) : null,
+      f.hint ? h('div', { class: 's' }, f.hint) : null, errs[f.key]);
+  });
+  const live = extra ? extra(els) : null;
+  const dlg = dialog(editing ? `Edit ${title}` : `Add ${title}`, h('div', { class: 'form-grid' }, nodes,
+    live ? h('div', { class: 'wide' }, live) : null, note ? h('p', { class: 'note wide' }, note) : null),
+  async (setError) => {
+    Object.values(errs).forEach((e) => { e.textContent = ''; });
+    const payload = {};
+    for (const f of fields) {
+      if (f.skip) continue;
+      const v = els[f.key].value.trim();
+      if (editing ? v === val(f) : v === '') continue;
+      payload[f.key] = f.type === 'number' && v !== '' ? Number(v) : v;
+    }
+    if (editing && !Object.keys(payload).length) return true;
+    try {
+      await save(payload);
+      return true;
+    } catch (err) {
+      const fe = (err.details && err.details.fields) || {};
+      Object.entries(fe).forEach(([k, m]) => { if (errs[k]) errs[k].textContent = m; });
+      if (err.code === 'CONFLICT') setError('Someone else changed this entry. Close and try again.');
+      else if (!Object.keys(fe).some((k) => errs[k])) setError(err.message);
+      return false;
+    }
+  }, saveLabel || 'Save');
+  dlg.classList.add('wide-modal');
+  return { dlg, els };
 }

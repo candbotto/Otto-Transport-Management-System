@@ -7,6 +7,7 @@ const { sanitizeCell } = require('../../db/sanitize');
 const {
   collapse, letters, toNum, round2, anyDate, vehicleLookup, paginate, byVehicle,
 } = require('../expenses/expense.common');
+const { buildEntry, DuplicateEntryError, fieldError } = require('../expenses/expense.entry');
 
 /**
  * Fuel fills.
@@ -35,6 +36,25 @@ const SOURCE_TAB = 'IMPORT_Fuel_Transactions';
 const REVIEW_TAB = 'Fuel_Import_Review';
 const REVIEW_COLUMNS = ['Source_Row', 'Bunk', 'Vehicle_No', 'Date', 'Bill_No', 'KM', 'Others', 'Rate', 'Litres', 'Amount', 'Problem'];
 const MAX_LITRES = 500;
+const PRODUCT_TYPES = ['DIESEL', 'PETROL', 'ADBLUE', 'COOLANT', 'OIL', 'DISTILLED WATER', 'LPG'];
+
+/** Fields of the Add entry / Edit form. */
+const ENTRY_FIELDS = {
+  Transaction_Date: { type: 'date', required: true },
+  Vehicle_ID: { type: 'ref', entity: 'vehicles', required: true, snapshot: { Vehicle_No: 'Vehicle_No', Vehicle_Type: 'Vehicle_Type' } },
+  Driver_Name: { type: 'text', max: 80, upper: true },
+  Driver_ID: { type: 'ref', entity: 'drivers', snapshot: { Driver_Name: 'Driver_Name' } },
+  Bunk_Vendor_Name: { type: 'text', max: 100, upper: true },
+  Vendor_ID: { type: 'ref', entity: 'vendors', snapshot: { Bunk_Vendor_Name: 'Vendor_Name' } },
+  Fuel_Card_ID: { type: 'ref', entity: 'fuelCards' },
+  Product_Type: { type: 'enum', options: PRODUCT_TYPES, required: true },
+  Quantity: { type: 'number', min: 0, minExclusive: true, max: MAX_LITRES, required: true },
+  Rate_Per_Unit: { type: 'number', min: 0, minExclusive: true, max: 10000, required: true },
+  Total_Amount: { type: 'number', min: 0, max: 1000000 },
+  Odometer_KM: { type: 'number', min: 0, max: 5000000 },
+  Invoice_Receipt_No: { type: 'text', max: 40 },
+  Remarks: { type: 'text', max: 500 },
+};
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 
 function strictDmy(v) {
@@ -131,6 +151,30 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
       await db.client.updateRange(`${quoteTab(REVIEW_TAB)}!A${i + 1}:K${i + slice.length}`, slice);
     }
   }
+
+  /** Add entry / Edit: amount = rate × litres (worked out when left blank). */
+  async function entry(input, { creating, current }) {
+    const res = await buildEntry(input, ENTRY_FIELDS, { db, today: toIstDate(clock()), creating, current });
+    const m = res.merged;
+    const rate = toNum(m.Rate_Per_Unit);
+    const qty = toNum(m.Quantity);
+    const sent = toNum(input.Total_Amount);
+    if (rate && qty) {
+      const worked = round2(rate * qty);
+      if (sent === null || (input.Total_Amount === undefined && (input.Rate_Per_Unit !== undefined || input.Quantity !== undefined))) {
+        res.data.Total_Amount = worked;
+      } else if (Math.abs(worked - sent) > Math.max(2, sent * 0.01)) {
+        throw fieldError('Total_Amount', `does not match rate × litres (${worked})`);
+      }
+      res.merged = { ...m, Total_Amount: res.data.Total_Amount ?? m.Total_Amount };
+    }
+    return res;
+  }
+  const guardFor = (merged) => async (others) => {
+    const key = dupKey(merged);
+    const other = others.find((r) => dupKey(r) === key);
+    if (other) throw new DuplicateEntryError(`This fill is already entered as ${other.Fuel_ID}.`, other.Fuel_ID);
+  };
 
   return {
     SOURCE_TAB,
@@ -258,6 +302,22 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
       }).sort((a, b) => b.amount - a.amount);
 
       return { ...paginate(rows, query), summary: { ...summary, vehicleTypes }, byVehicle: list, fuelByVehicle, outside: vehicles.outside, byProduct, byMonth, byBunk, latestDate };
+    },
+
+    PRODUCT_TYPES,
+
+    async create(input, ctx = {}) {
+      const { data, merged } = await entry(input, { creating: true });
+      data.Entered_By_User_ID = ctx.userId || '';
+      return present(await repo.insert(data, { ...ctx, guard: guardFor(merged) }));
+    },
+
+    async update(id, input, ctx = {}) {
+      const { expectedVersion, ...body } = input || {};
+      const current = await repo.findById(id, { fresh: true });
+      if (!current) throw new NotFoundError('Fuel entry not found');
+      const { data, merged } = await entry(body, { creating: false, current: present(current) });
+      return present(await repo.update(id, data, { ...ctx, expectedVersion, guard: guardFor(merged) }));
     },
 
     async remove(id, { expectedVersion, ...ctx }) {

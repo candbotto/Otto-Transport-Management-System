@@ -213,8 +213,9 @@ test('insights: times, seats, shift and punctuality rules', () => {
   assert.equal(to12('17:50'), '5:50 PM');
   assert.equal(seatsOf('55+1'), 55);
   assert.equal(seatsOf(''), null);
-  assert.equal(shiftFromRoute({ from: 'TESTVILLE', to: 'TEST FACTORY' }), 'Morning');
-  assert.equal(shiftFromRoute({ name: 'otto to testville' }), 'Evening');
+  assert.equal(shiftFromRoute({ from: 'TESTVILLE', to: 'TEST FACTORY' }), 'Evening');
+  assert.equal(shiftFromRoute({ name: 'OTTO FACTORY TO TESTVILLE', from: 'TESTVILLE', to: 'OTTO FACTORY' }), 'Morning'); // name wins
+  assert.equal(shiftFromRoute({ name: 'otto to testville' }), 'Morning');
   assert.equal(arrivalStatus('Morning', '09:10'), 'On time');
   assert.equal(arrivalStatus('Morning', '09:11'), 'Late');
   assert.equal(arrivalStatus('Evening', '17:50'), 'On time');
@@ -223,11 +224,11 @@ test('insights: times, seats, shift and punctuality rules', () => {
 
 test('trips: shift from route, factory reach time, On time / Late, overload against seats', async () => {
   const { svc } = setup();
-  // RTE-9001 is TESTVILLE TO TEST FACTORY → Morning; reach = End time.
-  const a = await svc.create(trip({ Start_Time: '07:40', End_Time: '9:25 AM', Employees_Travelled: 33 }), ctx);
+  // Shift chosen on the form → Morning; reach = End time.
+  const a = await svc.create(trip({ Shift: 'Morning', Start_Time: '07:40', End_Time: '9:25 AM', Employees_Travelled: 33 }), ctx);
   assert.deepEqual([a.Shift, a.Factory_Reach_Time, a.Arrival_Status, a.Seating_Capacity, a.Load_Status, a.Excess_Passengers],
     ['Morning', '09:25', 'Late', 30, 'Overloaded', 3]);
-  const b = await svc.create(trip({ Start_KM: 1040, Closing_KM: 1080, Route_ID: '', Route_Name: 'test factory to testville', Start_Time: '17:45', End_Time: '18:40', Employees_Travelled: 30 }), ctx);
+  const b = await svc.create(trip({ Start_KM: 1040, Closing_KM: 1080, Route_ID: '', Route_Name: 'testville to test factory', Start_Time: '17:45', End_Time: '18:40', Employees_Travelled: 30 }), ctx);
   assert.deepEqual([b.Shift, b.Factory_Reach_Time, b.Arrival_Status, b.Load_Status], ['Evening', '17:45', 'On time', 'Within capacity']);
   const c = await svc.update(a.Trip_ID, { expectedVersion: 1, Factory_Reach_Time: '09:05' }, ctx);
   assert.equal(c.Arrival_Status, 'On time');

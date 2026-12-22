@@ -20,6 +20,8 @@ const importOpts = (req) => ({
  * /api/v1/fastag
  *   GET    /                      list + totals + vehicle-wise expense      fastag:read
  *   POST   /import                { rows, file, dryRun } statement rows      fastag:create
+ *   POST   /                      add entry (409 DUPLICATE_ENTRY)            fastag:create
+ *   PATCH  /:id                   edit a hand-entered row                    fastag:update
  *   DELETE /:id?expectedVersion=N soft delete                                fastag:delete
  */
 function fastagRoutes({ service }) {
@@ -27,6 +29,11 @@ function fastagRoutes({ service }) {
   r.get('/', authorize('fastag:read'), async (req, res) => { res.json(await service.list(req.query)); });
   r.post('/import', authorize('fastag:create'), async (req, res) => {
     res.json({ data: await service.importStatement((req.body || {}).rows, importOpts(req)) });
+  });
+  r.post('/', authorize('fastag:create'), async (req, res) => { res.status(201).json({ data: await service.create(req.body, metaOf(req)) }); });
+  r.patch('/:id', authorize('fastag:update'), async (req, res) => {
+    const body = req.body || {};
+    res.json({ data: await service.update(req.params.id, { ...body, expectedVersion: versionFrom(body.expectedVersion) }, metaOf(req)) });
   });
   r.delete('/:id', authorize('fastag:delete'), async (req, res) => {
     await service.remove(req.params.id, { ...metaOf(req), expectedVersion: versionFrom(req.query.expectedVersion) });
@@ -75,6 +82,11 @@ function fuelRoutes({ service }) {
   r.post('/import', authorize('fuel:manage'), async (req, res) => {
     res.json({ data: await service.importFromTab({ dryRun: !(req.body && req.body.dryRun === false), ...metaOf(req) }) });
   });
+  r.post('/', authorize('fuel:create'), async (req, res) => { res.status(201).json({ data: await service.create(req.body, metaOf(req)) }); });
+  r.patch('/:id', authorize('fuel:update'), async (req, res) => {
+    const body = req.body || {};
+    res.json({ data: await service.update(req.params.id, { ...body, expectedVersion: versionFrom(body.expectedVersion) }, metaOf(req)) });
+  });
   r.delete('/:id', authorize('fuel:delete'), async (req, res) => {
     await service.remove(req.params.id, { ...metaOf(req), expectedVersion: versionFrom(req.query.expectedVersion) });
     res.status(204).end();
@@ -97,6 +109,11 @@ function maintenanceRoutes({ service }) {
   });
   r.post('/relink-vendors', authorize('maintenance:manage'), async (req, res) => {
     res.json({ data: await service.relinkVendors({ dryRun: !(req.body && req.body.dryRun === false), ...metaOf(req) }) });
+  });
+  r.post('/', authorize('maintenance:create'), async (req, res) => { res.status(201).json({ data: await service.create(req.body, metaOf(req)) }); });
+  r.patch('/:id', authorize('maintenance:update'), async (req, res) => {
+    const body = req.body || {};
+    res.json({ data: await service.update(req.params.id, { ...body, expectedVersion: versionFrom(body.expectedVersion) }, metaOf(req)) });
   });
   r.delete('/:id', authorize('maintenance:delete'), async (req, res) => {
     await service.remove(req.params.id, { ...metaOf(req), expectedVersion: versionFrom(req.query.expectedVersion) });

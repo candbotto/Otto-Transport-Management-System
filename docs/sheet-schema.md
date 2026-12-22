@@ -146,8 +146,8 @@ Vehicle-wise reports count vehicles in the vehicle master only; entries without 
 
 | Column | Rule |
 |---|---|
-| Shift | Morning = route goes **to** the factory; Evening = route starts **at** the factory (from the route's From/To or name; can be chosen on the form) |
-| Factory_Reach_Time | 24-hour `HH:MM`. Morning: End time; Evening: Start time (can be typed on the form) |
+| Shift | Chosen on the trip form. When blank (old trips): route name starting with **OTTO FACTORY** → Morning; any other route → Evening (rule from 22 Dec 2026; the name is read before From/To) |
+| Factory_Reach_Time | 24-hour `HH:MM`, typed on the form (Start/End time are no longer entered; for old trips: Morning = End time, Evening = Start time) |
 | Arrival_Status | Morning: **On time** if reached by 09:10, else **Late**. Evening: **On time** if by 17:50, else **Late** |
 | Seating_Capacity | Seats of the vehicle from the vehicle master (`55+1` → 55) |
 | Load_Status | **Overloaded** if passengers (Employees_Travelled) are more than the seats, else **Within capacity** |
@@ -219,3 +219,11 @@ rounded to the rupee. No amount is worked out until the month's working days are
 
 Live sheet migration (needs approval): the live `Cleaning_Transactions` and `Cleaning_Monthly_Summary` still have the
 old Phase 1 headers, and `Cleaning_Working_Days` does not exist there yet.
+
+## Add entry (22 Dec 2026)
+
+Fuel, Maintenance and FASTag have Add entry / Edit (POST and PATCH on their APIs); the old-file import buttons were
+removed from every screen (the import endpoints stay for admin use). Rules:
+- Fuel: amount = rate × litres (worked out when blank; a typed amount must match within ₹2 / 1%); ≤ 500 L; repeat = same vehicle, date, bill no, litres, amount.
+- Maintenance: Maintenance_Date = entry date, Bill_Date ≤ entry date; Total = spares + labour + other (> 0).
+- FASTag: amount typed positive; Toll correction and Recharge stored negative; Plaza needed for a Toll; reference `MANUAL-…` when none is given.

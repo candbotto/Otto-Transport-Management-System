@@ -93,7 +93,7 @@ function createApp({
   const importer = createTripImporter({ db, clock, logger });
   app.locals.tripImporter = importer;
   app.use('/api/v1/trips', requireUser, tripsRoutes({ tripsService, importer }));
-  const fastagService = createFastagService({ db });
+  const fastagService = createFastagService({ db, clock });
   const foodService = createFoodService({ db, clock });
   const cleaningService = createCleaningService({ db, clock });
   const fuelService = createFuelService({ db, clock, logger });

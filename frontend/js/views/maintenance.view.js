@@ -3,15 +3,17 @@ import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
 import {
-  money, monthStart, tiles, pager, downloadCsv, dateRange, toast, periodButtons, autoLatestMonth,
+  money, monthStart, pager, downloadCsv, toast, periodButtons, autoLatestMonth, entryForm,
 } from './expense.parts.js';
 
-const monthName = (ym) => { const [y, m] = ym.split('-').map(Number); return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]} ${y}`; };
+const WORK_CATEGORIES = ['Service', 'Spares', 'Tyres', 'Battery', 'Body work', 'Electrical', 'Hydraulic', 'Engine', 'Brakes', 'AC', 'Other'];
 
-/** Maintenance: bills with vendor from the vendor master, vehicle-wise / vendor-wise / monthly expense. */
+/** Maintenance: bills with vendor from the vendor master, vehicle-wise expense, add / edit a bill. */
 export async function render(outlet) {
-  const can = { delete: auth.can('maintenance:delete'), manage: auth.can('maintenance:manage') };
-  const vehicles = await api.get('/api/v1/vehicles').catch(() => []);
+  const can = { create: auth.can('maintenance:create'), update: auth.can('maintenance:update'), delete: auth.can('maintenance:delete'), manage: auth.can('maintenance:manage') };
+  const [vehicles, drivers, vendors] = await Promise.all([
+    api.get('/api/v1/vehicles').catch(() => []), api.get('/api/v1/drivers?active=1').catch(() => []), api.get('/api/v1/vendors').catch(() => []),
+  ]);
   const state = { from: monthStart(), to: todayIst(), vehicle: '', vtype: '', vendor: '', scope: 'all', q: '', page: 1 };
 
   const change = (key) => (e) => { state[key] = e.target.value.trim(); state.page = 1; load(); };
@@ -28,10 +30,7 @@ export async function render(outlet) {
     typeSel, vendorSel,
     h('input', { type: 'search', placeholder: 'Search work, bill no, vendor…', 'aria-label': 'Search', oninput: (e) => { clearTimeout(t); t = setTimeout(() => change('q')(e), 400); } }));
 
-  const tileBox = h('div', { class: 'tiles' });
   const vehBox = h('div');
-  const monthBox = h('div', { class: 'card' });
-  const vendorBox = h('div', { class: 'card' });
   const tbody = h('tbody');
   const pagerBox = h('div', { class: 'pager' });
   const busy = h('div', { class: 'progress', hidden: true }, h('i'));
@@ -62,12 +61,6 @@ export async function render(outlet) {
     const s = res.summary;
     if (typeSel.options.length === 1) s.vehicleTypes.forEach((x) => typeSel.appendChild(h('option', { value: x }, x)));
     if (vendorSel.options.length === 2) s.vendors.forEach((v) => vendorSel.appendChild(h('option', { value: v.id }, v.name)));
-    tiles(tileBox, [
-      ['Maintenance expense', money(s.total), `${formatNumber(s.entries)} bills`],
-      ['Spares', money(s.spares)],
-      ['Labour', money(s.labour)],
-      ['Vehicles', formatNumber(s.vehicles), `${formatNumber(s.vendorLinked)} bills from vendor master vendors`],
-    ]);
 
     const vTot = res.byVehicle.reduce((a, v) => ({ jobs: a.jobs + v.jobs, spares: a.spares + v.spares, labour: a.labour + v.labour, total: a.total + v.total }), { jobs: 0, spares: 0, labour: 0, total: 0 });
     const max = Math.max(1, ...res.byVehicle.map((v) => v.total));
@@ -87,26 +80,6 @@ export async function render(outlet) {
         res.outside.rows && state.scope !== 'master' ? h('tr', { class: 'sub' }, h('td', { colspan: 2 }, 'No vehicle or not in the vehicle master (not in totals above)'),
           h('td', { class: 'num' }, formatNumber(res.outside.rows)), h('td', {}), h('td', {}), h('td', { class: 'num' }, money(res.outside.amount)), h('td', {})) : null))));
 
-    const mTot = res.byMonth.reduce((a, m) => ({ jobs: a.jobs + m.jobs, spares: a.spares + m.spares, labour: a.labour + m.labour, total: a.total + m.total }), { jobs: 0, spares: 0, labour: 0, total: 0 });
-    mount(monthBox, h('h2', {}, 'Every month – vehicle master vehicles', h('small', {}, ' all dates')),
-      h('div', { class: 'tbl-wrap scroll' }, h('table', {},
-        h('thead', {}, h('tr', {}, h('th', {}, 'Month'), ['Vehicles', 'Bills', 'Spares', 'Labour', 'Total'].map((x) => h('th', { class: 'num' }, x)))),
-        h('tbody', {},
-          res.byMonth.map((m) => h('tr', {},
-            h('td', {}, h('button', { class: 'link', title: 'Show this month', onclick: () => { const [y, mo] = m.month.split('-').map(Number); setRange(`${m.month}-01`, new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10)); } }, monthName(m.month))),
-            h('td', { class: 'num' }, formatNumber(m.vehicles)), h('td', { class: 'num' }, formatNumber(m.jobs)),
-            h('td', { class: 'num' }, money(m.spares)), h('td', { class: 'num' }, money(m.labour)), h('td', { class: 'num' }, money(m.total)))),
-          res.byMonth.length ? h('tr', { class: 'total' }, h('td', {}, 'Overall'), h('td', {}), h('td', { class: 'num' }, formatNumber(mTot.jobs)),
-            h('td', { class: 'num' }, money(Math.round(mTot.spares))), h('td', { class: 'num' }, money(Math.round(mTot.labour))), h('td', { class: 'num' }, money(Math.round(mTot.total)))) : null))));
-
-    mount(vendorBox, h('h2', {}, 'Vendor-wise expense', h('small', {}, ` ${state.from ? `${formatDate(state.from)} – ${formatDate(state.to || todayIst())}` : 'all dates'}`)),
-      h('div', { class: 'tbl-wrap scroll' }, h('table', {},
-        h('thead', {}, h('tr', {}, h('th', {}, 'Vendor'), ['Bills', 'Amount', 'Share'].map((x) => h('th', { class: 'num' }, x)))),
-        h('tbody', {},
-          res.byVendor.map((v) => h('tr', {},
-            h('td', {}, v.Vendor_ID ? h('button', { class: 'link', title: 'Show this vendor only', onclick: () => pick('vendor', 'f-vendor', v.Vendor_ID) }, h('b', {}, v.vendor)) : h('span', {}, v.vendor, h('span', { class: 'pill muted' }, 'not in master'))),
-            h('td', { class: 'num' }, formatNumber(v.jobs)), h('td', { class: 'num' }, money(v.total)), h('td', { class: 'num' }, `${v.share.toFixed(1)}%`)))))));
-
     clear(tbody);
     if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 12, class: 'empty' }, 'No maintenance bills match these filters.')));
     for (const r of res.data) {
@@ -122,9 +95,52 @@ export async function render(outlet) {
         h('td', { class: 'num' }, r.Spare_Amount ? money(r.Spare_Amount) : h('span', { class: 's' }, '—')),
         h('td', { class: 'num' }, r.Labour_Amount ? money(r.Labour_Amount) : h('span', { class: 's' }, '—')),
         h('td', { class: 'num' }, h('b', {}, money(r.Total_Amount))),
-        can.delete ? h('td', { class: 'actions' }, h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete')) : null));
+        can.update || can.delete ? h('td', { class: 'actions' },
+          can.update ? h('button', { class: 'btn small', onclick: () => openForm(r) }, 'Edit') : null,
+          can.delete ? h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete') : null) : null));
     }
     pager(pagerBox, { page: res.page, pages: res.pages, total: res.total, noun: 'bills', go: (p) => { state.page = p; load(); } });
+  }
+
+  function openForm(record) {
+    const rec = record ? { ...record, Vendor_Name: record.Vendor_ID ? '' : record.Vendor_Name, Driver_Name: record.Driver_ID ? '' : record.Driver_Name } : null;
+    entryForm({
+      title: record ? record.Maintenance_ID : 'maintenance bill',
+      record: rec,
+      fields: [
+        { key: 'Maintenance_Date', label: 'Entry date', type: 'date', required: true, value: todayIst() },
+        { key: 'Bill_Date', label: 'Bill date', type: 'date' },
+        { key: 'Bill_No', label: 'Bill no', upper: true, max: 40 },
+        { key: 'Vehicle_ID', label: 'Vehicle no', type: 'select', required: true, options: vehicles.filter((v) => v.Status !== 'Inactive').map((v) => [v.Vehicle_ID, `${v.Vehicle_No}${v.Vehicle_Type ? ` · ${v.Vehicle_Type}` : ''}`]), missingLabel: (r) => r.Vehicle_No },
+        { key: 'Vendor_ID', label: 'Vendor', type: 'select', options: vendors.filter((v) => v.Status !== 'Inactive').map((v) => [v.Vendor_ID, v.Vendor_Name]), emptyLabel: '— Not in vendor master —', missingLabel: (r) => r.Vendor_Name },
+        { key: 'Vendor_Name', label: 'Vendor name (if not in the list)', upper: true, max: 100 },
+        { key: 'Work_Category', label: 'Work category', list: WORK_CATEGORIES, max: 60 },
+        { key: 'Odometer_KM', label: 'Odometer KM', type: 'number', step: '1' },
+        { key: 'Work_Description', label: 'Work done', type: 'textarea', required: true, wide: true },
+        { key: 'Spare_Amount', label: 'Spares (₹)', type: 'number', step: '0.01' },
+        { key: 'Labour_Amount', label: 'Labour (₹)', type: 'number', step: '0.01' },
+        { key: 'Other_Amount', label: 'Other (₹)', type: 'number', step: '0.01' },
+        { key: 'Driver_ID', label: 'Driver', type: 'select', options: drivers.map((d) => [d.Driver_ID, d.Driver_Name]), missingLabel: (r) => r.Driver_Name },
+        { key: 'Remarks', label: 'Remarks', type: 'textarea', wide: true },
+      ],
+      extra: (els) => {
+        const out = h('div', { class: 's' });
+        const calc = () => {
+          const t = ['Spare_Amount', 'Labour_Amount', 'Other_Amount'].reduce((a, k) => a + (Number(els[k].value) || 0), 0);
+          out.textContent = t > 0 ? `Total = ${money(Math.round(t * 100) / 100)}` : '';
+        };
+        ['Spare_Amount', 'Labour_Amount', 'Other_Amount'].forEach((k) => els[k].addEventListener('input', calc)); calc();
+        return out;
+      },
+      note: 'Total = spares + labour + other. The bill date cannot be after the entry date.',
+      save: async (payload) => {
+        const saved = record
+          ? await api.patch(`/api/v1/maintenance/${encodeURIComponent(record.Maintenance_ID)}`, { expectedVersion: record.Version, ...payload })
+          : await api.post('/api/v1/maintenance', payload);
+        toast(record ? `${saved.Maintenance_ID} updated` : `Added ${saved.Maintenance_ID} · ${money(saved.Total_Amount)}`);
+        load();
+      },
+    });
   }
 
   async function remove(r) {
@@ -142,16 +158,6 @@ export async function render(outlet) {
     } catch (err) { toast(err.message, 'bad'); } finally { btn.disabled = false; }
   }
 
-  async function runImport() {
-    if (!await confirmDialog('Import old maintenance bills?', 'Reads the IMPORT_Maintenance_Transactions tab and adds every readable row, with vendors matched to the vendor master. Exact repeats and rows that cannot be read are listed in Maintenance_Import_Review. Bills already in OTMS are skipped.', 'Import')) return;
-    try {
-      const r = await api.post('/api/v1/maintenance/import', { dryRun: false });
-      toast(`${formatNumber(r.imported)} bills imported (${dateRange(r.firstDate, r.lastDate)}); ${formatNumber(r.vendorLinked)} linked to the vendor master.`);
-      first = true;
-      load();
-    } catch (err) { toast(err.message, 'bad'); }
-  }
-
   async function relink() {
     if (!await confirmDialog('Link vendors again?', 'Bills that are not linked to a vendor are matched again against the vendor master as it is now (for example after adding new vendors). Linked bills are not changed.', 'Link vendors')) return;
     try {
@@ -166,16 +172,14 @@ export async function render(outlet) {
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
     h('header', {}, filters, periodButtons(setRange)),
-    tileBox,
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Maintenance by vehicle – vehicle master vehicles'),
       can.manage ? h('button', { class: 'btn', onclick: relink, title: 'Match unlinked bills to the vendor master again' }, 'Link vendors again') : null,
-      can.manage ? h('button', { class: 'btn', onclick: runImport }, 'Import old maintenance') : null, exportBtn),
+      exportBtn, can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy, vehBox,
-    monthBox, vendorBox,
     h('h2', { class: 'sec-title' }, 'Bills'),
     h('div', { class: 'tbl-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['ID', 'Entry date', 'Bill date', 'Vehicle no', 'Vehicle type', 'Vendor', 'Work'].map((x) => h('th', {}, x)), h('th', {}, 'Bill no'),
-        ['Spares', 'Labour', 'Total'].map((x) => h('th', { class: 'num' }, x)), can.delete ? h('th', {}, '') : null)),
+        ['Spares', 'Labour', 'Total'].map((x) => h('th', { class: 'num' }, x)), can.update || can.delete ? h('th', {}, '') : null)),
       tbody)),
     pagerBox,
     h('p', { class: 'note' }, 'Entry date is the date the work was entered (the period filters and monthly totals use it); Bill date is the date on the vendor\'s bill. Vendors are linked to the vendor master where the name could be matched; other names are kept as written. Saved in the Maintenance_Transactions sheet.'));
