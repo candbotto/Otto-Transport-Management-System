@@ -241,3 +241,25 @@ test('maintenance: import maps every readable row to the headers, skips repeats,
   assert.deepEqual([l.summary.entries, l.summary.total, l.byVehicle[0].total, l.outside.amount, l.byVendor.length], [3, 2100, 1500, 600, 3]);
   assert.equal((await svc.importFromTab({ dryRun: false, ...ctx })).imported, 0);
 });
+
+test('maintenance: re-linking vendors after the vendor master grows touches only unlinked bills', async () => {
+  const sheets = createFakeSheets({
+    Counters: [getTab('counters').columns], Audit_Log: [getTab('auditLog').columns],
+    Vehicle_Master: [W('vehicles')],
+    Vendor_Master: [W('vendors'), row('vendors', { Vendor_ID: 'VEN-9001', Vendor_Name: 'TEST TURNING WORKS' }), row('vendors', { Vendor_ID: 'VEN-9002', Vendor_Name: 'Test Tyres' })],
+    Maintenance_Transactions: [W('maintenance'),
+      row('maintenance', { Maintenance_ID: 'MNT-1', Maintenance_Date: '2026-10-01', Vendor_ID: 'VEN-9001', Vendor_Name: 'TEST TURNING WORKS', Total_Amount: 100 }),
+      row('maintenance', { Maintenance_ID: 'MNT-2', Maintenance_Date: '2026-10-02', Vendor_ID: '', Vendor_Name: 'TEST TYRES', Total_Amount: 200, Remarks: 'Kept' }),
+      row('maintenance', { Maintenance_ID: 'MNT-3', Maintenance_Date: '2026-10-03', Vendor_ID: '', Vendor_Name: 'SOMEONE ELSE', Total_Amount: 300 })],
+  });
+  const svc = createMaintenanceService({ db: createDb({ client: sheets, clock: () => NOW }), clock: () => NOW });
+  assert.equal((await svc.relinkVendors({ dryRun: true, ...ctx })).linked, 1);
+  assert.equal(sheets.tabs.get('Maintenance_Transactions')[2][4], '');
+  const r = await svc.relinkVendors({ dryRun: false, ...ctx });
+  assert.deepEqual(r.byVendor, { 'Test Tyres': 1 });
+  const tab = sheets.tabs.get('Maintenance_Transactions');
+  const recs = tab.slice(1).map((x) => Object.fromEntries(tab[0].map((k, i) => [k, x[i]])));
+  assert.deepEqual([recs[1].Vendor_ID, recs[1].Vendor_Name, recs[1].Remarks, recs[1].Version], ['VEN-9002', 'Test Tyres', 'Kept', 2]);
+  assert.deepEqual([recs[0].Version, recs[2].Vendor_ID, recs[0].Maintenance_Date], [1, '', '2026-10-01']);
+  assert.ok(sheets.tabs.get('Audit_Log').some((x) => x.includes('UPDATE_MANY')));
+});

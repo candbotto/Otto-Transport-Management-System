@@ -153,6 +153,34 @@ function createMaintenanceService({ db, clock = () => new Date(), logger }) {
       return present(await repo.softDelete(id, { ...ctx, expectedVersion }));
     },
 
+    /**
+     * Links bills that have no Vendor_ID to the vendor master as it is now (run after adding vendors).
+     * The name as written stays in Remarks when the master spelling differs.
+     */
+    async relinkVendors({ dryRun = true, ...ctx } = {}) {
+      const matchVendor = createVendorMatcher(await db.repo('vendors').findAll());
+      const linked = {};
+      const result = await repo.bulkPatch(async (rows) => {
+        const patches = new Map();
+        for (const r of rows) {
+          if (collapse(r.Vendor_ID)) continue;
+          const typed = collapse(r.Vendor_Name);
+          const m = matchVendor(typed);
+          if (!m) continue;
+          const patch = { Vendor_ID: m.vendor.Vendor_ID, Vendor_Name: m.vendor.Vendor_Name };
+          if (m.how !== 'exact' && collapse(m.vendor.Vendor_Name).toUpperCase() !== typed.toUpperCase() && !String(r.Remarks || '').includes('Vendor written as')) {
+            patch.Remarks = [collapse(r.Remarks), `Vendor written as "${typed}"`].filter(Boolean).join(' · ').slice(0, 500);
+          }
+          patches.set(collapse(r.Maintenance_ID), patch);
+          linked[m.vendor.Vendor_Name] = (linked[m.vendor.Vendor_Name] || 0) + 1;
+        }
+        return patches;
+      }, { ...ctx, dryRun, auditNote: () => ({ action: 'link vendors', linked }) });
+      const summary = { linked: result.changed, byVendor: linked, dryRun };
+      if (logger) logger.info('maintenance.relink_vendors', summary);
+      return summary;
+    },
+
     /** Imports the IMPORT_Maintenance_Transactions tab. Running it again adds nothing already in OTMS. */
     async importFromTab({ dryRun = true, ...ctx } = {}) {
       const values = await db.client.getValues(`${quoteTab(SOURCE_TAB)}!A:Z`);

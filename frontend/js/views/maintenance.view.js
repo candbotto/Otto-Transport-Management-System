@@ -151,12 +151,23 @@ export async function render(outlet) {
     } catch (err) { toast(err.message, 'bad'); }
   }
 
+  async function relink() {
+    if (!await confirmDialog('Link vendors again?', 'Bills that are not linked to a vendor are matched again against the vendor master as it is now (for example after adding new vendors). Linked bills are not changed.', 'Link vendors')) return;
+    try {
+      const r = await api.post('/api/v1/maintenance/relink-vendors', { dryRun: false });
+      toast(r.linked ? `${formatNumber(r.linked)} bills linked: ${Object.entries(r.byVendor).map(([n, c]) => `${n} (${formatNumber(c)})`).join(', ')}` : 'No more bills could be linked to the vendor master.');
+      vendorSel.length = 2;
+      load();
+    } catch (err) { toast(err.message, 'bad'); }
+  }
+
   const exportBtn = h('button', { class: 'btn' }, 'Export CSV');
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
     h('header', {}, filters, periodButtons(setRange)),
     tileBox,
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Maintenance by vehicle – vehicle master vehicles'),
+      can.manage ? h('button', { class: 'btn', onclick: relink, title: 'Match unlinked bills to the vendor master again' }, 'Link vendors again') : null,
       can.manage ? h('button', { class: 'btn', onclick: runImport }, 'Import old maintenance') : null, exportBtn),
     busy, vehBox,
     monthBox, vendorBox,

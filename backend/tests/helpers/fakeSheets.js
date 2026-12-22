@@ -84,9 +84,15 @@ function createFakeSheets(initial = {}) {
     },
     async updateRange(range, values) {
       calls.push(['update', range]);
-      const { tab, r1 } = parseRange(range);
+      const { tab, r1, c1 } = parseRange(range);
       const rows = tabRows(tab);
-      values.forEach((row, i) => { rows[r1 - 1 + i] = row.map(userEntered); });
+      const start = c1 - letterToIndex('A'); // 0-based column the range starts at
+      values.forEach((row, i) => {
+        const target = rows[r1 - 1 + i] ? [...rows[r1 - 1 + i]] : [];
+        row.forEach((v, j) => { target[start + j] = userEntered(v); });
+        for (let k = 0; k < target.length; k += 1) if (target[k] === undefined) target[k] = '';
+        rows[r1 - 1 + i] = target;
+      });
     },
     async getSheetTitles() {
       return [...tabs.keys()];

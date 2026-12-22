@@ -82,6 +82,7 @@ function fuelRoutes({ service }) {
  * /api/v1/maintenance
  *   GET    /                      list + totals + vehicle-wise, vendor-wise, monthly   maintenance:read
  *   POST   /import                { dryRun } import IMPORT_Maintenance_Transactions      maintenance:manage (Super Admin)
+ *   POST   /relink-vendors        { dryRun } link bills without a vendor to the vendor master   maintenance:manage
  *   DELETE /:id?expectedVersion=N soft delete                                          maintenance:delete
  */
 function maintenanceRoutes({ service }) {
@@ -89,6 +90,9 @@ function maintenanceRoutes({ service }) {
   r.get('/', authorize('maintenance:read'), async (req, res) => { res.json(await service.list(req.query)); });
   r.post('/import', authorize('maintenance:manage'), async (req, res) => {
     res.json({ data: await service.importFromTab({ dryRun: !(req.body && req.body.dryRun === false), ...metaOf(req) }) });
+  });
+  r.post('/relink-vendors', authorize('maintenance:manage'), async (req, res) => {
+    res.json({ data: await service.relinkVendors({ dryRun: !(req.body && req.body.dryRun === false), ...metaOf(req) }) });
   });
   r.delete('/:id', authorize('maintenance:delete'), async (req, res) => {
     await service.remove(req.params.id, { ...metaOf(req), expectedVersion: versionFrom(req.query.expectedVersion) });

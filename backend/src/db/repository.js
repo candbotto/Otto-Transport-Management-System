@@ -1,7 +1,7 @@
 'use strict';
 
 const { randomUUID } = require('node:crypto');
-const { quoteTab, rowRange, firstRowOf } = require('./a1');
+const { quoteTab, rowRange, firstRowOf, columnLetter } = require('./a1');
 const { sanitizeCell } = require('./sanitize');
 const { maxExistingNumber, formatId } = require('./idGenerator');
 const { getTab, SYSTEM_COLUMNS } = require('../config/sheets.map');
@@ -193,6 +193,52 @@ class Repository {
         });
       }
       return { ...result, inserted };
+    });
+  }
+
+  /**
+   * Bulk correction of existing rows (e.g. linking vendors after the vendor master grew).
+   * Under the tab lock, with fresh rows: `decide(activeRecords)` returns a Map id → patch.
+   * Each changed row gets Version + 1 and Updated_At/By; the touched columns are written
+   * back in one request per column. One Audit_Log entry (UPDATE_MANY) summarises it.
+   */
+  async bulkPatch(decide, ctx = {}) {
+    this._assertWritable();
+    return this.lock.run(this.def.tab, async () => {
+      const table = await this._load({ fresh: true });
+      this._assertSystemColumns(table.header);
+      const patches = await decide(this._active(table));
+      if (!patches.size || ctx.dryRun) return { changed: patches.size };
+      const now = toIstIso(this.clock());
+      const touched = new Set(['Updated_At', 'Updated_By', 'Version']);
+      for (const p of patches.values()) Object.keys(p).forEach((k) => touched.add(k));
+      this._assertHeaderHas(table.header, [...touched]);
+      for (const r of table.rows) {
+        const id = clean(r.record[this.def.idColumn]);
+        if (!patches.has(id)) continue;
+        Object.assign(r.record, patches.get(id), { Updated_At: now, Updated_By: ctx.userId || '', Version: (Number(r.record.Version) || 1) + 1 });
+      }
+      const last = Math.max(...table.rows.map((r) => r.rowNumber));
+      try {
+        for (const col of touched) {
+          const c = table.header.indexOf(col);
+          // Every row is written back as loaded (through sanitizeCell, like any other write);
+          // only the patched rows carry new values.
+          const column = Array.from({ length: last - 1 }, () => ['']);
+          for (const r of table.rows) column[r.rowNumber - 2] = [sanitizeCell(r.record[col])];
+          await this.client.updateRange(`${quoteTab(this.def.tab)}!${columnLetter(c + 1)}2:${columnLetter(c + 1)}${last}`, column);
+        }
+      } finally {
+        this.cache.invalidate(this.def.tab);
+      }
+      if (this.audit && this.def.audit !== false) {
+        await this.audit.record({
+          action: 'UPDATE_MANY', entity: this.entity, recordId: `${patches.size} rows`, before: null,
+          after: { count: patches.size, ...((typeof ctx.auditNote === 'function' ? ctx.auditNote() : ctx.auditNote) || {}) },
+          userId: ctx.userId, requestId: ctx.requestId,
+        });
+      }
+      return { changed: patches.size };
     });
   }
 
