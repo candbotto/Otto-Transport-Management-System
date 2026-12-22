@@ -28,6 +28,11 @@ const shiftOfRoute = (r) => {
   if (F.test(f) && !F.test(t)) return 'Evening';
   return '';
 };
+const loadPill = (r) => {
+  if (r.Load_Status === 'Overloaded') return h('span', { class: 'pill bad' }, `Overloaded +${r.Excess_Passengers}`);
+  if (r.Load_Status) return h('span', { class: 'pill good' }, 'Within capacity');
+  return h('span', { class: 's', title: r.Seating_Capacity ? 'Passengers not entered' : 'Seats not set in the vehicle master' }, '—');
+};
 const timeCell = (t) => (t ? [h('b', {}, t), h('div', { class: 's' }, to12(t))] : h('span', { class: 's' }, '—'));
 const arrivalPill = (r) => (r.Arrival_Status
   ? h('span', { class: `pill ${r.Arrival_Status === 'Late' ? 'bad' : 'good'}`, title: r.Minutes_Late !== null ? `${Math.abs(r.Minutes_Late)} min ${r.Minutes_Late > 0 ? 'after' : 'before'} ${to12(DEADLINE[r.Shift])}` : '' },
@@ -142,11 +147,10 @@ export async function render(outlet) {
         h('td', {}, r.Driver_Name),
         h('td', {}, r.Route_Name, h('div', {},
           r.Shift ? h('span', { class: 'pill muted' }, r.Shift) : null, r.Trip_Type === 'Other' ? h('span', { class: 'pill muted' }, 'Other') : null)),
-        h('td', { class: 'num' }, km(r.Start_KM)),
-        h('td', { class: 'num' }, km(r.Closing_KM)),
+        h('td', { class: 'num nowrap' }, km(r.Start_KM), h('div', { class: 's' }, `→ ${km(r.Closing_KM)}`)),
         h('td', { class: 'num' }, h('b', {}, km(r.Total_KM))),
-        h('td', { class: 'num nowrap' }, km(r.Employees_Travelled), r.Seating_Capacity ? h('span', { class: 's' }, ` / ${r.Seating_Capacity}`) : null,
-          over ? h('div', {}, h('span', { class: 'pill bad' }, `+${r.Excess_Passengers} over`)) : null),
+        h('td', { class: 'num nowrap' }, km(r.Employees_Travelled), r.Seating_Capacity ? h('span', { class: 's' }, ` / ${r.Seating_Capacity}`) : null),
+        h('td', { class: 'nowrap' }, loadPill(r)),
         h('td', { class: 'nowrap' }, timeCell(r.Factory_Reach_Time)),
         h('td', { class: 'nowrap' }, arrivalPill(r)),
         actions ? h('td', { class: 'actions' },
@@ -403,7 +407,7 @@ export async function render(outlet) {
       const res = await api.get(`/api/v1/trips?${query({ export: '1', pageSize: 20000 })}`, { full: true });
       const cols = ['Trip_ID', 'Trip_Date', 'Vehicle_No', 'Vehicle_ID', 'Driver_Name', 'Driver_ID', 'Route_Name', 'Route_ID',
         'Start_KM', 'Closing_KM', 'Total_KM', 'Trip_Type', 'Employees_Travelled', 'Seating_Capacity', 'Load_Status', 'Excess_Passengers',
-        'Shift', 'Start_Time', 'End_Time', 'Factory_Reach_Time', 'Arrival_Status', 'Minutes_Late', 'Remarks'];
+        'Start_Time', 'End_Time', 'Shift', 'Factory_Reach_Time', 'Arrival_Status', 'Minutes_Late', 'Remarks'];
       const lines = [cols.join(','), ...res.data.map((r) => cols.map((c) => csvCell(r[c])).join(','))];
       const blob = new Blob([`\ufeff${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
       const a = h('a', { href: URL.createObjectURL(blob), download: `otms-trips-${state.from || 'all'}-to-${state.to || todayIst()}.csv` });
@@ -501,11 +505,11 @@ export async function render(outlet) {
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add trip') : null),
     busy,
     insights,
-    h('div', { class: 'tbl-wrap' }, h('table', {},
+    h('div', { class: 'tbl-wrap' }, h('table', { class: 'trips-table' },
       h('thead', {}, h('tr', {},
         ['Trip ID', 'Date', 'Vehicle', 'Driver', 'Route'].map((t) => h('th', {}, t)),
-        ['Start KM', 'Closing KM', 'Distance (KM)', 'Passengers / seats'].map((t) => h('th', { class: 'num' }, t)),
-        h('th', {}, 'Factory reach'), h('th', {}, 'Arrival'), (can.update || can.delete) ? h('th', {}, '') : null)),
+        ['Start → Closing KM', 'Distance (KM)', 'Passengers / seats'].map((t) => h('th', { class: 'num' }, t)),
+        h('th', {}, 'Load status'), h('th', {}, 'Factory reach'), h('th', {}, 'Arrival status'), (can.update || can.delete) ? h('th', {}, '') : null)),
       tbody)),
     pager,
     h('p', { class: 'note' }, 'Totals are for all trips matching the filters. Distance = Closing KM − Start KM. Overloaded = more passengers than the seats in the vehicle master (55+1 counts as 55 seats). On time = reached the factory by 9:10 AM (morning) or 5:50 PM (evening); times are kept in 24-hour form and shown in 12-hour form too. Trips are saved in the Trip_Transactions sheet; deleted trips stay there marked as deleted, and every change is recorded in the audit log.'));

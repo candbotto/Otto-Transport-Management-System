@@ -142,7 +142,7 @@ Vehicle-wise reports count vehicles in the vehicle master only; entries without 
 
 ### Trip insights (added columns)
 
-`Trip_Transactions` has five more columns, filled by the server on every save (old trips get them worked out on screen):
+`Trip_Transactions` has five more columns, filled by the server on every save (old trips get them worked out on screen). They sit next to the data they come from: `Employees_Travelled, Seating_Capacity, Load_Status, Start_Time, End_Time, Shift, Factory_Reach_Time, Arrival_Status`.
 
 | Column | Rule |
 |---|---|

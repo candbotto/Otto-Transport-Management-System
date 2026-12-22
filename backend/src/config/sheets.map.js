@@ -66,10 +66,11 @@ const TABS = Object.freeze({
   trips: {
     tab: 'Trip_Transactions', kind: 'transaction', idColumn: 'Trip_ID', idPrefix: 'TRP', idPad: 6,
     columns: ['Trip_ID', 'Trip_Date', 'Vehicle_No', 'Driver_Name', 'Route_Name', 'Start_KM', 'Closing_KM',
-      'Total_KM', 'Trip_Type', 'Employees_Travelled', 'Start_Time', 'End_Time', 'Driver_ID', 'Vehicle_ID',
-      'Route_ID', 'Entered_By_User_ID', 'Entry_Timestamp', 'Remarks',
-      // Worked out by the server on every save (see trips.insights.js).
-      'Shift', 'Factory_Reach_Time', 'Arrival_Status', 'Seating_Capacity', 'Load_Status'],
+      'Total_KM', 'Trip_Type', 'Employees_Travelled',
+      'Seating_Capacity', 'Load_Status', // server-filled: seats from the vehicle master, Overloaded / Within capacity
+      'Start_Time', 'End_Time',
+      'Shift', 'Factory_Reach_Time', 'Arrival_Status', // server-filled: Morning/Evening, 24-hour HH:MM, On time / Late
+      'Driver_ID', 'Vehicle_ID', 'Route_ID', 'Entered_By_User_ID', 'Entry_Timestamp', 'Remarks'],
   },
   fuel: {
     tab: 'Fuel_Transactions', kind: 'transaction', idColumn: 'Fuel_ID', idPrefix: 'FUL', idPad: 6,

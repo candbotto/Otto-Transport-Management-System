@@ -143,3 +143,5 @@ tr.overload td:first-child { box-shadow: inset 3px 0 0 var(--bad); }
 .tbl-wrap.scroll { max-height: 340px; overflow: auto; }
 .trip-total.muted { color: var(--muted); font-weight: 400; }
 td .pill + .pill { margin-left: 4px; }
+.trips-table th { white-space: normal; line-height: 1.2; }
+.trips-table td { padding-left: 8px; padding-right: 8px; }
