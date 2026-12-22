@@ -57,7 +57,8 @@ function createDashboardService({ db, services, clock = () => new Date() }) {
         const n = daysTo(d);
         if (n <= 30) alerts.push({ kind: 'driver', what: 'Licence', name: dr.Driver_Name, date: d, days: n });
       }
-      alerts.sort((a, b) => a.days - b.days);
+      // Due in the next 30 days first (soonest first), then expired (longest overdue first).
+      alerts.sort((a, b) => Number(a.days < 0) - Number(b.days < 0) || a.days - b.days);
       const docsMissing = active.filter((v) => DOCS.every(([col]) => !anyDate(v[col]))).length;
 
       return {

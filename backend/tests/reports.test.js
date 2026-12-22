@@ -72,7 +72,7 @@ test('dashboard: no costs; today, month, alcohol failures and expiry alerts', as
   assert.deepEqual([d.todayStats.trips, d.todayStats.morning, d.todayStats.activeVehicles], [1, 1, 2]);
   assert.deepEqual([d.month.trips, d.month.onTime, d.month.late, d.month.alcoholFails], [3, 1, 1, 1]);
   assert.equal(d.alcohol[0].Driver_Name, 'TESTDRIVER ONE');
-  assert.deepEqual(d.alerts.map((x) => `${x.what}:${x.days}`), ['Insurance:-21', 'FC:8']);
+  assert.deepEqual(d.alerts.map((x) => `${x.what}:${x.days}`), ['FC:8', 'Insurance:-21']); // due soon first, then expired
 });
 
 test('reports: only Super Admin and Admin get cost totals', () => {
