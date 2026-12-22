@@ -169,7 +169,6 @@ export async function render(outlet) {
     input({ type: 'search', placeholder: 'Route', 'aria-label': 'Route name' }, 'route', 400),
     input({ type: 'search', placeholder: 'Search trip ID, remarks…', 'aria-label': 'Search trips' }, 'q', 400));
 
-  const tiles = h('div', { class: 'tiles' });
   const tbody = h('tbody');
   const pager = h('div', { class: 'pager' });
   const busy = h('div', { class: 'progress', hidden: true }, h('i'));
@@ -206,14 +205,7 @@ export async function render(outlet) {
   }
 
   function draw() {
-    const { data, summary, total, pages, page } = state.result;
-    const timed = summary.onTime + summary.late;
-    mount(tiles, [
-      ['Trips', formatNumber(summary.trips), `${formatNumber(summary.vehicles)} vehicles · ${formatNumber(summary.employees)} passengers`],
-      ['Distance travelled', `${formatNumber(summary.km)} KM`, 'Closing KM − Start KM'],
-      ['Overloaded trips', formatNumber(summary.overloaded), summary.overloaded ? `${formatNumber(summary.excessPassengers)} passengers over seats` : 'All within seating capacity'],
-      ['On time / Late', `${formatNumber(summary.onTime)} / ${formatNumber(summary.late)}`, timed ? `${((summary.onTime / timed) * 100).toFixed(1)}% on time · by 9:10 AM / 5:50 PM` : 'No factory times entered'],
-    ].map(([k, v, sub, tone]) => h('div', { class: 'tile' }, h('div', { class: 'k' }, k), h('div', { class: `v${tone ? ` tone-${tone}` : ''}` }, v), sub ? h('div', { class: 's' }, sub) : null)));
+    const { data, total, pages, page } = state.result;
     drawInsights(state.result.byVehicle || []);
 
     const actions = can.update || can.delete;
@@ -519,8 +511,7 @@ export async function render(outlet) {
         h('th', {}, 'Load status'), h('th', {}, 'Factory reach'), h('th', {}, 'Arrival status'), (can.update || can.delete) ? h('th', {}, '') : null)),
       tbody)),
     pager,
-    tiles,
     insights,
-    h('p', { class: 'note' }, 'Totals are for all trips matching the filters. Distance = Closing KM − Start KM. Overloaded = more passengers than the seats in the vehicle master (55+1 counts as 55 seats). On time = reached the factory by 9:10 AM (morning) or 5:50 PM (evening); times are kept in 24-hour form and shown in 12-hour form too. Trips are saved in the Trip_Transactions sheet; deleted trips stay there marked as deleted, and every change is recorded in the audit log.'));
+    h('p', { class: 'note' }, 'The by-vehicle table covers all trips matching the filters. Distance = Closing KM − Start KM. Overloaded = more passengers than the seats in the vehicle master (55+1 counts as 55 seats). On time = reached the factory by 9:10 AM (morning) or 5:50 PM (evening); times are kept in 24-hour form and shown in 12-hour form too. Trips are saved in the Trip_Transactions sheet; deleted trips stay there marked as deleted, and every change is recorded in the audit log.'));
   await load();
 }
