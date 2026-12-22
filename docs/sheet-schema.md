@@ -10,6 +10,7 @@ Check a spreadsheet against it (reads row 1 only, writes nothing): `cd backend &
 - **IDs are permanent**, format `PREFIX-number` (e.g. `VEH-0088`). Never use row numbers. New IDs come from the `Counters` tab.
 - **No row is ever deleted by the API.** Deleting sets `Is_Deleted = TRUE`.
 - **Money** is stored as plain numbers (no ₹ symbol). **Timestamps** are IST, ISO-8601 (`2026-12-21T21:05:09+05:30`).
+- **Business dates** written by the API are stored as text `YYYY-MM-DD` so they never change with the sheet's locale. Older rows in `21-Dec-2026`, `21/12/2026` or real date cells are still read correctly.
 - **No passwords, PINs, CVVs or keys** in this workbook. Login data will live in a separate, locked spreadsheet (Phase 2).
 - Text starting with `= + - @` is stored as plain text (formula-injection protection).
 
