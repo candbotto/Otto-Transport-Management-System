@@ -158,3 +158,7 @@ td .pill + .pill { margin-left: 4px; }
 .two-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .two-cards .card h2 small { font-weight: 400; color: var(--muted); font-size: 12px; }
 @media (max-width: 900px) { .product-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .two-cards { grid-template-columns: 1fr; } }
+.prod-chip { display: inline-block; font-size: 11px; padding: 1px 7px; margin: 1px 3px 1px 0; border-radius: 999px; background: #f2f2f2; color: var(--ink); border: 1px solid var(--line); white-space: nowrap; }
+.prod-chip.diesel { background: #e7eef8; border-color: #c7d6ec; }
+.prod-chip.petrol { background: #fff3dc; border-color: #f3d9a6; }
+.prod-chip.adblue { background: #e6f0e9; border-color: #c4dccb; }

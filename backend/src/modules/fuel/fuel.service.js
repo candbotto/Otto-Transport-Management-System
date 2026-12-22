@@ -141,7 +141,11 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
       const to = String(query.to || '');
       const scope = query.scope || 'master';
       const text = collapse(query.q).toUpperCase();
-      const all = (await repo.findAll()).map(present);
+      const masterVehicles = await db.repo('vehicles').findAll();
+      const typeOf = new Map(masterVehicles.map((v) => [v.Vehicle_ID, collapse(v.Vehicle_Type)]));
+      const vehicleTypes = [...new Set(masterVehicles.map((v) => collapse(v.Vehicle_Type)).filter(Boolean))].sort();
+      const vtype = collapse(query.vtype);
+      const all = (await repo.findAll()).map(present).map((r) => (r.Vehicle_ID && typeOf.get(r.Vehicle_ID) ? { ...r, Vehicle_Type: typeOf.get(r.Vehicle_ID) } : r));
       const latestDate = all.reduce((m, r) => (r.Transaction_Date > m ? r.Transaction_Date : m), '');
       const rows = all.filter((r) => {
         if (from && r.Transaction_Date < from) return false;
@@ -149,6 +153,7 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
         if (scope === 'master' && !r.Vehicle_ID) return false;
         if (scope === 'outside' && r.Vehicle_ID) return false;
         if (query.vehicle && r.Vehicle_ID !== query.vehicle) return false;
+        if (vtype && r.Vehicle_Type !== vtype) return false;
         if (query.product && r.Product_Type !== query.product) return false;
         if (text && ![r.Fuel_ID, r.Vehicle_No, r.Bunk_Vendor_Name, r.Invoice_Receipt_No, r.Remarks].some((v) => String(v || '').toUpperCase().includes(text))) return false;
         return true;
@@ -190,6 +195,7 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
       for (const r of all) {
         if (!r.Vehicle_ID || !/^\d{4}-\d{2}/.test(r.Transaction_Date)) continue;
         if (query.vehicle && r.Vehicle_ID !== query.vehicle) continue;
+        if (vtype && r.Vehicle_Type !== vtype) continue;
         if (query.product && r.Product_Type !== query.product) continue;
         const m = r.Transaction_Date.slice(0, 7);
         if (!monthMap.has(m)) monthMap.set(m, { month: m, fills: 0, litres: 0, dieselLitres: 0, amount: 0, vehicles: new Set() });
@@ -210,7 +216,30 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
       }
       const byBunk = [...bunkMap.values()].map((g) => ({ ...g, litres: round2(g.litres), amount: round2(g.amount) })).sort((a, b) => b.amount - a.amount);
 
-      return { ...paginate(rows, query), summary, byVehicle: list, outside: vehicles.outside, byProduct, byMonth, byBunk, latestDate };
+      // Fuel by vehicle: vehicle-master vehicles; fills, litres and expense for DIESEL and PETROL only,
+      // with every product the vehicle took in the period listed alongside.
+      const fv = new Map();
+      for (const r of rows) {
+        if (!r.Vehicle_ID) continue;
+        if (!fv.has(r.Vehicle_ID)) {
+          fv.set(r.Vehicle_ID, { Vehicle_ID: r.Vehicle_ID, Vehicle_No: r.Vehicle_No, Vehicle_Type: r.Vehicle_Type || '', products: new Set(), dieselFills: 0, petrolFills: 0, litres: 0, amount: 0 });
+        }
+        const g = fv.get(r.Vehicle_ID);
+        if (r.Product_Type) g.products.add(r.Product_Type);
+        if (r.Product_Type === 'DIESEL' || r.Product_Type === 'PETROL') {
+          if (r.Product_Type === 'DIESEL') g.dieselFills += 1; else g.petrolFills += 1;
+          g.litres += toNum(r.Quantity) || 0;
+          g.amount += amount(r);
+        }
+      }
+      const order = ['DIESEL', 'PETROL', 'ADBLUE', 'COOLANT', 'OIL', 'LPG', 'DISTILLED WATER'];
+      const fuelByVehicle = [...fv.values()].map((g) => ({
+        ...g,
+        products: [...g.products].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99)),
+        fills: g.dieselFills + g.petrolFills, litres: round2(g.litres), amount: round2(g.amount),
+      })).sort((a, b) => b.amount - a.amount);
+
+      return { ...paginate(rows, query), summary: { ...summary, vehicleTypes }, byVehicle: list, fuelByVehicle, outside: vehicles.outside, byProduct, byMonth, byBunk, latestDate };
     },
 
     async remove(id, { expectedVersion, ...ctx }) {

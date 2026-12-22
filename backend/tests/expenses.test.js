@@ -172,3 +172,22 @@ test('fuel: product cards, every month (vehicle master) and bunk-wise totals', a
   assert.deepEqual(nov.byBunk.map((b) => [b.bunk, b.amount]), [['BUNK B', 2250], ['BUNK A', 300]]);
   assert.deepEqual(nov.byMonth.map((m) => [m.month, m.amount, m.vehicles]), [['2026-11', 550, 1], ['2026-10', 1000, 1]]); // master vehicles only, every month
 });
+
+test('fuel: fuel-by-vehicle counts diesel and petrol only, lists all products, type filter', async () => {
+  const sheets = createFakeSheets({
+    Counters: [getTab('counters').columns], Audit_Log: [getTab('auditLog').columns],
+    Vehicle_Master: [W('vehicles'),
+      row('vehicles', { Vehicle_ID: 'VEH-9001', Vehicle_No: 'TEST 09 AB 0001', Vehicle_Type: 'Bus' }),
+      row('vehicles', { Vehicle_ID: 'VEH-9002', Vehicle_No: 'TEST 09 AB 0002', Vehicle_Type: 'Bike' })],
+    Fuel_Transactions: [W('fuel'),
+      row('fuel', { Fuel_ID: 'FUL-1', Transaction_Date: '2026-11-05', Vehicle_ID: 'VEH-9001', Vehicle_No: 'TEST 09 AB 0001', Product_Type: 'DIESEL', Quantity: 100, Total_Amount: 10000 }),
+      row('fuel', { Fuel_ID: 'FUL-2', Transaction_Date: '2026-11-06', Vehicle_ID: 'VEH-9001', Vehicle_No: 'TEST 09 AB 0001', Product_Type: 'ADBLUE', Quantity: 10, Total_Amount: 600 }),
+      row('fuel', { Fuel_ID: 'FUL-3', Transaction_Date: '2026-11-06', Vehicle_ID: 'VEH-9002', Vehicle_No: 'TEST 09 AB 0002', Product_Type: 'PETROL', Quantity: 5, Total_Amount: 500 })],
+  });
+  const fuel = createFuelService({ db: createDb({ client: sheets, clock: () => NOW }), clock: () => NOW });
+  const l = await fuel.list({ from: '2026-11-01', to: '2026-11-30' });
+  assert.deepEqual(l.fuelByVehicle.map((v) => [v.Vehicle_No, v.Vehicle_Type, v.products.join('+'), v.fills, v.litres, v.amount]),
+    [['TEST 09 AB 0001', 'Bus', 'DIESEL+ADBLUE', 1, 100, 10000], ['TEST 09 AB 0002', 'Bike', 'PETROL', 1, 5, 500]]);
+  assert.deepEqual(l.summary.vehicleTypes, ['Bike', 'Bus']);
+  assert.equal((await fuel.list({ from: '2026-11-01', to: '2026-11-30', vtype: 'Bike' })).fuelByVehicle.length, 1);
+});
