@@ -1,9 +1,9 @@
 'use strict';
 
 const { randomUUID } = require('node:crypto');
-const { quoteTab, rowRange, firstRowOf } = require('./a1');
+const { quoteTab, rowRange, firstRowOf, columnLetter } = require('./a1');
 const { sanitizeCell } = require('./sanitize');
-const { maxExistingNumber } = require('./idGenerator');
+const { maxExistingNumber, formatId } = require('./idGenerator');
 const { getTab, SYSTEM_COLUMNS } = require('../config/sheets.map');
 const { ConfigError, ConflictError, NotFoundError, ValidationError } = require('../utils/errors');
 const { toIstIso } = require('../utils/dates');
@@ -25,6 +25,10 @@ const clean = (v) => (typeof v === 'string' ? v.trim() : v);
  *            they last saw; if someone saved in between, a 409 is returned,
  *          – never delete rows (soft delete sets Is_Deleted = TRUE),
  *          – write an Audit_Log entry.
+ *          – accept ctx.guard(activeRecords): a check that runs INSIDE the lock
+ *            on freshly read rows (used for rules like "no overlapping trips"),
+ *            so two people saving at once cannot both get past it.
+ * Bulk:    bulkInsert(prepare, ctx) – imports; one lock, one audit entry.
  *
  * Fields are mapped by HEADER NAME, so the column order in the sheet can change.
  */
@@ -72,6 +76,7 @@ class Repository {
       const table = await this._load({ fresh: true });
       this._assertSystemColumns(table.header);
       this._assertHeaderHas(table.header, Object.keys(data));
+      if (ctx.guard) await ctx.guard(this._active(table));
 
       const ids = table.rows.map((r) => r.record[this.def.idColumn]);
       const id = await this._newId(data, ids);
@@ -103,6 +108,10 @@ class Repository {
       const { table, hit } = await this._loadForWrite(id);
       this._assertHeaderHas(table.header, Object.keys(patch));
       if (Number(hit.record.Version) !== expectedVersion) throw new ConflictError();
+      if (ctx.guard) {
+        const selfId = clean(hit.record[this.def.idColumn]);
+        await ctx.guard(this._active(table).filter((r) => clean(r[this.def.idColumn]) !== selfId), { ...hit.record });
+      }
 
       const before = { ...hit.record };
       const after = this._project(table.header, {
@@ -135,7 +144,109 @@ class Repository {
     });
   }
 
+  /**
+   * Bulk insert for imports. Under the tab lock, with freshly read rows:
+   *   const result = await prepare(activeRecords)  -> { records: [...], ...anything }
+   * Each record gets the next ID in order and the system columns, then all are
+   * appended in chunks. One Audit_Log entry (IMPORT) summarises the batch.
+   * With ctx.dryRun nothing is written. Returns prepare's result plus `inserted`.
+   */
+  async bulkInsert(prepare, ctx = {}) {
+    this._assertWritable();
+    return this.lock.run(this.def.tab, async () => {
+      const table = await this._load({ fresh: true });
+      this._assertSystemColumns(table.header);
+      const result = await prepare(this._active(table));
+      const list = result.records || [];
+      list.forEach((r) => this._checkFields(r));
+      if (ctx.dryRun || !list.length) return { ...result, inserted: [] };
+
+      const ids = table.rows.map((r) => r.record[this.def.idColumn]);
+      const first = await this.idGenerator.reserve(this.entity, {
+        prefix: this.def.idPrefix, pad: this.def.idPad,
+        existingMax: maxExistingNumber(ids, this.def.idPrefix), count: list.length,
+      });
+      const now = toIstIso(this.clock());
+      const inserted = list.map((data, i) => this._project(table.header, {
+        ...data,
+        [this.def.idColumn]: formatId(this.def.idPrefix, first + i, this.def.idPad),
+        Created_At: now, Created_By: ctx.userId || '',
+        Updated_At: now, Updated_By: ctx.userId || '',
+        Is_Deleted: false, Version: 1,
+      }));
+      const chunk = ctx.chunkSize || 4000;
+      try {
+        for (let i = 0; i < inserted.length; i += chunk) {
+          const rows = inserted.slice(i, i + chunk).map((rec) => table.header.map((h) => sanitizeCell(rec[h])));
+          await this.client.appendRows(this.def.tab, rows);
+          if (ctx.onProgress) ctx.onProgress(Math.min(i + chunk, inserted.length), inserted.length);
+        }
+      } finally {
+        this.cache.invalidate(this.def.tab);
+      }
+      if (this.audit && this.def.audit !== false) {
+        await this.audit.record({
+          action: 'IMPORT', entity: this.entity,
+          recordId: `${inserted[0][this.def.idColumn]}..${inserted[inserted.length - 1][this.def.idColumn]}`,
+          before: null, after: { count: inserted.length, ...((typeof ctx.auditNote === 'function' ? ctx.auditNote() : ctx.auditNote) || {}) },
+          userId: ctx.userId, requestId: ctx.requestId,
+        });
+      }
+      return { ...result, inserted };
+    });
+  }
+
+  /**
+   * Bulk correction of existing rows (e.g. linking vendors after the vendor master grew).
+   * Under the tab lock, with fresh rows: `decide(activeRecords)` returns a Map id → patch.
+   * Each changed row gets Version + 1 and Updated_At/By; the touched columns are written
+   * back in one request per column. One Audit_Log entry (UPDATE_MANY) summarises it.
+   */
+  async bulkPatch(decide, ctx = {}) {
+    this._assertWritable();
+    return this.lock.run(this.def.tab, async () => {
+      const table = await this._load({ fresh: true });
+      this._assertSystemColumns(table.header);
+      const patches = await decide(this._active(table));
+      if (!patches.size || ctx.dryRun) return { changed: patches.size };
+      const now = toIstIso(this.clock());
+      const touched = new Set(['Updated_At', 'Updated_By', 'Version']);
+      for (const p of patches.values()) Object.keys(p).forEach((k) => touched.add(k));
+      this._assertHeaderHas(table.header, [...touched]);
+      for (const r of table.rows) {
+        const id = clean(r.record[this.def.idColumn]);
+        if (!patches.has(id)) continue;
+        Object.assign(r.record, patches.get(id), { Updated_At: now, Updated_By: ctx.userId || '', Version: (Number(r.record.Version) || 1) + 1 });
+      }
+      const last = Math.max(...table.rows.map((r) => r.rowNumber));
+      try {
+        for (const col of touched) {
+          const c = table.header.indexOf(col);
+          // Every row is written back as loaded (through sanitizeCell, like any other write);
+          // only the patched rows carry new values.
+          const column = Array.from({ length: last - 1 }, () => ['']);
+          for (const r of table.rows) column[r.rowNumber - 2] = [sanitizeCell(r.record[col])];
+          await this.client.updateRange(`${quoteTab(this.def.tab)}!${columnLetter(c + 1)}2:${columnLetter(c + 1)}${last}`, column);
+        }
+      } finally {
+        this.cache.invalidate(this.def.tab);
+      }
+      if (this.audit && this.def.audit !== false) {
+        await this.audit.record({
+          action: 'UPDATE_MANY', entity: this.entity, recordId: `${patches.size} rows`, before: null,
+          after: { count: patches.size, ...((typeof ctx.auditNote === 'function' ? ctx.auditNote() : ctx.auditNote) || {}) },
+          userId: ctx.userId, requestId: ctx.requestId,
+        });
+      }
+      return { changed: patches.size };
+    });
+  }
+
   // ------------------------------------------------------------- internals
+
+  _active(table) {
+    return table.rows.filter((r) => !isTrue(r.record.Is_Deleted)).map((r) => ({ ...r.record }));
+  }
 
   async _newId(data, existingIds) {
     if (this.idStrategy === 'uuid') return randomUUID();

@@ -22,7 +22,7 @@ function buildSidebar() {
   let pendingSection = null;
   for (const item of NAV) {
     if (item.section) { pendingSection = item.section; continue; }
-    if (!auth.can(item.perm)) continue;
+    if (item.perms ? !item.perms.some((p) => auth.can(p)) : !auth.can(item.perm)) continue;
     if (pendingSection) { items.push(h('div', { class: 'nav-section' }, pendingSection)); pendingSection = null; }
     items.push(h('a', { class: 'nav-btn', href: `#/${item.name}`, dataset: { name: item.name }, title: item.label },
       icon(item.icon), h('span', {}, item.label)));
@@ -33,9 +33,13 @@ function buildSidebar() {
 function setActive({ name, title }) {
   $('page-title').textContent = title;
   document.title = `${title} · OTMS`;
+  const top = String(name || '').split('/')[0];
+  // The Otto logo, company name and C&B logo show on the Dashboard only.
+  $('app-masthead').hidden = top !== 'dashboard';
   document.querySelectorAll('#nav .nav-btn').forEach((a) => {
-    a.classList.toggle('active', a.dataset.name === name);
-    if (a.dataset.name === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    const on = a.dataset.name === name || a.dataset.name === top;
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
 }
 

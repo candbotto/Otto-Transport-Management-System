@@ -124,7 +124,7 @@ test('sheets map: every writable tab has an ID column and unique column names', 
     if (def.kind === 'master' || def.kind === 'transaction') {
       for (const c of SYSTEM_COLUMNS) assert.ok(!def.columns.includes(c), `${key} lists system column ${c}`);
       assert.ok(def.columns.includes(def.idColumn), key);
-      assert.ok(def.idPrefix && def.idPad, key);
+      if (def.idStrategy !== 'provided') assert.ok(def.idPrefix && def.idPad, key); // e.g. Cleaning_Working_Days is keyed by Month
     }
   }
 });

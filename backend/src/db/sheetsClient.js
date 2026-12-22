@@ -15,7 +15,9 @@ const SCOPES = ['https://www.googleapis.com/auth/spreadsheets'];
  *   getValues(range)            -> rows (array of arrays)
  *   batchGetValues(ranges)      -> array of rows-arrays, same order as ranges
  *   appendRow(tab, row)         -> { updatedRange }
+ *   appendRows(tab, rows)       -> { updatedRange }   (bulk; inserts rows)
  *   updateRange(range, rows)    -> void
+ *   clearRange(range)           -> void
  *   getSheetTitles()            -> ['Vehicle_Master', ...]
  *
  * Reads use UNFORMATTED_VALUE (numbers come back as numbers) with dates as
@@ -71,6 +73,20 @@ function createSheetsClient({ spreadsheetId, clientEmail, privateKey, retryOptio
         requestBody: { values: [row] },
       }));
       return { updatedRange: res.data.updates && res.data.updates.updatedRange };
+    },
+
+    async appendRows(tab, rows) {
+      // Bulk append (imports). INSERT_ROWS grows the grid as needed.
+      const res = await call('appendMany', () => api.spreadsheets.values.append({
+        spreadsheetId, range: `${quoteTab(tab)}!A1`,
+        valueInputOption: 'USER_ENTERED', insertDataOption: 'INSERT_ROWS',
+        requestBody: { values: rows },
+      }));
+      return { updatedRange: res.data.updates && res.data.updates.updatedRange };
+    },
+
+    async clearRange(range) {
+      await call('clear', () => api.spreadsheets.values.clear({ spreadsheetId, range, requestBody: {} }));
     },
 
     async updateRange(range, rows) {

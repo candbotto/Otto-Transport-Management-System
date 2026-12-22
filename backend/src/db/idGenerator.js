@@ -39,7 +39,14 @@ class IdGenerator {
     this.def = getTab('counters');
   }
 
-  async next(key, { prefix, pad, existingMax = 0 }) {
+  /** Next ID. With `count` > 1, reserves a block and returns the first ID of it. */
+  async next(key, opts) {
+    return formatId(opts.prefix, await this.reserve(key, { ...opts, count: 1 }), opts.pad);
+  }
+
+  /** Reserves `count` consecutive numbers and returns the first one. */
+  async reserve(key, { prefix, pad, existingMax = 0, count = 1 }) {
+    if (!Number.isInteger(count) || count < 1) throw new ConfigError('count must be a positive whole number');
     if (!prefix || !pad) throw new ConfigError(`No ID format configured for "${key}"`);
     return this.lock.run(COUNTERS_LOCK, async () => {
       let rows;
@@ -62,8 +69,8 @@ class IdGenerator {
 
       if (index === -1) {
         const number = existingMax + 1;
-        await this.client.appendRow(this.def.tab, [key, prefix, number + 1, pad, now]);
-        return formatId(prefix, number, pad);
+        await this.client.appendRow(this.def.tab, [key, prefix, number + count, pad, now]);
+        return number;
       }
 
       const stored = Number(rows[index][2]);
@@ -72,8 +79,8 @@ class IdGenerator {
       }
       const number = Math.max(stored, existingMax + 1);
       await this.client.updateRange(rowRange(this.def.tab, index + 1, expected.length),
-        [[key, prefix, number + 1, pad, now]]);
-      return formatId(prefix, number, pad);
+        [[key, prefix, number + count, pad, now]]);
+      return number;
     });
   }
 }

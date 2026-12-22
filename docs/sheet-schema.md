@@ -10,6 +10,7 @@ Check a spreadsheet against it (reads row 1 only, writes nothing): `cd backend &
 - **IDs are permanent**, format `PREFIX-number` (e.g. `VEH-0088`). Never use row numbers. New IDs come from the `Counters` tab.
 - **No row is ever deleted by the API.** Deleting sets `Is_Deleted = TRUE`.
 - **Money** is stored as plain numbers (no ₹ symbol). **Timestamps** are IST, ISO-8601 (`2026-12-21T21:05:09+05:30`).
+- **Business dates** written by the API are stored as text `YYYY-MM-DD` so they never change with the sheet's locale. Older rows in `21-Dec-2026`, `21/12/2026` or real date cells are still read correctly.
 - **No passwords, PINs, CVVs or keys** in this workbook. Login data will live in a separate, locked spreadsheet (Phase 2).
 - Text starting with `= + - @` is stored as plain text (formula-injection protection).
 
@@ -79,3 +80,189 @@ Password hashes and sessions are **not** stored in this workbook. They live in a
 | `Cleaning_Transactions` / `Cleaning_Monthly_Summary` pre-filled formula rows | Backend calculates these; formula rows to be removed after approval |
 | `OT_Slab_Master`: `To_Hours`, `Effective_To` empty | Review by the owner of OT rates before OT goes live |
 | START_HERE mentions GitHub Pages | Hosting is now Render (static site + web service) |
+
+## Trips (Phase 4)
+
+`Trip_Transactions` holds one row per trip. Rules applied by the backend:
+
+- **No duplicate trips.** A vehicle's odometer only moves forward, so a trip is refused when its
+  Start KM → Closing KM overlaps another active trip of the same vehicle. Same date and same KM is
+  reported as "already entered"; any other overlap as "KM overlap". Trips that follow on
+  (morning closes at 1,250, evening starts at 1,250) are fine. The check runs inside the tab lock
+  on freshly read rows, so two people cannot save the same trip at the same moment.
+- Closing KM must be more than Start KM, and one trip may not exceed 3,000 KM.
+- A trip whose date disagrees with the odometer order (lower KM on a later date, or higher KM on an
+  earlier date) needs a confirmation before it is saved.
+- Vehicle is picked from the vehicle master. Driver and route are picked from their masters, or typed
+  when not there; names are copied into the trip so the sheet stays readable on its own.
+- `Total_KM`, `Entered_By_User_ID` and `Entry_Timestamp` are filled by the server.
+
+### Importing old trips
+
+1. Copy the old trips into a tab named `IMPORT_Trip_Transactions` (same columns as the old sheet).
+2. Make sure a tab named `Trip_Import_Review` exists (it can be empty).
+3. In OTMS, Trips → **Import old trips** (Super Admin only) → **Preview**, then **Import**.
+
+Exact duplicates are skipped. Rows with overlapping, missing or impossible KM are not imported;
+they are listed in `Trip_Import_Review` with the trip they clash with. Correct them in the IMPORT
+tab and run the import again – trips already in OTMS are never added twice. Earlier rows in the
+IMPORT tab win over later ones, and Trip IDs are given in date order. One `IMPORT` entry is written
+to the audit log per run.
+
+## FASTag (Phase 4)
+
+Imported from the bank's FASTag account statements (FASTag → **Import statements**, any number of monthly files at once).
+Every statement row is kept and mapped to the `FASTag_Transactions` columns:
+
+| Statement | FASTag_Transactions |
+|---|---|
+| Transaction Date Time | Transaction_Date (`YYYY-MM-DDTHH:MM:SS`) |
+| Licence Plate No | Vehicle_No_Snapshot; Vehicle_ID when the vehicle is in the vehicle master |
+| Tag Account No. | FASTag_Card_ID |
+| "Plaza Name:X- Lane ID:Y" | Plaza_Name = X, Lane_ID = Y |
+| Amount(DR) − Amount(CR) | Toll_Amount (spent positive, received negative) |
+| Unique Transaction ID | Transaction_Reference (rows without one get `NOREF-…` from their contents) |
+| Activity / description | Transaction_Status: Toll, Toll correction, Tag fee, Recharge, Balance transfer |
+| Processed time, plaza code, group, other text | Remarks |
+
+A row whose Transaction_Reference is already in the sheet is never imported again. Reports count
+**Toll + Toll correction + Tag fee** as expense, for **vehicles in the vehicle master only** by default;
+recharges and transfers between tags are not expenses.
+
+## Food allowance (Phase 4)
+
+Entered on the Food allowance screen, or imported once from the old food expenses workbook
+(Super Admin). Old columns: Date → Allowance_Date, Driver Name → Driver_Name, Route → Purpose_Of_Work,
+Amt → Allowance_Amount, "Emp No & Vehicle No" → Vehicle_ID/Vehicle_No when it is a vehicle number,
+Driver_ID when it is a driver's employee number (always noted in Remarks). When no vehicle is given, the
+vehicle the same driver drove that day (from Trips) is used if exactly one fits, noted as
+"Vehicle from trip TRP-…". No duplicates: the same driver, date, purpose and amount cannot be entered twice.
+Vehicle-wise reports count vehicles in the vehicle master only; entries without a vehicle are shown as one
+"not linked" line.
+
+### Trip insights (added columns)
+
+`Trip_Transactions` has five more columns, filled by the server on every save (old trips get them worked out on screen). They sit next to the data they come from: `Employees_Travelled, Seating_Capacity, Load_Status, Start_Time, End_Time, Shift, Factory_Reach_Time, Arrival_Status`.
+
+| Column | Rule |
+|---|---|
+| Shift | Chosen on the trip form. When blank (old trips): route name starting with **OTTO FACTORY** → Morning; any other route → Evening (rule from 22 Dec 2026; the name is read before From/To) |
+| Factory_Reach_Time | 24-hour `HH:MM`, typed on the form (Start/End time are no longer entered; for old trips: Morning = End time, Evening = Start time) |
+| Arrival_Status | Morning: **On time** if reached by 09:10, else **Late**. Evening: **On time** if by 17:50, else **Late** |
+| Seating_Capacity | Seats of the vehicle from the vehicle master (`55+1` → 55) |
+| Load_Status | **Overloaded** if passengers (Employees_Travelled) are more than the seats, else **Within capacity** |
+
+`Total_KM` is the distance travelled: Closing KM − Start KM.
+
+## Fuel (Phase 4)
+
+Old fills come from the "Fuel Fill Details" workbook: its DATA SHEET tab is copied into the OTMS spreadsheet as
+`IMPORT_Fuel_Transactions` and imported with Fuel → **Import old fuel fills** (Super Admin). Only rows that check out
+are imported – a real dd/mm/yyyy date (not future, same month as Month-Year), a vehicle number, rate and litres above 0
+(at most 500 L), and AMOUNT = RATE × litres within ₹2 / 1% (a blank AMOUNT is worked out and noted). Repeats (same
+vehicle, date, bill no, litres, amount) are skipped. Everything else is listed in `Fuel_Import_Review` with the reason.
+
+| Fuel sheet | Fuel_Transactions |
+|---|---|
+| BUNK NAME | Bunk_Vendor_Name (+ Vendor_ID when it matches the vendor master, e.g. SARATH → SARATH FUELS) |
+| VEHICLE NO | Vehicle_No (+ Vehicle_ID, Vehicle_Type from the vehicle master) |
+| DATE / BILL NO / KM | Transaction_Date / Invoice_Receipt_No / Odometer_KM (numbers only) |
+| OTHERS | Product_Type: ADBLUE, PETROL, LPG, OIL, COOLANT, DISTILLED WATER; otherwise DIESEL. Other text goes to Remarks |
+| RATE / DIESEL - Ltrs / AMOUNT | Rate_Per_Unit / Quantity / Total_Amount |
+| Discount TRUE | "Discount" in Remarks |
+
+Driver and fuel card are left empty (to be added later). MODEL and CARD NO are lookups in the old workbook and do not
+copy; vehicle type comes from the vehicle master instead.
+
+## Maintenance (Phase 4)
+
+Old bills come from the "Maintenance Details" tab of the Vehicle Data Sheet, copied into the OTMS spreadsheet as
+`IMPORT_Maintenance_Transactions` and imported with Maintenance → **Import old maintenance** (Super Admin). Every row
+with a usable date is imported; exact repeats and unreadable rows are listed in `Maintenance_Import_Review`.
+
+| Maintenance Details | Maintenance_Transactions |
+|---|---|
+| Date | Maintenance_Date (dd/mm/yyyy or dd-mm-yyyy; a year typo such as 0202 falls back to the Bill Date, noted) |
+| Bill Date / Bill No | Bill_Date / Bill_No (NILL, NIL, NA, - → empty) |
+| Vendor Name | Vendor_ID + Vendor_Name from the vendor master when matched (known spellings and close spellings, see `vendorMatch.js`; "Vendor written as …" noted). Names listing several shops, or people, are kept as written |
+| Vehicle No | Vehicle_ID + Vehicle_No from the vehicle master, or as written |
+| Particulars / Description | Work_Description |
+| Spares Cost / Labour Cost / Total Amount / Own Labour Cost | Spare_Amount / Labour_Amount / Total_Amount / Other_Amount |
+| Remarks | Remarks |
+
+Driver, odometer, work category and attachment are left empty.
+
+### Food allowance – Transport MIS "Food Exp" sheet
+
+The "Food Exp" tab of Transport MIS is copied as `IMPORT_Food_Allowance` and imported by the server. `Food_Allowance`
+now has an **Employee_No** column (after Driver_Name). Date (dd/mm/yyyy, dd-mm-yyyy or dd-mm-yy) → Allowance_Date;
+"Emp No & Vehicle No" → Employee_No when it is a number, else Vehicle_ID/Vehicle_No; Driver Name → Driver_Name
+(as written, upper case); Route → Purpose_Of_Work; Amt → Allowance_Amount. With no vehicle written, the vehicle the
+driver drove that day (Trips) is used when only one fits. Exact repeats and unreadable rows go to `Food_Import_Review`.
+The Food allowance screen shows vehicle-wise, driver-wise (names compared without spaces, dots or case) and monthly totals.
+
+## Cleaning (Phase 5)
+
+`Cleaning_Transactions` – one check per driver per day:
+Cleaning_ID · Cleaning_Date · Vehicle_ID · Vehicle_No · Driver_ID · Driver_Name · Route_ID · Route_Name ·
+Cleaning_Status · Alcohol_Check · Uniform_Check (each `OK` / `Not OK`) · Eligible (`Yes` only when all three are OK) ·
+Entered_By_User_ID · Remarks + system columns.
+
+`Cleaning_Working_Days` – keyed by Month (`2026-11`): Working_Days · Fixed_Amount (default 2500) · Notes + system columns.
+
+`Cleaning_Monthly_Summary` – written by "Save to sheet" (a month's old rows are replaced):
+Month · Driver_ID · Employee_ID · Driver_Name · Days_Checked · Cleaning_OK_Days · Alcohol_OK_Days · Uniform_OK_Days ·
+Eligible_Days · Working_Days · Monthly_Fixed_Amount · Daily_Rate · Payable_Amount · Generated_At.
+
+Rule: Daily rate = Fixed_Amount ÷ Working_Days; Payable = Daily rate × Eligible days (capped at the working days),
+rounded to the rupee. No amount is worked out until the month's working days are entered.
+
+Live sheet migration (needs approval): the live `Cleaning_Transactions` and `Cleaning_Monthly_Summary` still have the
+old Phase 1 headers, and `Cleaning_Working_Days` does not exist there yet.
+
+## Add entry (22 Dec 2026)
+
+Fuel, Maintenance and FASTag have Add entry / Edit (POST and PATCH on their APIs); the old-file import buttons were
+removed from every screen (the import endpoints stay for admin use). Rules:
+- Fuel: amount = rate × litres (worked out when blank; a typed amount must match within ₹2 / 1%); ≤ 500 L; repeat = same vehicle, date, bill no, litres, amount.
+- Maintenance: Maintenance_Date = entry date, Bill_Date ≤ entry date; Total = spares + labour + other (> 0).
+- FASTag: amount typed positive; Toll correction and Recharge stored negative; Plaza needed for a Toll; reference `MANUAL-…` when none is given.
+
+## Menu, roles and Reports (22 Dec 2026)
+
+Menu: Dashboard · Daily entry (Trips, Cleaning checks, Overtime) · Expenses (Fuel, Maintenance, FASTag, Food) · Masters ·
+Approvals · Reports · Admin (Users, Audit log). Old links (#/trips, #/fuel …) open the same screen in its group.
+
+**Costs are for Super Admin and Admin only.** New role `ADMIN` (all transport data, cost reports, approvals; can see
+users but not change them). `reports:read` was removed from Manager, Supervisor, Operator and Viewer. The server strips
+cost totals (by vehicle / driver / month / bunk / vendor) from the entry APIs for everyone else, and the cleaning
+amount endpoints (months, working days, summary, save) need `reports:read`.
+
+Reports (`/api/v1/reports`): vehicle cost summary – fuel + maintenance + FASTag + food, KM from trips, cost per KM,
+cost per employee carried, KM per litre, and control flags (low mileage < 70% of the type average, tolls on days
+without a trip, fills above the tank size); plus each module's cost tables and the cleaning amount.
+
+Dashboard (`/api/v1/dashboard`, everyone): trips entered today, vehicles without a trip, on-time %, overloads,
+alcohol-check failures, document and licence expiry alerts (30 days). No costs.
+
+### Vehicle_Master – new columns (added after the system columns in the test sheet)
+Tank_Capacity · Insurance_Expiry · FC_Expiry · Permit_Expiry · PUC_Expiry · Road_Tax_Expiry. **Live sheet migration needed.**
+Filled 22 Dec 2026 for 80 vehicles from the "Otto Reminder Sheet" › Vehicles tab (FC / INS / PERMIT / PCC / TAX DUE DATE;
+Updated_By = DOC-IMPORT). "22-Jun-2099" there means not applicable and is kept as written (never alerts).
+TN21BZ3098 is in the reminder sheet but not in the vehicle master. Tank size will be entered later.
+
+### Faster entry
+Daily trip sheet (`GET /trips/day-plan`, `POST /trips/day`): usual driver and route per vehicle and shift (last 30
+days), next Start KM; lines that fail are reported, the rest saved. Hints: `/fuel/hints` (usual bunk, driver, last
+odometer, latest rate for bunk + product), `/maintenance/hints` (last vendor, odometer), `/food/hints` (vehicle and
+route from that day's trip, emp no, last amount). Odometer is now required on new fuel fills.
+
+### Cleanup on the test sheet (22 Dec 2026)
+Route_Master RTE-0073 … RTE-0108 set to **Inactive** (exact name copies of RTE-0037 … RTE-0072 with From/To swapped;
+Updated_By = CLEANUP, Version 2). Undo by setting Status back to Active.
+Food entries linked to the Driver master by employee no, then exact name (startup step `food-drivers`).
+
+### Food – employee number
+A driver picked from the Driver master always carries the master's Employee_ID into Employee_No (the form fills
+and locks it); typed only for "Other" drivers. The `food-drivers` step also fills Employee_No on entries already linked.
+Driver_Master licence expiry updated for 8 inactive drivers from the reminder sheet's DL Renewal tab (Updated_By = DL-IMPORT).

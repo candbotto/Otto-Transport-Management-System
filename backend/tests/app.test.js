@@ -134,7 +134,7 @@ test('role checks on /users and /roles', { skip }, async () => {
 
     const roles = await call('/api/v1/roles', { token: op.token });
     assert.equal(roles.status, 200);
-    assert.equal((await roles.json()).data.length, 5);
+    assert.equal((await roles.json()).data.length, 6); // Super Admin, Admin, Manager, Supervisor, Operator, Viewer
   });
 });
 
@@ -161,5 +161,103 @@ test('auth config tells the login page whether Google sign-in is on', { skip }, 
     const g = await call('/api/v1/auth/google', { method: 'POST', body: { credential: 'x'.repeat(30) } });
     assert.equal(g.status, 400);
     assert.equal((await g.json()).error.code, 'GOOGLE_LOGIN_DISABLED');
+  });
+});
+
+test('master data: permissions, create, update with version, soft delete', { skip }, async () => {
+  await withServer(async ({ login, f, call }) => {
+    await f.addUser({ username: 'test.manager', role: 'MANAGER', password: PW });
+    await f.addUser({ username: 'test.op', role: 'OPERATOR', password: PW });
+    const mgr = await login('test.manager');
+    const op = await login('test.op');
+
+    assert.equal((await call('/api/v1/vehicles')).status, 401);
+    assert.equal((await call('/api/v1/vehicles', { token: op.token })).status, 200);
+    const opCreate = await call('/api/v1/vehicles', { method: 'POST', token: op.token, body: { Vehicle_No: 'TEST 0001' } });
+    assert.equal(opCreate.status, 403);
+
+    const created = await call('/api/v1/vehicles', { method: 'POST', token: mgr.token, body: { Vehicle_No: 'test 0001', Capacity: '10+1' } });
+    assert.equal(created.status, 201);
+    const v = (await created.json()).data;
+    assert.equal(v.Vehicle_ID, 'VEH-0001');
+    assert.equal(v.Vehicle_No, 'TEST 0001');
+
+    const bad = await call('/api/v1/vehicles', { method: 'POST', token: mgr.token, body: { Vehicle_No: 'TEST 0001' } });
+    assert.equal(bad.status, 400);
+    assert.match((await bad.json()).error.details.fields.Vehicle_No, /already used/);
+
+    const noVersion = await call(`/api/v1/vehicles/${v.Vehicle_ID}`, { method: 'PATCH', token: mgr.token, body: { Notes: 'x' } });
+    assert.equal(noVersion.status, 400);
+    const upd = await call(`/api/v1/vehicles/${v.Vehicle_ID}`, { method: 'PATCH', token: mgr.token, body: { expectedVersion: 1, Notes: 'Test note' } });
+    assert.equal(upd.status, 200);
+    assert.equal((await upd.json()).data.Version, 2);
+
+    assert.equal((await call(`/api/v1/vehicles/${v.Vehicle_ID}?expectedVersion=2`, { method: 'DELETE', token: op.token })).status, 403);
+    assert.equal((await call(`/api/v1/vehicles/${v.Vehicle_ID}`, { method: 'DELETE', token: mgr.token })).status, 400);
+    assert.equal((await call(`/api/v1/vehicles/${v.Vehicle_ID}?expectedVersion=2`, { method: 'DELETE', token: mgr.token })).status, 204);
+    assert.equal((await call(`/api/v1/vehicles/${v.Vehicle_ID}`, { token: mgr.token })).status, 404);
+
+    for (const path of ['drivers', 'routes', 'vendors', 'fuel-cards']) {
+      assert.equal((await call(`/api/v1/${path}`, { token: op.token })).status, 200, path);
+    }
+  });
+});
+
+test('trips: permissions, duplicate refused with 409, list totals, import is Super Admin only', { skip }, async () => {
+  await withServer(async ({ login, f, call }) => {
+    await f.addUser({ username: 'test.manager', role: 'MANAGER', password: PW });
+    await f.addUser({ username: 'test.viewer', role: 'VIEWER', password: PW });
+    const mgr = await login('test.manager');
+    const viewer = await login('test.viewer');
+
+    const veh = await call('/api/v1/vehicles', { method: 'POST', token: mgr.token, body: { Vehicle_No: 'TEST 0009' } });
+    const { Vehicle_ID } = (await veh.json()).data;
+    const body = { Trip_Date: '2026-02-27', Vehicle_ID, Driver_Name: 'Test Driver', Route_Name: 'Test route', Start_KM: 10, Closing_KM: 50 };
+
+    assert.equal((await call('/api/v1/trips', { method: 'POST', token: viewer.token, body })).status, 403);
+    const first = await call('/api/v1/trips', { method: 'POST', token: mgr.token, body });
+    assert.equal(first.status, 201);
+    assert.equal((await first.json()).data.Trip_ID, 'TRP-000001');
+    const again = await call('/api/v1/trips', { method: 'POST', token: mgr.token, body });
+    assert.equal(again.status, 409);
+    assert.equal((await again.json()).error.code, 'DUPLICATE_TRIP');
+
+    const list = await call('/api/v1/trips?from=2026-02-01&to=2026-02-28', { token: viewer.token });
+    const lj = await list.json();
+    assert.equal(lj.total, 1);
+    assert.equal(lj.summary.km, 40);
+    const last = await call(`/api/v1/trips/last?vehicleId=${Vehicle_ID}`, { token: viewer.token });
+    assert.equal((await last.json()).data.Closing_KM, 50);
+
+    assert.equal((await call('/api/v1/trips/import', { method: 'POST', token: mgr.token, body: { dryRun: true } })).status, 403);
+  });
+});
+
+test('cleaning: permissions, duplicate 409, working days and monthly report', { skip }, async () => {
+  await withServer(async ({ login, f, call }) => {
+    await f.addUser({ username: 'test.manager', role: 'MANAGER', password: PW });
+    await f.addUser({ username: 'test.viewer', role: 'VIEWER', password: PW });
+    const mgr = await login('test.manager');
+    const viewer = await login('test.viewer');
+    const veh = await call('/api/v1/vehicles', { method: 'POST', token: mgr.token, body: { Vehicle_No: 'TEST 0010' } });
+    const { Vehicle_ID } = (await veh.json()).data;
+    const body = { Cleaning_Date: '2026-02-02', Vehicle_ID, Driver_Name: 'Test Driver', Cleaning_Status: 'OK', Alcohol_Check: 'OK', Uniform_Check: 'OK' };
+
+    assert.equal((await call('/api/v1/cleaning', { method: 'POST', token: viewer.token, body })).status, 403);
+    const first = await call('/api/v1/cleaning', { method: 'POST', token: mgr.token, body });
+    assert.equal(first.status, 201);
+    assert.equal((await first.json()).data.Eligible, 'Yes');
+    const again = await call('/api/v1/cleaning', { method: 'POST', token: mgr.token, body });
+    assert.equal(again.status, 409);
+
+    // Cleaning amount = cost figure: Super Admin / Admin only.
+    await f.addUser({ username: 'test.admin', role: 'ADMIN', password: PW });
+    const admin = await login('test.admin');
+    assert.equal((await call('/api/v1/cleaning/working-days/2026-02', { method: 'PUT', token: mgr.token, body: { Working_Days: 24 } })).status, 403);
+    assert.equal((await call('/api/v1/cleaning/summary/2026-02', { token: viewer.token })).status, 403);
+    assert.equal((await call('/api/v1/cleaning/working-days/2026-02', { method: 'PUT', token: admin.token, body: { Working_Days: 25 } })).status, 200);
+    const rep = await (await call('/api/v1/cleaning/summary/2026-02', { token: admin.token })).json();
+    assert.equal(rep.data.totals.payable, 100);
+    assert.equal((await call('/api/v1/cleaning/summary/2026-2', { token: admin.token })).status, 400);
   });
 });

@@ -15,6 +15,22 @@ const { usersRoutes } = require('./modules/users/users.routes');
 const { createAuthService } = require('./services/auth.service');
 const { createUsersService } = require('./modules/users/users.service');
 const { createGoogleVerifier } = require('./auth/google');
+const { MASTERS } = require('./modules/masters/masters.config');
+const { createMasterService } = require('./modules/masters/masters.service');
+const { masterRoutes } = require('./modules/masters/masters.routes');
+const { createTripsService } = require('./modules/trips/trips.service');
+const { createTripImporter } = require('./modules/trips/trips.import');
+const { tripsRoutes } = require('./modules/trips/trips.routes');
+const { createFastagService } = require('./modules/fastag/fastag.service');
+const { createFoodService } = require('./modules/food/food.service');
+const { createCleaningService } = require('./modules/cleaning/cleaning.service');
+const { cleaningRoutes } = require('./modules/cleaning/cleaning.routes');
+const { createReportsService } = require('./modules/reports/reports.service');
+const { createDashboardService } = require('./modules/reports/dashboard.service');
+const { reportsRoutes, dashboardRoutes } = require('./modules/reports/reports.routes');
+const { createFuelService } = require('./modules/fuel/fuel.service');
+const { createMaintenanceService } = require('./modules/maintenance/maintenance.service');
+const { fastagRoutes, foodRoutes, fuelRoutes, maintenanceRoutes } = require('./modules/expenses/expense.routes');
 const { logger: defaultLogger } = require('./utils/logger');
 
 /**
@@ -49,7 +65,7 @@ function createApp({
       return cb(Object.assign(new Error('Origin not allowed'), { code: 'CORS_REJECTED' }));
     },
     credentials: true,
-    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'X-Requested-With'],
     exposedHeaders: ['X-Request-Id'],
     maxAge: 600,
@@ -62,14 +78,38 @@ function createApp({
     }),
   }));
 
+  // Imports send whole statement files as rows; everything else stays small.
+  app.use(['/api/v1/fastag/import', '/api/v1/food/import'], express.json({ limit: '12mb' }));
   app.use(express.json({ limit: '100kb' }));
 
   app.use('/api/v1/health', healthRoutes());
   app.use('/api/v1/auth', authRoutes({ authService, config }));
   app.use('/api/v1/roles', requireUser, rolesRoutes());
   app.use('/api/v1/users', requireUser, usersRoutes({ usersService, authService }));
-  // Business modules (vehicles, trips, …) are mounted here from Phase 3 onwards,
-  // each behind requireUser + authorize('<module>:<action>').
+  // Master data (Phase 3): /api/v1/vehicles, /drivers, /routes, /vendors, /fuel-cards.
+  for (const key of Object.keys(MASTERS)) {
+    const service = createMasterService({ db, key, clock });
+    app.use(`/api/v1/${service.def.path}`, requireUser, masterRoutes(service));
+  }
+  // Transactions (Phase 4).
+  const tripsService = createTripsService({ db, clock });
+  const importer = createTripImporter({ db, clock, logger });
+  app.locals.tripImporter = importer;
+  app.use('/api/v1/trips', requireUser, tripsRoutes({ tripsService, importer }));
+  const fastagService = createFastagService({ db, clock });
+  const foodService = createFoodService({ db, clock });
+  const cleaningService = createCleaningService({ db, clock });
+  const fuelService = createFuelService({ db, clock, logger });
+  const maintenanceService = createMaintenanceService({ db, clock, logger });
+  Object.assign(app.locals, { cleaningService, fastagService, foodService, fuelService, maintenanceService });
+  app.use('/api/v1/maintenance', requireUser, maintenanceRoutes({ service: maintenanceService }));
+  app.use('/api/v1/fuel', requireUser, fuelRoutes({ service: fuelService }));
+  app.use('/api/v1/fastag', requireUser, fastagRoutes({ service: fastagService }));
+  app.use('/api/v1/food', requireUser, foodRoutes({ service: foodService }));
+  app.use('/api/v1/cleaning', requireUser, cleaningRoutes({ service: cleaningService }));
+  const services = { trips: tripsService, fuel: fuelService, maintenance: maintenanceService, fastag: fastagService, food: foodService };
+  app.use('/api/v1/reports', requireUser, reportsRoutes({ service: createReportsService({ db, services, clock }) }));
+  app.use('/api/v1/dashboard', requireUser, dashboardRoutes({ service: createDashboardService({ db, services, clock }) }));
 
   app.use(notFound());
   app.use(errorHandler({ logger }));

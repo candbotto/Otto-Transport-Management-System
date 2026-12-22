@@ -2,6 +2,7 @@ import { h, mount, clear, toast, formatDateTime } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { PAGE_SIZE } from '../config.js';
+import { dialog } from '../core/dialog.js';
 
 /** Users: list, search, add, edit, set temporary password. */
 export async function render(outlet) {
@@ -157,29 +158,4 @@ function generatePassword() {
   chars[0] = letters[bytes[0] % letters.length];
   chars[13] = digits[bytes[13] % digits.length];
   return chars.join('');
-}
-
-/** Modal dialog with Save/Cancel. onSave returns true to close. */
-function dialog(title, body, onSave, saveLabel = 'Save') {
-  const error = h('div', { class: 'status error', role: 'alert' });
-  const save = h('button', { class: 'btn primary', type: 'submit' }, saveLabel);
-  const dlg = h('dialog', { class: 'modal', 'aria-label': title });
-  const form = h('form', {
-    novalidate: true,
-    onsubmit: async (e) => {
-      e.preventDefault();
-      error.textContent = '';
-      save.disabled = true;
-      const ok = await onSave((msg) => { error.textContent = msg; });
-      save.disabled = false;
-      if (ok) dlg.close();
-    },
-  }, h('h2', {}, title), error, body, h('div', { class: 'modal-actions' },
-    h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Cancel'), save));
-  dlg.appendChild(form);
-  dlg.addEventListener('close', () => dlg.remove());
-  document.body.appendChild(dlg);
-  dlg.showModal();
-  const first = dlg.querySelector('input, select, textarea');
-  if (first) first.focus();
 }

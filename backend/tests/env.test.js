@@ -64,6 +64,32 @@ test('values pasted from the JSON key file (quotes, trailing comma) are accepted
   assert.throws(() => loadEnv({ ...base, GOOGLE_SERVICE_ACCOUNT_EMAIL: 'someone@gmail.com' }), /SERVICE_ACCOUNT/);
 });
 
+test('service account: label pasted too, whole key file, or GOOGLE_SERVICE_ACCOUNT_JSON', () => {
+  const sa = 'otms-test@test-project.iam.gserviceaccount.com';
+  const keyFile = JSON.stringify({ type: 'service_account', client_email: sa, private_key: FAKE_KEY.replace(/\\n/g, '\n') });
+  // "client_email": "...", pasted with its label
+  assert.equal(loadEnv({ ...base, GOOGLE_SERVICE_ACCOUNT_EMAIL: `"client_email": "${sa}",` }).sheets.clientEmail, sa);
+  // whole key file pasted into both fields
+  const both = loadEnv({ ...base, GOOGLE_SERVICE_ACCOUNT_EMAIL: keyFile, GOOGLE_PRIVATE_KEY: keyFile });
+  assert.equal(both.sheets.clientEmail, sa);
+  assert.match(both.sheets.privateKey, /^-----BEGIN [A-Z ]+-----\nFAKE-TEST-KEY\n-----END [A-Z ]+-----\n$/);
+  // one variable with the whole file
+  const { GOOGLE_SERVICE_ACCOUNT_EMAIL, GOOGLE_PRIVATE_KEY, ...rest } = base;
+  const viaJson = loadEnv({ ...rest, GOOGLE_SERVICE_ACCOUNT_JSON: keyFile });
+  assert.equal(viaJson.sheets.clientEmail, sa);
+  assert.throws(() => loadEnv({ ...rest, GOOGLE_SERVICE_ACCOUNT_JSON: '{not json' }), /not valid JSON/);
+});
+
+test('bad service-account email: diagnostics never include the value', () => {
+  try {
+    loadEnv({ ...base, GOOGLE_SERVICE_ACCOUNT_EMAIL: 'secret-person@gmail.com' });
+    assert.fail('should throw');
+  } catch (err) {
+    assert.match(err.message, /received 23 characters; contains "@": yes; contains "gserviceaccount.com": no/);
+    assert.ok(!err.message.includes('secret-person'));
+  }
+});
+
 test('auth settings: separate auth spreadsheet, Google client ID format, defaults', () => {
   assert.throws(() => loadEnv({ ...base, AUTH_SPREADSHEET_ID: base.SPREADSHEET_ID }), /different spreadsheet/);
   assert.throws(() => loadEnv({ ...base, AUTH_SPREADSHEET_ID: '' }), /AUTH_SPREADSHEET_ID/);

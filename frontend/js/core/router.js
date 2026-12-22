@@ -26,7 +26,7 @@ export function createRouter({ routes, outlet, onNavigate, fallback = 'dashboard
       return;
     }
     onNavigate({ name, title: route.title });
-    if (route.perm && !auth.can(route.perm)) {
+    if ((route.perm && !auth.can(route.perm)) || (route.perms && !route.perms.some((p) => auth.can(p)))) {
       mount(outlet, h('div', { class: 'card' }, h('p', { class: 'empty' }, 'You do not have access to this page.')));
       return;
     }

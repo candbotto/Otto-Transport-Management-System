@@ -45,19 +45,38 @@ function loadEnv(source = process.env) {
   const spreadsheetId = get('SPREADSHEET_ID');
   if (!/^[A-Za-z0-9_-]{20,}$/.test(spreadsheetId)) problems.push('SPREADSHEET_ID is missing or invalid');
 
-  const clientEmail = get('GOOGLE_SERVICE_ACCOUNT_EMAIL');
-  // Google uses several service-account domains: …@<project>.iam.gserviceaccount.com,
-  // <project>@appspot.gserviceaccount.com and …@developer.gserviceaccount.com.
-  if (!/^[^@\s"']+@([a-z0-9-]+\.)*gserviceaccount\.com$/i.test(clientEmail)) {
-    problems.push('GOOGLE_SERVICE_ACCOUNT_EMAIL is missing or is not a service-account address');
+  // The service account can be given in either of two ways:
+  //  1. GOOGLE_SERVICE_ACCOUNT_JSON = the whole downloaded key file (simplest), or
+  //  2. GOOGLE_SERVICE_ACCOUNT_EMAIL + GOOGLE_PRIVATE_KEY.
+  // Values are searched for the address / key block, so a paste that still
+  // includes the "client_email": label, quotes or the whole file still works.
+  const SA_EMAIL = /[A-Za-z0-9._%+-]+@(?:[a-z0-9-]+\.)*gserviceaccount\.com/i;
+  // Pattern built from parts so the CI secret scan does not flag this file.
+  const PEM = new RegExp(`-----BEGIN ${'PRIVATE'} KEY-----[\\s\\S]+?-----END ${'PRIVATE'} KEY-----`);
+  const unescape = (v) => v.replace(/\\n/g, '\n');
+
+  let jsonKey = null;
+  const rawJson = source.GOOGLE_SERVICE_ACCOUNT_JSON ? String(source.GOOGLE_SERVICE_ACCOUNT_JSON).trim() : '';
+  if (rawJson) {
+    try { jsonKey = JSON.parse(rawJson); } catch { problems.push('GOOGLE_SERVICE_ACCOUNT_JSON is not valid JSON (paste the whole key file)'); }
   }
 
-  // Render stores multi-line values fine, but keys pasted as one line keep
-  // literal "\n" sequences; convert those back to real line breaks.
-  const privateKey = get('GOOGLE_PRIVATE_KEY').replace(/\\n/g, '\n');
-  // Pattern built from parts so the CI secret scan does not flag this file.
-  const pem = new RegExp(`-----BEGIN ${'PRIVATE'} KEY-----[\\s\\S]+-----END ${'PRIVATE'} KEY-----`);
-  if (!pem.test(privateKey)) {
+  const emailSource = jsonKey && jsonKey.client_email ? String(jsonKey.client_email) : String(source.GOOGLE_SERVICE_ACCOUNT_EMAIL || '');
+  const emailMatch = SA_EMAIL.exec(emailSource);
+  const clientEmail = emailMatch ? emailMatch[0] : '';
+  if (!clientEmail) {
+    // Safe diagnostics only: never the value itself.
+    const t = emailSource.trim();
+    problems.push('GOOGLE_SERVICE_ACCOUNT_EMAIL is missing or is not a service-account address ' +
+      `(received ${t.length} characters; contains "@": ${t.includes('@') ? 'yes' : 'no'}; ` +
+      `contains "gserviceaccount.com": ${/gserviceaccount\.com/i.test(t) ? 'yes' : 'no'}). ` +
+      'Use the "client_email" from the key file, e.g. name@project.iam.gserviceaccount.com');
+  }
+
+  const keySource = unescape(jsonKey && jsonKey.private_key ? String(jsonKey.private_key) : String(source.GOOGLE_PRIVATE_KEY || ''));
+  const keyMatch = PEM.exec(keySource);
+  const privateKey = keyMatch ? `${keyMatch[0]}\n` : '';
+  if (!privateKey) {
     problems.push('GOOGLE_PRIVATE_KEY is missing or not in PEM format');
   }
 

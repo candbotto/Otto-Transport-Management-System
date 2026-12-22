@@ -32,7 +32,9 @@ const TABS = Object.freeze({
   vehicles: {
     tab: 'Vehicle_Master', kind: 'master', idColumn: 'Vehicle_ID', idPrefix: 'VEH', idPad: 4,
     columns: ['Vehicle_ID', 'Vehicle_No', 'Vehicle_Type', 'Fuel_Type', 'Capacity', 'Make_Model',
-      'Registration_Date', 'Status', 'Vehicle_Ageing', 'Notes'],
+      'Registration_Date', 'Status', 'Vehicle_Ageing', 'Notes',
+      // Added 22 Dec 2026 (after the system columns in the test sheet): over-fill check and expiry alerts.
+      'Tank_Capacity', 'Insurance_Expiry', 'FC_Expiry', 'Permit_Expiry', 'PUC_Expiry', 'Road_Tax_Expiry'],
   },
   drivers: {
     tab: 'Driver_Master', kind: 'master', idColumn: 'Driver_ID', idPrefix: 'DRV', idPad: 4,
@@ -49,8 +51,7 @@ const TABS = Object.freeze({
   },
   fuelCards: {
     tab: 'Fuel_Card_Master', kind: 'master', idColumn: 'Card_ID', idPrefix: 'FCD', idPad: 4,
-    columns: ['Card_ID', 'Card_Reference', 'Card_Type', 'Vehicle_ID', 'Vehicle_No', 'Valid_From',
-      'Valid_To', 'Status', 'Notes'],
+    columns: ['Card_ID', 'Card_Reference', 'Card_Type', 'Vehicle_ID', 'Vehicle_No', 'Status', 'Notes'],
   },
   users: {
     tab: 'User_Master', kind: 'master', idColumn: 'User_ID', idPrefix: 'USR', idPad: 4,
@@ -67,8 +68,11 @@ const TABS = Object.freeze({
   trips: {
     tab: 'Trip_Transactions', kind: 'transaction', idColumn: 'Trip_ID', idPrefix: 'TRP', idPad: 6,
     columns: ['Trip_ID', 'Trip_Date', 'Vehicle_No', 'Driver_Name', 'Route_Name', 'Start_KM', 'Closing_KM',
-      'Total_KM', 'Trip_Type', 'Employees_Travelled', 'Start_Time', 'End_Time', 'Driver_ID', 'Vehicle_ID',
-      'Route_ID', 'Entered_By_User_ID', 'Entry_Timestamp', 'Remarks'],
+      'Total_KM', 'Trip_Type', 'Employees_Travelled',
+      'Seating_Capacity', 'Load_Status', // server-filled: seats from the vehicle master, Overloaded / Within capacity
+      'Start_Time', 'End_Time',
+      'Shift', 'Factory_Reach_Time', 'Arrival_Status', // server-filled: Morning/Evening, 24-hour HH:MM, On time / Late
+      'Driver_ID', 'Vehicle_ID', 'Route_ID', 'Entered_By_User_ID', 'Entry_Timestamp', 'Remarks'],
   },
   fuel: {
     tab: 'Fuel_Transactions', kind: 'transaction', idColumn: 'Fuel_ID', idPrefix: 'FUL', idPad: 6,
@@ -91,13 +95,13 @@ const TABS = Object.freeze({
   },
   food: {
     tab: 'Food_Allowance', kind: 'transaction', idColumn: 'Food_ID', idPrefix: 'FOD', idPad: 6,
-    columns: ['Food_ID', 'Allowance_Date', 'Driver_ID', 'Driver_Name', 'Vehicle_ID', 'Vehicle_No',
+    columns: ['Food_ID', 'Allowance_Date', 'Driver_ID', 'Driver_Name', 'Employee_No', 'Vehicle_ID', 'Vehicle_No',
       'Allocation_Type', 'Route_ID', 'Purpose_Of_Work', 'Allowance_Amount', 'Entered_By_User_ID', 'Remarks'],
   },
   cleaning: {
     tab: 'Cleaning_Transactions', kind: 'transaction', idColumn: 'Cleaning_ID', idPrefix: 'CLN', idPad: 6,
-    columns: ['Cleaning_ID', 'Cleaning_Date', 'Driver_ID', 'Driver_Name', 'Vehicle_ID', 'Vehicle_No', 'Route_ID',
-      'Cleaning_OK', 'Alcohol_Check_OK', 'Uniform_OK', 'Eligible', 'Entered_By_User_ID', 'Remarks'],
+    columns: ['Cleaning_ID', 'Cleaning_Date', 'Vehicle_ID', 'Vehicle_No', 'Driver_ID', 'Driver_Name', 'Route_ID', 'Route_Name',
+      'Cleaning_Status', 'Alcohol_Check', 'Uniform_Check', 'Eligible', 'Entered_By_User_ID', 'Remarks'],
   },
   overtime: {
     tab: 'OT_Transactions', kind: 'transaction', idColumn: 'OT_ID', idPrefix: 'OTX', idPad: 6,
@@ -110,8 +114,13 @@ const TABS = Object.freeze({
   // ---------- Reports (read-only through the API) ----------
   cleaningSummary: {
     tab: 'Cleaning_Monthly_Summary', kind: 'report', idColumn: null,
-    columns: ['Month', 'Driver_ID', 'Employee_ID', 'Driver_Name', 'Scheduled_Working_Days', 'Eligible_Days',
-      'Monthly_Fixed_Allowance', 'Daily_Rate', 'Payable_Amount'],
+    // Written by "Save to sheet" on the Cleaning screen (one block of rows per month).
+    columns: ['Month', 'Driver_ID', 'Employee_ID', 'Driver_Name', 'Days_Checked', 'Cleaning_OK_Days', 'Alcohol_OK_Days',
+      'Uniform_OK_Days', 'Eligible_Days', 'Working_Days', 'Monthly_Fixed_Amount', 'Daily_Rate', 'Payable_Amount', 'Generated_At'],
+  },
+  cleaningMonths: {
+    tab: 'Cleaning_Working_Days', kind: 'master', idColumn: 'Month', idStrategy: 'provided',
+    columns: ['Month', 'Working_Days', 'Fixed_Amount', 'Notes'],
   },
 
   // ---------- System tabs (to be added to the spreadsheet) ----------

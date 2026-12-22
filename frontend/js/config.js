@@ -9,6 +9,8 @@ const API_BY_HOST = {
   localhost: 'http://localhost:3000',
   '127.0.0.1': 'http://localhost:3000',
   'otms-frontend-test.onrender.com': 'https://otms-backend-test.onrender.com',
+  // GitHub Pages copy of the frontend (published from develop by .github/workflows/pages.yml).
+  'candbotto.github.io': 'https://otms-backend-test.onrender.com',
 };
 
 const meta = document.querySelector('meta[name="otms-api"]');

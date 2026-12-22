@@ -13,9 +13,10 @@
  * still work. Validation code should convert numeric input to numbers first.
  */
 const FORMULA_START = /^[=+\-@\t\r]/;
-// ISO timestamps (2026-12-21T21:05:09+05:30) are stored as text so Sheets
-// never reformats them; plain dates (2026-12-21) still become real dates.
-const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+// ISO dates and timestamps (2026-12-21, 2026-12-21T21:05:09+05:30) are stored
+// as text so Sheets never reformats them by locale; they read back unchanged.
+// ISO dates, timestamps and months ("2026-11") stay text, so Sheets does not turn them into dates.
+const ISO_DATETIME = /^\d{4}-\d{2}(-\d{2}(T\d{2}:\d{2}.*)?)?$/;
 
 function sanitizeCell(value) {
   if (value === null || value === undefined) return '';

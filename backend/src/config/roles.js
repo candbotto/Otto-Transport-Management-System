@@ -8,6 +8,10 @@
  * request; the frontend only uses them to hide buttons.
  *
  * To change what a role can do, edit this file — no sheet changes needed.
+ *
+ * Costs: every cost summary (by vehicle, by driver, monthly, cost per KM, cleaning amount…)
+ * is behind reports:read, which only SUPER_ADMIN and ADMIN have. Entry screens show the
+ * entries themselves (an operator types the bill amount) but no totals.
  */
 const MODULES = Object.freeze([
   'dashboard', 'vehicles', 'drivers', 'routes', 'vendors', 'fuelCards', 'otSlabs',
@@ -28,6 +32,16 @@ const ROLES = Object.freeze({
     description: 'Everything, including users and roles',
     permissions: ['*'],
   },
+  ADMIN: {
+    label: 'Admin',
+    description: 'All transport data, cost reports and approvals; can see users but not change them',
+    permissions: [
+      'dashboard:read', 'users:read', 'audit:read',
+      ...each([...MASTERS, ...TRANSACTIONS], ['read', 'create', 'update', 'delete', 'manage']),
+      ...each(APPROVABLE, ['approve']),
+      'approvals:read', 'approvals:approve', 'reports:read', 'reports:export',
+    ],
+  },
   MANAGER: {
     label: 'Transport Manager',
     description: 'All transport data, approvals and reports',
@@ -35,7 +49,7 @@ const ROLES = Object.freeze({
       'dashboard:read', 'users:read', 'audit:read',
       ...each([...MASTERS, ...TRANSACTIONS], ['read', 'create', 'update', 'delete']),
       ...each(APPROVABLE, ['approve']),
-      'approvals:read', 'approvals:approve', 'reports:read', 'reports:export',
+      'approvals:read', 'approvals:approve',
     ],
   },
   SUPERVISOR: {
@@ -46,7 +60,7 @@ const ROLES = Object.freeze({
       ...each(MASTERS, ['read']),
       ...each(TRANSACTIONS, ['read', 'create', 'update']),
       ...each(APPROVABLE, ['approve']),
-      'approvals:read', 'approvals:approve', 'reports:read', 'reports:export',
+      'approvals:read', 'approvals:approve',
     ],
   },
   OPERATOR: {
@@ -56,16 +70,15 @@ const ROLES = Object.freeze({
       'dashboard:read',
       ...each(MASTERS, ['read']),
       ...each(TRANSACTIONS, ['read', 'create', 'update']),
-      'reports:read',
     ],
   },
   VIEWER: {
     label: 'Viewer / Accounts',
-    description: 'Read-only access and report export',
+    description: 'Read-only access to entries (no cost reports)',
     permissions: [
       'dashboard:read',
       ...each([...MASTERS, ...TRANSACTIONS], ['read']),
-      'approvals:read', 'reports:read', 'reports:export',
+      'approvals:read',
     ],
   },
 });

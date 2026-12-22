@@ -24,6 +24,20 @@ scripts/
 tests/                  node:test – no real data, no network
 ```
 
+## Master-data API (Phase 3)
+
+Same shape for each master: `/api/v1/vehicles`, `/drivers`, `/routes`, `/vendors`, `/fuel-cards`.
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/` (`?active=1` = active only) | `<module>:read` |
+| GET | `/:id` | `<module>:read` |
+| POST | `/` | `<module>:create` |
+| PATCH | `/:id` with `expectedVersion` | `<module>:update` |
+| DELETE | `/:id?expectedVersion=N` (soft delete) | `<module>:delete` |
+
+Fields, rules and uniqueness are defined in `src/modules/masters/masters.config.js`.
+
 ## Run locally
 
 ```bash
