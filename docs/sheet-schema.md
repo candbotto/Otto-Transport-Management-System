@@ -227,3 +227,34 @@ removed from every screen (the import endpoints stay for admin use). Rules:
 - Fuel: amount = rate × litres (worked out when blank; a typed amount must match within ₹2 / 1%); ≤ 500 L; repeat = same vehicle, date, bill no, litres, amount.
 - Maintenance: Maintenance_Date = entry date, Bill_Date ≤ entry date; Total = spares + labour + other (> 0).
 - FASTag: amount typed positive; Toll correction and Recharge stored negative; Plaza needed for a Toll; reference `MANUAL-…` when none is given.
+
+## Menu, roles and Reports (22 Dec 2026)
+
+Menu: Dashboard · Daily entry (Trips, Cleaning checks, Overtime) · Expenses (Fuel, Maintenance, FASTag, Food) · Masters ·
+Approvals · Reports · Admin (Users, Audit log). Old links (#/trips, #/fuel …) open the same screen in its group.
+
+**Costs are for Super Admin and Admin only.** New role `ADMIN` (all transport data, cost reports, approvals; can see
+users but not change them). `reports:read` was removed from Manager, Supervisor, Operator and Viewer. The server strips
+cost totals (by vehicle / driver / month / bunk / vendor) from the entry APIs for everyone else, and the cleaning
+amount endpoints (months, working days, summary, save) need `reports:read`.
+
+Reports (`/api/v1/reports`): vehicle cost summary – fuel + maintenance + FASTag + food, KM from trips, cost per KM,
+cost per employee carried, KM per litre, and control flags (low mileage < 70% of the type average, tolls on days
+without a trip, fills above the tank size); plus each module's cost tables and the cleaning amount.
+
+Dashboard (`/api/v1/dashboard`, everyone): trips entered today, vehicles without a trip, on-time %, overloads,
+alcohol-check failures, document and licence expiry alerts (30 days). No costs.
+
+### Vehicle_Master – new columns (added after the system columns in the test sheet)
+Tank_Capacity · Insurance_Expiry · FC_Expiry · Permit_Expiry · PUC_Expiry. **Live sheet migration needed.**
+
+### Faster entry
+Daily trip sheet (`GET /trips/day-plan`, `POST /trips/day`): usual driver and route per vehicle and shift (last 30
+days), next Start KM; lines that fail are reported, the rest saved. Hints: `/fuel/hints` (usual bunk, driver, last
+odometer, latest rate for bunk + product), `/maintenance/hints` (last vendor, odometer), `/food/hints` (vehicle and
+route from that day's trip, emp no, last amount). Odometer is now required on new fuel fills.
+
+### Cleanup on the test sheet (22 Dec 2026)
+Route_Master RTE-0073 … RTE-0108 set to **Inactive** (exact name copies of RTE-0037 … RTE-0072 with From/To swapped;
+Updated_By = CLEANUP, Version 2). Undo by setting Status back to Active.
+Food entries linked to the Driver master by employee no, then exact name (startup step `food-drivers`).

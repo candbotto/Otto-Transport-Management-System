@@ -1,6 +1,7 @@
 import { h, mount, clear, toast, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { confirmDialog, dialog } from '../core/dialog.js';
+import { searchable } from '../core/searchselect.js';
 
 /** Pieces shared by the expense screens: money, tiles, vehicle table, pager, CSV, add / edit form. */
 
@@ -106,11 +107,18 @@ export function autoLatestMonth(res, state, set) {
  * extra(els): optional — wire live hints between fields; may return a node shown under the fields.
  * save(payload): POST or PATCH; the form shows the server's field errors.
  */
-export function entryForm({ title, fields, record, save, extra, note, saveLabel }) {
+export function entryForm(opts) {
+  const { title, fields, record, save, extra, note, saveLabel, prefill, sticky } = opts;
   const editing = Boolean(record);
   const els = {};
   const errs = {};
-  const val = (f) => (record && record[f.key] !== undefined && record[f.key] !== null ? String(record[f.key]) : (f.value ?? ''));
+  let again = false;
+  const val = (f) => {
+    if (record) return record[f.key] !== undefined && record[f.key] !== null ? String(record[f.key]) : '';
+    if (prefill && prefill[f.key] !== undefined && prefill[f.key] !== null && prefill[f.key] !== '') return String(prefill[f.key]);
+    return f.value ?? '';
+  };
+  const initial = (f) => (editing ? val(f) : '');
   const nodes = fields.map((f) => {
     const id = `ef-${f.key}`;
     let el;
@@ -143,14 +151,20 @@ export function entryForm({ title, fields, record, save, extra, note, saveLabel 
     for (const f of fields) {
       if (f.skip) continue;
       const v = els[f.key].value.trim();
-      if (editing ? v === val(f) : v === '') continue;
+      if (editing ? v === initial(f) : v === '') continue;
       payload[f.key] = f.type === 'number' && v !== '' ? Number(v) : v;
     }
     if (editing && !Object.keys(payload).length) return true;
     try {
       await save(payload);
+      if (again && !editing) {
+        const keep = {};
+        (sticky || []).forEach((k) => { if (els[k]) keep[k] = els[k].value; });
+        setTimeout(() => entryForm({ ...opts, record: null, prefill: keep }), 0);
+      }
       return true;
     } catch (err) {
+      again = false;
       const fe = (err.details && err.details.fields) || {};
       Object.entries(fe).forEach(([k, m]) => { if (errs[k]) errs[k].textContent = m; });
       if (err.code === 'CONFLICT') setError('Someone else changed this entry. Close and try again.');
@@ -159,5 +173,76 @@ export function entryForm({ title, fields, record, save, extra, note, saveLabel 
     }
   }, saveLabel || 'Save');
   dlg.classList.add('wide-modal');
+  if (!editing && sticky) {
+    // "Save & next": saves, then opens a fresh form keeping the date and other repeating fields.
+    const form = dlg.querySelector('form');
+    const saveBtn = form.querySelector('button[type=submit]');
+    saveBtn.before(h('button', { class: 'btn', type: 'button', title: `Save and start the next entry with the same ${sticky.length > 1 ? 'date and details' : 'date'}`,
+      onclick: () => { again = true; form.requestSubmit(saveBtn); } }, 'Save & next'));
+  }
   return { dlg, els };
+}
+
+/**
+ * One filter bar for every screen, built from the screen's own filter controls:
+ *   [ search (wide) ] [ period ▾ (+ From/To when Custom) ] [ vehicle – type to search ] [ More filters ▾ ]
+ * The other selects move under "More filters" (the button shows how many are in use).
+ * setRange(from, to) is the screen's own date setter; leave it out for screens without a date range.
+ */
+export function filterBar(filters, setRange) {
+  const bar = h('div', { class: 'fbar' });
+  const search = filters.querySelector('input[type=search]');
+  if (search) bar.appendChild(h('div', { class: 'f-search' }, search));
+  const from = filters.querySelector('#f-from');
+  const to = filters.querySelector('#f-to');
+  if (from && to && setRange) {
+    const today = todayIst();
+    const [y, m] = today.split('-').map(Number);
+    const lastM = monthRange(ymd(new Date(Date.UTC(y, m - 2, 1))));
+    const presets = {
+      month: [monthStart(), today], last: lastM, q3: [ymd(new Date(Date.UTC(y, m - 3, 1))), today], year: [`${y}-01-01`, today], all: ['', ''],
+    };
+    const sel = h('select', { 'aria-label': 'Period' },
+      [['month', 'This month'], ['last', 'Last month'], ['q3', 'Last 3 months'], ['year', 'This year'], ['all', 'All dates'], ['custom', 'Custom dates…']]
+        .map(([v, t]) => h('option', { value: v }, t)));
+    const dates = h('div', { class: 'f-dates' }, from.closest('label') || from, to.closest('label') || to);
+    const refresh = () => {
+      const hit = Object.entries(presets).find(([, [a, b]]) => a === from.value && b === to.value);
+      if (sel.value !== 'custom' || hit) sel.value = hit ? hit[0] : 'custom';
+      dates.hidden = sel.value !== 'custom';
+    };
+    sel.addEventListener('change', () => {
+      if (sel.value === 'custom') { dates.hidden = false; from.focus(); return; }
+      setRange(...presets[sel.value]);
+    });
+    // The screen sets the dates itself too (e.g. it opens on the latest month with data).
+    const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    for (const el of [from, to]) {
+      Object.defineProperty(el, 'value', { configurable: true, get() { return desc.get.call(this); }, set(v) { desc.set.call(this, v); refresh(); } });
+    }
+    bar.append(sel, dates);
+    refresh();
+  }
+  filters.querySelectorAll('input[type=month]').forEach((el) => bar.appendChild(el.closest('label') || el));
+  const vehicle = filters.querySelector('#f-vehicle');
+  if (vehicle) { bar.appendChild(vehicle); searchable(vehicle, { placeholder: 'Every vehicle' }); }
+  const rest = [...filters.querySelectorAll('select')].filter((el) => el !== vehicle && !bar.contains(el));
+  if (rest.length) {
+    const more = h('div', { class: 'f-more', hidden: true }, rest.map((el) => el.closest('label') || el));
+    const count = h('b', { hidden: true });
+    const btn = h('button', { class: 'btn f-more-btn', type: 'button', 'aria-expanded': 'false', onclick: () => { more.hidden = !more.hidden; btn.setAttribute('aria-expanded', String(!more.hidden)); } }, 'More filters ▾', count);
+    const used = () => { const n = rest.filter((el) => el.value !== '' && el.selectedIndex > 0).length; count.textContent = String(n); count.hidden = !n; };
+    rest.forEach((el) => el.addEventListener('change', used));
+    used();
+    bar.append(btn, more);
+  }
+  // Anything else the screen had (checkboxes, buttons) stays at the end.
+  [...filters.children].forEach((el) => { if (!bar.contains(el)) bar.appendChild(el); });
+  return bar;
+}
+
+/** "Copy last entry": the latest entered row of a list, to open the form pre-filled. */
+export async function latestEntry(path) {
+  const res = await api.get(`${path}?sort=entered&pageSize=1&page=1&scope=all`, { full: true });
+  return res.data[0] || null;
 }

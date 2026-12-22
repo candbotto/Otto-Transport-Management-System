@@ -189,6 +189,16 @@ function createMaintenanceService({ db, clock = () => new Date(), logger }) {
 
     WORK_CATEGORIES,
 
+    /** The vehicle's last vendor and odometer, to fill the form. */
+    async hints({ vehicle } = {}) {
+      if (!vehicle) return {};
+      const mine = (await repo.findAll()).map(present).filter((r) => r.Vehicle_ID === vehicle)
+        .sort((a, b) => b.Maintenance_Date.localeCompare(a.Maintenance_Date) || String(b.Maintenance_ID).localeCompare(String(a.Maintenance_ID)));
+      const v = mine.find((r) => r.Vendor_ID);
+      const km = mine.find((r) => toNum(r.Odometer_KM));
+      return { Vendor_ID: v ? v.Vendor_ID : '', Vendor_Name: v ? v.Vendor_Name : '', lastKm: km ? toNum(km.Odometer_KM) : null, lastDate: mine[0] ? mine[0].Maintenance_Date : null };
+    },
+
     async create(input, ctx = {}) {
       const { data, merged } = await entry(input, { creating: true });
       data.Entered_By_User_ID = ctx.userId || '';

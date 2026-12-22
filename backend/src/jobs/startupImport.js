@@ -6,7 +6,8 @@ const { readTable } = require('../utils/tableFile');
  * One-off imports run by the server itself after it starts, switched on with
  * environment variables (and switched off again afterwards):
  *
- *   STARTUP_IMPORT   = "trips,fuel,maintenance,maintenance-vendors,food-tab,fastag,food"  (any of them, in that order)
+ *   STARTUP_IMPORT   = "trips,fuel,maintenance,maintenance-vendors,food-tab,food-drivers,fastag,food"  (any of them, in that order)
+ *                      food-drivers links food entries to the Driver master (employee no, then exact name)
  *                      fuel reads the IMPORT_Fuel_Transactions tab (no Drive needed)
  *   FASTAG_FOLDER_ID = Google Drive folder with the FASTag statements
  *   FOOD_FOLDER_ID   = Google Drive folder with the food expenses workbook
@@ -48,6 +49,13 @@ async function runStartupImport({ env = process.env, app, drive, logger }) {
       const r = await app.locals.maintenanceService.relinkVendors({ dryRun: false, ...ctx });
       logger.info('startup_import.maintenance_vendors', r);
     } catch (err) { logger.error('startup_import.maintenance_vendors_failed', { message: err.message }); }
+  }
+
+  if (wanted.includes('food-drivers')) {
+    try {
+      const r = await app.locals.foodService.linkDrivers({ dryRun: false, ...ctx });
+      logger.info('startup_import.food_drivers', r);
+    } catch (err) { logger.error('startup_import.food_drivers_failed', { message: err.message }); }
   }
 
   if (wanted.includes('food-tab')) {

@@ -250,10 +250,14 @@ test('cleaning: permissions, duplicate 409, working days and monthly report', { 
     const again = await call('/api/v1/cleaning', { method: 'POST', token: mgr.token, body });
     assert.equal(again.status, 409);
 
-    assert.equal((await call('/api/v1/cleaning/working-days/2026-02', { method: 'PUT', token: viewer.token, body: { Working_Days: 24 } })).status, 403);
-    assert.equal((await call('/api/v1/cleaning/working-days/2026-02', { method: 'PUT', token: mgr.token, body: { Working_Days: 25 } })).status, 200);
-    const rep = await (await call('/api/v1/cleaning/summary/2026-02', { token: viewer.token })).json();
+    // Cleaning amount = cost figure: Super Admin / Admin only.
+    await f.addUser({ username: 'test.admin', role: 'ADMIN', password: PW });
+    const admin = await login('test.admin');
+    assert.equal((await call('/api/v1/cleaning/working-days/2026-02', { method: 'PUT', token: mgr.token, body: { Working_Days: 24 } })).status, 403);
+    assert.equal((await call('/api/v1/cleaning/summary/2026-02', { token: viewer.token })).status, 403);
+    assert.equal((await call('/api/v1/cleaning/working-days/2026-02', { method: 'PUT', token: admin.token, body: { Working_Days: 25 } })).status, 200);
+    const rep = await (await call('/api/v1/cleaning/summary/2026-02', { token: admin.token })).json();
     assert.equal(rep.data.totals.payable, 100);
-    assert.equal((await call('/api/v1/cleaning/summary/2026-2', { token: viewer.token })).status, 400);
+    assert.equal((await call('/api/v1/cleaning/summary/2026-2', { token: admin.token })).status, 400);
   });
 });

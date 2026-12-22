@@ -238,3 +238,20 @@ test('trips: shift from route, factory reach time, On time / Late, overload agai
   assert.equal((await svc.list({ load: 'overloaded' })).total, 1);
   assert.equal((await svc.list({ shift: 'Evening' })).total, 1);
 });
+
+test('trips: daily sheet – usual driver and route per shift, next KM, bulk save reports failures', async () => {
+  const { svc } = setup();
+  await svc.create(trip({ Trip_Date: '2026-12-18', Shift: 'Morning', Start_KM: 900, Closing_KM: 950 }), ctx);
+  await svc.create(trip({ Trip_Date: '2026-12-19', Shift: 'Morning', Start_KM: 950, Closing_KM: 1000 }), ctx);
+  const plan = await svc.dayPlan({ date: '2026-12-20', shift: 'Morning' });
+  const line = plan.lines.find((l) => l.Vehicle_ID === 'VEH-9001');
+  assert.deepEqual([line.Driver_ID, line.Route_ID, line.Start_KM, line.entered], ['DRV-9002', 'RTE-9001', 1000, null]);
+  const res = await svc.saveDay({ date: '2026-12-20', shift: 'Morning', entries: [
+    { Vehicle_ID: 'VEH-9001', Driver_ID: 'DRV-9002', Route_ID: 'RTE-9001', Start_KM: 1000, Closing_KM: 1040 },
+    { Vehicle_ID: 'VEH-9001', Driver_ID: 'DRV-9002', Route_ID: 'RTE-9001', Start_KM: 1000, Closing_KM: 1040 },
+  ] }, ctx);
+  assert.deepEqual([res.saved.length, res.failed.length], [1, 1]);
+  const again = await svc.dayPlan({ date: '2026-12-20', shift: 'Morning' });
+  assert.equal(again.lines.find((l) => l.Vehicle_ID === 'VEH-9001').entered.Trip_ID, res.saved[0].Trip_ID);
+  await assert.rejects(svc.dayPlan({ date: '2026-12-20', shift: 'Night' }), (e) => Boolean(e.details.fields.shift));
+});

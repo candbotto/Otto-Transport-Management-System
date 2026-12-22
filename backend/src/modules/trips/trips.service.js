@@ -333,6 +333,73 @@ function createTripsService({ db, clock = () => new Date() }) {
       return best ? present(best, await seatsMap()) : null;
     },
 
+    /**
+     * Daily trip sheet: every active vehicle for a date and shift, with
+     *   - its usual driver and route for that shift (most frequent in the last 30 days before the date),
+     *   - the next Start KM (highest closing KM entered so far),
+     *   - the trip already entered for that date and shift, if any.
+     */
+    async dayPlan({ date, shift } = {}) {
+      const d = normalizeDate(date);
+      if (!d) throw new ValidationError('date must be a valid date', { fields: { date: 'must be a valid date' } });
+      if (!SHIFTS.includes(shift)) throw new ValidationError('choose Morning or Evening', { fields: { shift: 'choose Morning or Evening' } });
+      const since = new Date(Date.parse(`${d}T00:00:00Z`) - 30 * 86400000).toISOString().slice(0, 10);
+      const [vehicles, seats, all] = await Promise.all([db.repo('vehicles').findAll(), seatsMap(), repo.findAll()]);
+      const active = vehicles.filter((v) => String(v.Status || 'Active') !== 'Inactive');
+      const keyOf = new Map(active.map((v) => [vehicleKey(v), v]));
+      const info = new Map();
+      const bump = (m, k, label) => { if (!k) return; const g = m.get(k) || { label, n: 0 }; g.n += 1; m.set(k, g); };
+      for (const raw of all) {
+        const k = vehicleKey(raw);
+        if (!keyOf.has(k)) continue;
+        const g = info.get(k) || { drivers: new Map(), routes: new Map(), anyDrivers: new Map(), lastKm: null, entered: null };
+        const r = present(raw, seats);
+        const c = toNum(r.Closing_KM);
+        if (c !== null && (g.lastKm === null || c > g.lastKm)) g.lastKm = c;
+        if (r.Trip_Date === d && r.Shift === shift) g.entered = r;
+        if (r.Trip_Date >= since && r.Trip_Date < d) {
+          const dk = r.Driver_ID || (r.Driver_Name ? `NAME:${String(r.Driver_Name).toUpperCase()}` : '');
+          bump(g.anyDrivers, dk, { Driver_ID: r.Driver_ID || '', Driver_Name: r.Driver_Name || '' });
+          if (r.Shift === shift) {
+            bump(g.drivers, dk, { Driver_ID: r.Driver_ID || '', Driver_Name: r.Driver_Name || '' });
+            const rk = r.Route_ID || (r.Route_Name ? `NAME:${String(r.Route_Name).toUpperCase()}` : '');
+            bump(g.routes, rk, { Route_ID: r.Route_ID || '', Route_Name: r.Route_Name || '' });
+          }
+        }
+        info.set(k, g);
+      }
+      const top = (m) => [...m.values()].sort((a, b) => b.n - a.n)[0];
+      const lines = active.map((v) => {
+        const g = info.get(vehicleKey(v)) || { drivers: new Map(), routes: new Map(), anyDrivers: new Map(), lastKm: null, entered: null };
+        const drv = top(g.drivers) || top(g.anyDrivers);
+        const rte = top(g.routes);
+        return {
+          Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Seats: seatsOf(v.Capacity),
+          Driver_ID: drv ? drv.label.Driver_ID : '', Driver_Name: drv ? drv.label.Driver_Name : '',
+          Route_ID: rte ? rte.label.Route_ID : '', Route_Name: rte ? rte.label.Route_Name : '',
+          Start_KM: g.lastKm, entered: g.entered,
+        };
+      }).sort((a, b) => Number(Boolean(a.entered)) - Number(Boolean(b.entered)) || String(a.Vehicle_No).localeCompare(String(b.Vehicle_No)));
+      return { date: d, shift, lines, entered: lines.filter((l) => l.entered).length };
+    },
+
+    /** Saves the daily sheet line by line; a line that fails (duplicate, KM overlap…) is reported, the rest are saved. */
+    async saveDay({ date, shift, entries } = {}, ctx = {}) {
+      if (!Array.isArray(entries) || !entries.length) throw new ValidationError('Fill at least one vehicle');
+      if (entries.length > 300) throw new ValidationError('At most 300 lines at a time');
+      const saved = [];
+      const failed = [];
+      for (const [i, e] of entries.entries()) {
+        try {
+          const t = await this.create({ ...e, Trip_Date: date, Shift: shift, Trip_Type: e.Trip_Type || 'Regular Route' }, ctx);
+          saved.push({ line: i + 1, Trip_ID: t.Trip_ID, Vehicle_No: t.Vehicle_No });
+        } catch (err) {
+          failed.push({ line: i + 1, Vehicle_ID: e.Vehicle_ID, message: err.message, fields: err.details && err.details.fields });
+        }
+      }
+      return { date, shift, saved, failed };
+    },
+
     async create(input, ctx = {}) {
       const { confirmDateOrder, ...body } = input || {};
       const { data, merged } = await build(body, { creating: true });

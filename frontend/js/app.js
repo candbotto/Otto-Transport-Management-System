@@ -22,7 +22,7 @@ function buildSidebar() {
   let pendingSection = null;
   for (const item of NAV) {
     if (item.section) { pendingSection = item.section; continue; }
-    if (!auth.can(item.perm)) continue;
+    if (item.perms ? !item.perms.some((p) => auth.can(p)) : !auth.can(item.perm)) continue;
     if (pendingSection) { items.push(h('div', { class: 'nav-section' }, pendingSection)); pendingSection = null; }
     items.push(h('a', { class: 'nav-btn', href: `#/${item.name}`, dataset: { name: item.name }, title: item.label },
       icon(item.icon), h('span', {}, item.label)));

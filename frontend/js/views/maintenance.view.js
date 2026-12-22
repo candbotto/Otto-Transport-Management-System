@@ -3,7 +3,7 @@ import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
 import {
-  money, monthStart, pager, downloadCsv, toast, periodButtons, autoLatestMonth, entryForm,
+  money, monthStart, pager, downloadCsv, toast, autoLatestMonth, entryForm, filterBar, latestEntry,
 } from './expense.parts.js';
 
 const WORK_CATEGORIES = ['Service', 'Spares', 'Tyres', 'Battery', 'Body work', 'Electrical', 'Hydraulic', 'Engine', 'Brakes', 'AC', 'Other'];
@@ -30,7 +30,6 @@ export async function render(outlet) {
     typeSel, vendorSel,
     h('input', { type: 'search', placeholder: 'Search work, bill no, vendor…', 'aria-label': 'Search', oninput: (e) => { clearTimeout(t); t = setTimeout(() => change('q')(e), 400); } }));
 
-  const vehBox = h('div');
   const tbody = h('tbody');
   const pagerBox = h('div', { class: 'pager' });
   const busy = h('div', { class: 'progress', hidden: true }, h('i'));
@@ -55,30 +54,11 @@ export async function render(outlet) {
     } catch (err) { if (mine === seq) toast(err.message, 'bad'); } finally { if (mine === seq) busy.hidden = true; }
   }
 
-  const pick = (key, id, value) => { state[key] = value; document.getElementById(id).value = value; state.page = 1; load(); };
 
   function draw(res) {
     const s = res.summary;
     if (typeSel.options.length === 1) s.vehicleTypes.forEach((x) => typeSel.appendChild(h('option', { value: x }, x)));
     if (vendorSel.options.length === 2) s.vendors.forEach((v) => vendorSel.appendChild(h('option', { value: v.id }, v.name)));
-
-    const vTot = res.byVehicle.reduce((a, v) => ({ jobs: a.jobs + v.jobs, spares: a.spares + v.spares, labour: a.labour + v.labour, total: a.total + v.total }), { jobs: 0, spares: 0, labour: 0, total: 0 });
-    const max = Math.max(1, ...res.byVehicle.map((v) => v.total));
-    mount(vehBox, h('div', { class: 'tbl-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, h('th', {}, 'Vehicle no'), h('th', {}, 'Vehicle type'), ['Bills', 'Spares', 'Labour', 'Total expense'].map((x) => h('th', { class: 'num' }, x)), h('th', {}, 'Share %'))),
-      h('tbody', {},
-        res.byVehicle.length ? null : h('tr', {}, h('td', { colspan: 7, class: 'empty' }, 'No bills for vehicle master vehicles in this period.')),
-        res.byVehicle.map((v) => h('tr', {},
-          h('td', {}, h('button', { class: 'link', title: 'Show this vehicle only', onclick: () => pick('vehicle', 'f-vehicle', v.Vehicle_ID) }, h('b', {}, v.Vehicle_No))),
-          h('td', {}, v.Vehicle_Type || h('span', { class: 's' }, '—')),
-          h('td', { class: 'num' }, formatNumber(v.jobs)), h('td', { class: 'num' }, money(v.spares)), h('td', { class: 'num' }, money(v.labour)),
-          h('td', { class: 'num' }, h('b', {}, money(v.total))),
-          h('td', { class: 'bar-cell' }, h('span', { class: 'bar' }, h('i', { style: { width: `${(v.total / max) * 100}%` } })), h('span', { class: 's' }, ` ${v.share.toFixed(1)}%`)))),
-        res.byVehicle.length ? h('tr', { class: 'total' }, h('td', {}, `Total – ${formatNumber(res.byVehicle.length)} vehicles`), h('td', {}),
-          h('td', { class: 'num' }, formatNumber(vTot.jobs)), h('td', { class: 'num' }, money(vTot.spares)), h('td', { class: 'num' }, money(vTot.labour)),
-          h('td', { class: 'num' }, money(vTot.total)), h('td', {}, '100%')) : null,
-        res.outside.rows && state.scope !== 'master' ? h('tr', { class: 'sub' }, h('td', { colspan: 2 }, 'No vehicle or not in the vehicle master (not in totals above)'),
-          h('td', { class: 'num' }, formatNumber(res.outside.rows)), h('td', {}), h('td', {}), h('td', { class: 'num' }, money(res.outside.amount)), h('td', {})) : null))));
 
     clear(tbody);
     if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 12, class: 'empty' }, 'No maintenance bills match these filters.')));
@@ -102,11 +82,19 @@ export async function render(outlet) {
     pager(pagerBox, { page: res.page, pages: res.pages, total: res.total, noun: 'bills', go: (p) => { state.page = p; load(); } });
   }
 
-  function openForm(record) {
+  async function copyLast() {
+    const last = await latestEntry('/api/v1/maintenance').catch(() => null);
+    if (!last) { toast('No bill entered yet', 'warn'); return; }
+    openForm(null, { Vehicle_ID: last.Vehicle_ID, Vendor_ID: last.Vendor_ID, Vendor_Name: last.Vendor_ID ? '' : last.Vendor_Name, Work_Category: last.Work_Category, Driver_ID: last.Driver_ID, Bill_Date: last.Bill_Date });
+  }
+
+  function openForm(record, prefill) {
     const rec = record ? { ...record, Vendor_Name: record.Vendor_ID ? '' : record.Vendor_Name, Driver_Name: record.Driver_ID ? '' : record.Driver_Name } : null;
     entryForm({
       title: record ? record.Maintenance_ID : 'maintenance bill',
       record: rec,
+      prefill,
+      sticky: ['Maintenance_Date', 'Bill_Date', 'Bill_No', 'Vendor_ID', 'Vendor_Name', 'Vehicle_ID'],
       fields: [
         { key: 'Maintenance_Date', label: 'Entry date', type: 'date', required: true, value: todayIst() },
         { key: 'Bill_Date', label: 'Bill date', type: 'date' },
@@ -130,6 +118,19 @@ export async function render(outlet) {
           out.textContent = t > 0 ? `Total = ${money(Math.round(t * 100) / 100)}` : '';
         };
         ['Spare_Amount', 'Labour_Amount', 'Other_Amount'].forEach((k) => els[k].addEventListener('input', calc)); calc();
+        if (record) return out;
+        // Fill from past bills: the vehicle's last vendor and odometer.
+        const kmHint = h('div', { class: 's' });
+        els.Odometer_KM.after(kmHint);
+        const hint = async () => {
+          if (!els.Vehicle_ID.value) { kmHint.textContent = ''; return; }
+          const x = await api.get(`/api/v1/maintenance/hints?vehicle=${encodeURIComponent(els.Vehicle_ID.value)}`).catch(() => null);
+          if (!x) return;
+          if (!els.Vendor_ID.value && !els.Vendor_Name.value && x.Vendor_ID) els.Vendor_ID.value = x.Vendor_ID;
+          kmHint.textContent = x.lastKm ? `Last bill odometer ${formatNumber(x.lastKm)} KM` : '';
+        };
+        els.Vehicle_ID.addEventListener('change', hint);
+        if (els.Vehicle_ID.value) hint();
         return out;
       },
       note: 'Total = spares + labour + other. The bill date cannot be after the entry date.',
@@ -171,18 +172,18 @@ export async function render(outlet) {
   const exportBtn = h('button', { class: 'btn' }, 'Export CSV');
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
-    h('header', {}, filters, periodButtons(setRange)),
+    h('header', { class: 'filter-bar' }, filterBar(filters, setRange)),
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Bills', h('small', {}, ' latest entered first')),
       can.manage ? h('button', { class: 'btn', onclick: relink, title: 'Match unlinked bills to the vendor master again' }, 'Link vendors again') : null,
-      exportBtn, can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
+      exportBtn,
+      can.create ? h('button', { class: 'btn', onclick: copyLast, title: 'Open a new bill with the vehicle and vendor of the last one entered' }, 'Copy last entry') : null,
+      can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['ID', 'Entry date', 'Bill date', 'Vehicle no', 'Vehicle type', 'Vendor', 'Work'].map((x) => h('th', {}, x)), h('th', {}, 'Bill no'),
         ['Spares', 'Labour', 'Total'].map((x) => h('th', { class: 'num' }, x)), can.update || can.delete ? h('th', {}, '') : null)),
       tbody)),
     pagerBox,
-    h('h2', { class: 'sec-title' }, 'Maintenance by vehicle – vehicle master vehicles'),
-    vehBox,
-    h('p', { class: 'note' }, 'Entry date is the date the work was entered (the period filters and monthly totals use it); Bill date is the date on the vendor\'s bill. Vendors are linked to the vendor master where the name could be matched; other names are kept as written. Saved in the Maintenance_Transactions sheet.'));
+    h('p', { class: 'note' }, 'Totals by vehicle, vendor and month are in Reports. Entry date is the date the work was entered (the period filters use it); Bill date is the date on the vendor\'s bill. Vendors are linked to the vendor master where the name could be matched; other names are kept as written. Saved in the Maintenance_Transactions sheet.'));
   await load();
 }

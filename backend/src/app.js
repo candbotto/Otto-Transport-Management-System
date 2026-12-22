@@ -25,6 +25,9 @@ const { createFastagService } = require('./modules/fastag/fastag.service');
 const { createFoodService } = require('./modules/food/food.service');
 const { createCleaningService } = require('./modules/cleaning/cleaning.service');
 const { cleaningRoutes } = require('./modules/cleaning/cleaning.routes');
+const { createReportsService } = require('./modules/reports/reports.service');
+const { createDashboardService } = require('./modules/reports/dashboard.service');
+const { reportsRoutes, dashboardRoutes } = require('./modules/reports/reports.routes');
 const { createFuelService } = require('./modules/fuel/fuel.service');
 const { createMaintenanceService } = require('./modules/maintenance/maintenance.service');
 const { fastagRoutes, foodRoutes, fuelRoutes, maintenanceRoutes } = require('./modules/expenses/expense.routes');
@@ -104,6 +107,9 @@ function createApp({
   app.use('/api/v1/fastag', requireUser, fastagRoutes({ service: fastagService }));
   app.use('/api/v1/food', requireUser, foodRoutes({ service: foodService }));
   app.use('/api/v1/cleaning', requireUser, cleaningRoutes({ service: cleaningService }));
+  const services = { trips: tripsService, fuel: fuelService, maintenance: maintenanceService, fastag: fastagService, food: foodService };
+  app.use('/api/v1/reports', requireUser, reportsRoutes({ service: createReportsService({ db, services, clock }) }));
+  app.use('/api/v1/dashboard', requireUser, dashboardRoutes({ service: createDashboardService({ db, services, clock }) }));
 
   app.use(notFound());
   app.use(errorHandler({ logger }));

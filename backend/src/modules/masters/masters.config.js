@@ -32,6 +32,12 @@ const MASTERS = Object.freeze({
       Registration_Date: { type: 'date', notFuture: true },
       Status: STATUS,
       Notes: { type: 'text', max: 500 },
+      // Tank size in litres (a fill above it is flagged in Reports) and document expiry dates (Dashboard alerts).
+      Tank_Capacity: { type: 'number', min: 1, max: 2000 },
+      Insurance_Expiry: { type: 'date' },
+      FC_Expiry: { type: 'date' },
+      Permit_Expiry: { type: 'date' },
+      PUC_Expiry: { type: 'date' },
     },
     // Age in years, worked out from Registration_Date on every save and read.
     computed: { Vehicle_Ageing: (r, today) => yearsBetween(r.Registration_Date, today) },

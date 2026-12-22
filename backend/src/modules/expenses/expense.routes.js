@@ -3,6 +3,7 @@
 const express = require('express');
 const { authorize } = require('../../middleware/authenticate');
 const { ValidationError } = require('../../utils/errors');
+const { entriesOnly } = require('./expense.access');
 
 const metaOf = (req) => ({ userId: req.user.id, requestId: req.id });
 function versionFrom(value) {
@@ -26,7 +27,7 @@ const importOpts = (req) => ({
  */
 function fastagRoutes({ service }) {
   const r = express.Router();
-  r.get('/', authorize('fastag:read'), async (req, res) => { res.json(await service.list(req.query)); });
+  r.get('/', authorize('fastag:read'), async (req, res) => { res.json(entriesOnly(req, await service.list(req.query))); });
   r.post('/import', authorize('fastag:create'), async (req, res) => {
     res.json({ data: await service.importStatement((req.body || {}).rows, importOpts(req)) });
   });
@@ -49,7 +50,7 @@ function fastagRoutes({ service }) {
  */
 function foodRoutes({ service }) {
   const r = express.Router();
-  r.get('/', authorize('food:read'), async (req, res) => { res.json(await service.list(req.query)); });
+  r.get('/', authorize('food:read'), async (req, res) => { res.json(entriesOnly(req, await service.list(req.query))); });
   r.post('/import', authorize('food:manage'), async (req, res) => {
     const { review, ...summary } = await service.importRows((req.body || {}).rows, importOpts(req));
     res.json({ data: { ...summary, reviewRows: review.length } });
@@ -57,6 +58,7 @@ function foodRoutes({ service }) {
   r.post('/import-tab', authorize('food:manage'), async (req, res) => {
     res.json({ data: await service.importFromTab({ dryRun: !(req.body && req.body.dryRun === false), ...metaOf(req) }) });
   });
+  r.get('/hints', authorize('food:read'), async (req, res) => { res.json({ data: await service.hints(req.query) }); });
   r.get('/:id', authorize('food:read'), async (req, res) => { res.json({ data: await service.get(req.params.id) }); });
   r.post('/', authorize('food:create'), async (req, res) => { res.status(201).json({ data: await service.create(req.body, metaOf(req)) }); });
   r.patch('/:id', authorize('food:update'), async (req, res) => {
@@ -78,10 +80,11 @@ function foodRoutes({ service }) {
  */
 function fuelRoutes({ service }) {
   const r = express.Router();
-  r.get('/', authorize('fuel:read'), async (req, res) => { res.json(await service.list(req.query)); });
+  r.get('/', authorize('fuel:read'), async (req, res) => { res.json(entriesOnly(req, await service.list(req.query))); });
   r.post('/import', authorize('fuel:manage'), async (req, res) => {
     res.json({ data: await service.importFromTab({ dryRun: !(req.body && req.body.dryRun === false), ...metaOf(req) }) });
   });
+  r.get('/hints', authorize('fuel:read'), async (req, res) => { res.json({ data: await service.hints(req.query) }); });
   r.post('/', authorize('fuel:create'), async (req, res) => { res.status(201).json({ data: await service.create(req.body, metaOf(req)) }); });
   r.patch('/:id', authorize('fuel:update'), async (req, res) => {
     const body = req.body || {};
@@ -103,13 +106,14 @@ function fuelRoutes({ service }) {
  */
 function maintenanceRoutes({ service }) {
   const r = express.Router();
-  r.get('/', authorize('maintenance:read'), async (req, res) => { res.json(await service.list(req.query)); });
+  r.get('/', authorize('maintenance:read'), async (req, res) => { res.json(entriesOnly(req, await service.list(req.query))); });
   r.post('/import', authorize('maintenance:manage'), async (req, res) => {
     res.json({ data: await service.importFromTab({ dryRun: !(req.body && req.body.dryRun === false), ...metaOf(req) }) });
   });
   r.post('/relink-vendors', authorize('maintenance:manage'), async (req, res) => {
     res.json({ data: await service.relinkVendors({ dryRun: !(req.body && req.body.dryRun === false), ...metaOf(req) }) });
   });
+  r.get('/hints', authorize('maintenance:read'), async (req, res) => { res.json({ data: await service.hints(req.query) }); });
   r.post('/', authorize('maintenance:create'), async (req, res) => { res.status(201).json({ data: await service.create(req.body, metaOf(req)) }); });
   r.patch('/:id', authorize('maintenance:update'), async (req, res) => {
     const body = req.body || {};

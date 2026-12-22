@@ -16,6 +16,8 @@ function versionFrom(value) {
  * /api/v1/trips
  *   GET    /                       filtered, paged list + totals        trips:read
  *   GET    /last?vehicleId=VEH-…   latest trip of a vehicle (next KM)    trips:read
+ *   GET    /day-plan?date&shift    daily sheet: vehicles with usual driver/route, next KM   trips:read
+ *   POST   /day                    { date, shift, entries[] } save the daily sheet          trips:create
  *   GET    /:id                    one trip                              trips:read
  *   POST   /                       create (409 DUPLICATE_TRIP / KM_OVERLAP / CONFIRM_DATE_ORDER)  trips:create
  *   PATCH  /:id                    update { expectedVersion, … }         trips:update
@@ -32,6 +34,14 @@ function tripsRoutes({ tripsService, importer }) {
 
   router.get('/last', authorize('trips:read'), async (req, res) => {
     res.json({ data: await tripsService.lastForVehicle(req.query.vehicleId) });
+  });
+
+  router.get('/day-plan', authorize('trips:read'), async (req, res) => {
+    res.json({ data: await tripsService.dayPlan(req.query) });
+  });
+
+  router.post('/day', authorize('trips:create'), async (req, res) => {
+    res.json({ data: await tripsService.saveDay(req.body || {}, metaOf(req)) });
   });
 
   router.post('/import', authorize('trips:manage'), async (req, res) => {

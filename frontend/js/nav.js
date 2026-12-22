@@ -1,49 +1,89 @@
 /**
- * Menu and routes. A menu item only shows if the user's role has its permission.
- * The five masters share one Masters screen with tabs; `pending` modules open
- * a holding page until their phase is built.
+ * Menu and routes. A menu item only shows if the user's role can open at least one of its tabs.
+ * Related screens are grouped as tabs (like Masters):
+ *   Daily entry – Trips · Cleaning checks · Overtime
+ *   Expenses    – Fuel · Maintenance · FASTag · Food allowance
+ *   Reports     – every cost figure; reports:read = Super Admin and Admin only
+ *   Admin       – Users · Audit log
  */
+const pending = (title, phase) => async () => async (outlet) => (await import('./views/pending.view.js')).render(outlet, { route: { title, pending: phase } });
+const view = (file, fn = 'render') => () => import(`./views/${file}`).then((m) => m[fn]);
+
+export const GROUPS = {
+  daily: {
+    title: 'Daily entry',
+    tabs: [
+      { key: 'trips', label: 'Trips', perm: 'trips:read', load: view('trips.view.js') },
+      { key: 'cleaning', label: 'Cleaning checks', perm: 'cleaning:read', load: view('cleaning.view.js') },
+      { key: 'overtime', label: 'Overtime', perm: 'overtime:read', load: pending('Overtime', 'Phase 5') },
+    ],
+  },
+  expenses: {
+    title: 'Expenses',
+    tabs: [
+      { key: 'fuel', label: 'Fuel', perm: 'fuel:read', load: view('fuel.view.js') },
+      { key: 'maintenance', label: 'Maintenance', perm: 'maintenance:read', load: view('maintenance.view.js') },
+      { key: 'fastag', label: 'FASTag', perm: 'fastag:read', load: view('fastag.view.js') },
+      { key: 'food', label: 'Food allowance', perm: 'food:read', load: view('food.view.js') },
+    ],
+  },
+  reports: {
+    title: 'Reports',
+    tabs: [
+      { key: 'costs', label: 'Cost summary', perm: 'reports:read', load: view('reports.view.js', 'renderCosts') },
+      { key: 'fuel', label: 'Fuel', perm: 'reports:read', load: view('reports.view.js', 'renderFuel') },
+      { key: 'maintenance', label: 'Maintenance', perm: 'reports:read', load: view('reports.view.js', 'renderMaintenance') },
+      { key: 'fastag', label: 'FASTag', perm: 'reports:read', load: view('reports.view.js', 'renderFastag') },
+      { key: 'food', label: 'Food allowance', perm: 'reports:read', load: view('reports.view.js', 'renderFood') },
+      { key: 'cleaning', label: 'Cleaning amount', perm: 'reports:read', load: view('cleaning.report.js', 'renderCleaningAmount') },
+    ],
+  },
+  admin: {
+    title: 'Admin',
+    tabs: [
+      { key: 'users', label: 'Users', perm: 'users:read', load: view('users.view.js') },
+      { key: 'audit', label: 'Audit log', perm: 'audit:read', load: pending('Audit log', 'Phase 7') },
+    ],
+  },
+};
+
+const anyTab = (g) => GROUPS[g].tabs.map((t) => t.perm);
+
 export const NAV = [
   { name: 'dashboard', label: 'Dashboard', icon: 'home', perm: 'dashboard:read' },
-  // One menu item; Vehicles, Drivers, Routes, Vendors and Fuel cards are tabs inside it.
+  { name: 'daily', label: 'Daily entry', icon: 'trip', perms: anyTab('daily') },
+  { name: 'expenses', label: 'Expenses', icon: 'fuel', perms: anyTab('expenses') },
   { name: 'masters', label: 'Masters', icon: 'database', perm: 'vehicles:read' },
-  { section: 'Operations' },
-  { name: 'trips', label: 'Trips', icon: 'trip', perm: 'trips:read' },
-  { name: 'fuel', label: 'Fuel', icon: 'fuel', perm: 'fuel:read' },
-  { name: 'maintenance', label: 'Maintenance', icon: 'wrench', perm: 'maintenance:read' },
-  { name: 'fastag', label: 'FASTag', icon: 'tag', perm: 'fastag:read' },
-  { name: 'food', label: 'Food allowance', icon: 'food', perm: 'food:read' },
-  { name: 'cleaning', label: 'Cleaning', icon: 'clean', perm: 'cleaning:read' },
-  { name: 'overtime', label: 'Overtime', icon: 'clock', perm: 'overtime:read', pending: 'Phase 5' },
   { name: 'approvals', label: 'Approvals', icon: 'check', perm: 'approvals:read', pending: 'Phase 4' },
-  { name: 'reports', label: 'Reports', icon: 'chart', perm: 'reports:read', pending: 'Phase 6' },
-  { section: 'Administration' },
-  { name: 'users', label: 'Users', icon: 'users', perm: 'users:read' },
-  { name: 'audit', label: 'Audit log', icon: 'shield', perm: 'audit:read', pending: 'Phase 7' },
+  { name: 'reports', label: 'Reports', icon: 'chart', perm: 'reports:read' },
+  { name: 'admin', label: 'Admin', icon: 'users', perms: anyTab('admin') },
 ];
 
+// Old addresses (#/trips, #/fuel …) open the same screen in its group.
+const MOVED = {
+  trips: 'daily/trips', cleaning: 'daily/cleaning', overtime: 'daily/overtime',
+  fuel: 'expenses/fuel', maintenance: 'expenses/maintenance', fastag: 'expenses/fastag', food: 'expenses/food',
+  users: 'admin/users', audit: 'admin/audit',
+};
+
 export function buildRoutes() {
+  const redirect = (to) => async () => ({ render: () => { window.location.replace(`#/${to}`); } });
   const routes = {
     dashboard: { title: 'Dashboard', perm: 'dashboard:read', view: () => import('./views/dashboard.view.js') },
-    users: { title: 'Users', perm: 'users:read', view: () => import('./views/users.view.js') },
-    trips: { title: 'Trips', perm: 'trips:read', view: () => import('./views/trips.view.js') },
-    fuel: { title: 'Fuel', perm: 'fuel:read', view: () => import('./views/fuel.view.js') },
-    maintenance: { title: 'Maintenance', perm: 'maintenance:read', view: () => import('./views/maintenance.view.js') },
-    fastag: { title: 'FASTag', perm: 'fastag:read', view: () => import('./views/fastag.view.js') },
-    food: { title: 'Food allowance', perm: 'food:read', view: () => import('./views/food.view.js') },
-    cleaning: { title: 'Cleaning', perm: 'cleaning:read', view: () => import('./views/cleaning.view.js') },
     'account/password': { title: 'Change password', view: () => import('./views/password.view.js') },
     masters: { title: 'Masters', perm: 'vehicles:read', view: () => import('./views/masters.view.js') },
+    approvals: { title: 'Approvals', perm: 'approvals:read', pending: 'Phase 4', view: () => import('./views/pending.view.js') },
   };
+  for (const [g, def] of Object.entries(GROUPS)) {
+    const perm = def.tabs.map((t) => t.perm);
+    routes[g] = { title: def.title, group: g, perms: perm, view: () => import('./views/group.view.js') };
+    for (const t of def.tabs) routes[`${g}/${t.key}`] = { title: def.title, group: g, perm: t.perm, view: () => import('./views/group.view.js') };
+  }
+  for (const [from, to] of Object.entries(MOVED)) routes[from] = { title: '', view: redirect(to) };
   // #/masters/vehicles … open the Masters screen on that tab; the old #/vehicles … links still work.
   for (const [key, perm] of [['vehicles', 'vehicles'], ['drivers', 'drivers'], ['routes', 'routes'], ['vendors', 'vendors'], ['fuel-cards', 'fuelCards']]) {
     routes[`masters/${key}`] = { title: 'Masters', perm: `${perm}:read`, view: () => import('./views/masters.view.js') };
-    routes[key] = { title: 'Masters', perm: `${perm}:read`, view: async () => ({ render: () => { window.location.replace(`#/masters/${key}`); } }) };
-  }
-  for (const item of NAV) {
-    if (item.pending) {
-      routes[item.name] = { title: item.label, perm: item.perm, pending: item.pending, view: () => import('./views/pending.view.js') };
-    }
+    routes[key] = { title: 'Masters', perm: `${perm}:read`, view: redirect(`masters/${key}`) };
   }
   return routes;
 }

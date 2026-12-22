@@ -290,3 +290,22 @@ test('food: tab import reads all date styles, keeps employee numbers, gives driv
   assert.equal((await food.list({ driverKey: 'TESTONE' })).total, 2);
   assert.equal(sheets.tabs.get('Food_Import_Review').length, 3);
 });
+
+test('food: link entries to the Driver master by employee no, then exact name', async () => {
+  const { createFakeSheets: mk } = require('./helpers/fakeSheets');
+  const sheets = mk({
+    Counters: [getTab('counters').columns], Audit_Log: [getTab('auditLog').columns],
+    Driver_Master: [W('drivers'), row('drivers', { Driver_ID: 'DRV-9001', Employee_ID: '9001', Driver_Name: 'TEST DRIVER ONE' }), row('drivers', { Driver_ID: 'DRV-9002', Driver_Name: 'TEST TWIN' }), row('drivers', { Driver_ID: 'DRV-9003', Driver_Name: 'Test Twin' })],
+    Vehicle_Master: [W('vehicles')], Trip_Transactions: [W('trips')],
+    Food_Allowance: [W('food'),
+      row('food', { Food_ID: 'FOD-1', Allowance_Date: '2026-12-01', Driver_Name: 'whatever', Employee_No: '9001', Allowance_Amount: 100 }),
+      row('food', { Food_ID: 'FOD-2', Allowance_Date: '2026-12-01', Driver_Name: 'test.driver one', Allowance_Amount: 100 }),
+      row('food', { Food_ID: 'FOD-3', Allowance_Date: '2026-12-01', Driver_Name: 'TEST TWIN', Allowance_Amount: 100 })],
+  });
+  const db = createDb({ client: sheets, clock: () => NOW });
+  const svc = createFoodService({ db, clock: () => NOW });
+  const r = await svc.linkDrivers({ dryRun: false, ...ctx });
+  assert.deepEqual([r.byEmpNo, r.byName, r.notLinked], [1, 1, 1]); // two drivers named TEST TWIN → not linked
+  const rows = (await db.repo('food').findAll()).map((x) => x.Driver_ID);
+  assert.deepEqual(rows, ['DRV-9001', 'DRV-9001', '']);
+});

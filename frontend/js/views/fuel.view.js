@@ -3,17 +3,17 @@ import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
 import {
-  money, monthStart, pager, downloadCsv, toast, periodButtons, autoLatestMonth, entryForm,
+  money, monthStart, pager, downloadCsv, toast, autoLatestMonth, entryForm, filterBar, latestEntry,
 } from './expense.parts.js';
 
-/** Fuel: fuel by vehicle (vehicle master by default), fills list, add / edit a fill. */
+/** Fuel: fills list with add / edit. Cost totals are in Reports (Super Admin / Admin). */
 export async function render(outlet) {
   const can = { create: auth.can('fuel:create'), update: auth.can('fuel:update'), delete: auth.can('fuel:delete') };
   const [vehicles, drivers, vendors, cards] = await Promise.all([
     api.get('/api/v1/vehicles').catch(() => []), api.get('/api/v1/drivers?active=1').catch(() => []),
     api.get('/api/v1/vendors').catch(() => []), api.get('/api/v1/fuel-cards').catch(() => []),
   ]);
-  const state = { from: monthStart(), to: todayIst(), vehicle: '', vtype: '', product: '', scope: 'master', q: '', page: 1 };
+  const state = { from: monthStart(), to: todayIst(), vehicle: '', vtype: '', product: '', scope: 'all', q: '', page: 1 };
 
   const change = (key) => (e) => { state[key] = e.target.value.trim(); state.page = 1; load(); };
   let t;
@@ -23,14 +23,13 @@ export async function render(outlet) {
     h('label', {}, h('b', {}, 'From '), h('input', { type: 'date', id: 'f-from', value: state.from, 'aria-label': 'From date', onchange: change('from') })),
     h('label', {}, h('b', {}, 'To '), h('input', { type: 'date', id: 'f-to', value: state.to, 'aria-label': 'To date', onchange: change('to') })),
     h('select', { 'aria-label': 'Vehicles', onchange: change('scope') },
-      h('option', { value: 'master' }, 'Vehicle master only'), h('option', { value: 'all' }, 'All vehicles and generator'), h('option', { value: 'outside' }, 'Only not in the master')),
+      h('option', { value: 'all' }, 'All vehicles and generator'), h('option', { value: 'master' }, 'Vehicle master only'), h('option', { value: 'outside' }, 'Only not in the master')),
     h('select', { 'aria-label': 'Vehicle', onchange: change('vehicle'), id: 'f-vehicle' }, h('option', { value: '' }, 'Every vehicle'),
       vehicles.map((v) => h('option', { value: v.Vehicle_ID }, v.Vehicle_No))),
     typeSel,
     productSel,
     h('input', { type: 'search', placeholder: 'Search bill no, bunk, remarks…', 'aria-label': 'Search', oninput: (e) => { clearTimeout(t); t = setTimeout(() => change('q')(e), 400); } }));
 
-  const vehBox = h('div');
   const tbody = h('tbody');
   const pagerBox = h('div', { class: 'pager' });
   const busy = h('div', { class: 'progress', hidden: true }, h('i'));
@@ -59,7 +58,6 @@ export async function render(outlet) {
     const s = res.summary;
     if (productSel.options.length === 1) s.products.forEach((p) => productSel.appendChild(h('option', { value: p }, p)));
     if (typeSel.options.length === 1) (s.vehicleTypes || []).forEach((t) => typeSel.appendChild(h('option', { value: t }, t)));
-    drawFuelByVehicle(res.fuelByVehicle || []);
     clear(tbody);
     if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 11, class: 'empty' }, 'No fuel fills match these filters.')));
     for (const r of res.data) {
@@ -82,46 +80,23 @@ export async function render(outlet) {
     pager(pagerBox, { page: res.page, pages: res.pages, total: res.total, noun: 'fills', go: (p) => { state.page = p; load(); } });
   }
 
-  const pretty = (p) => ({ DIESEL: 'Diesel', PETROL: 'Petrol', ADBLUE: 'AdBlue', COOLANT: 'Coolant', OIL: 'Oil', LPG: 'LPG', 'DISTILLED WATER': 'Distilled water' }[p] || p);
-  function drawFuelByVehicle(list) {
-    const max = Math.max(1, ...list.map((v) => v.amount));
-    const sum = (f) => Math.round(list.reduce((a, v) => a + f(v), 0) * 100) / 100;
-    const qtyCell = (x) => (x.litres ? [formatNumber(x.litres), h('div', { class: 's' }, money(x.amount))] : h('span', { class: 's' }, '—'));
-    const extras = [['coolant', 'Coolant (L)'], ['oil', 'Oil (L)'], ['water', 'Distilled water (L)']];
-    mount(vehBox, h('div', { class: 'tbl-wrap' }, h('table', { class: 'fuel-veh' },
-      h('thead', {}, h('tr', {},
-        h('th', {}, 'Vehicle no'), h('th', {}, 'Vehicle type'), h('th', {}, 'Fuel type'),
-        h('th', { class: 'num' }, 'Fuel (L)'), h('th', { class: 'num' }, 'Fuel expense'),
-        h('th', { class: 'num' }, 'AdBlue (L)'), h('th', { class: 'num' }, 'AdBlue amount'),
-        extras.map(([, label]) => h('th', { class: 'num' }, label)),
-        h('th', { class: 'num' }, 'Overall expense'), h('th', {}, 'Share %'))),
-      h('tbody', {},
-        list.length ? null : h('tr', {}, h('td', { colspan: 12, class: 'empty' }, 'No fills for vehicle master vehicles in this period.')),
-        list.map((v) => h('tr', {},
-          h('td', {}, h('button', { class: 'link', title: 'Show this vehicle only', onclick: () => { state.vehicle = v.Vehicle_ID; document.getElementById('f-vehicle').value = v.Vehicle_ID; state.page = 1; load(); } }, h('b', {}, v.Vehicle_No))),
-          h('td', {}, v.Vehicle_Type || h('span', { class: 's' }, '—')),
-          h('td', {}, v.Fuel_Type ? h('span', { class: `prod-chip ${v.Fuel_Type.toLowerCase()}`, title: v.fuelTypeFrom === 'fills' ? 'Not set in the vehicle master – taken from the fills' : 'From the vehicle master' }, pretty(v.Fuel_Type)) : h('span', { class: 's' }, '—')),
-          h('td', { class: 'num' }, v.fuelLitres ? [formatNumber(v.fuelLitres), h('div', { class: 's' }, `${formatNumber(v.fuelFills)} fills`)] : h('span', { class: 's' }, '—')),
-          h('td', { class: 'num' }, v.fuelAmount ? money(v.fuelAmount) : h('span', { class: 's' }, '—')),
-          h('td', { class: 'num' }, v.adblue.litres ? formatNumber(v.adblue.litres) : h('span', { class: 's' }, '—')),
-          h('td', { class: 'num' }, v.adblue.amount ? money(v.adblue.amount) : h('span', { class: 's' }, '—')),
-          extras.map(([k]) => h('td', { class: 'num' }, qtyCell(v[k]))),
-          h('td', { class: 'num' }, h('b', {}, money(v.amount))),
-          h('td', { class: 'bar-cell' }, h('span', { class: 'bar' }, h('i', { style: { width: `${(v.amount / max) * 100}%` } })), h('span', { class: 's' }, ` ${v.share.toFixed(1)}%`)))),
-        list.length ? h('tr', { class: 'total' },
-          h('td', {}, `Total – ${formatNumber(list.length)} vehicles`), h('td', {}), h('td', {}),
-          h('td', { class: 'num' }, formatNumber(sum((v) => v.fuelLitres))), h('td', { class: 'num' }, money(sum((v) => v.fuelAmount))),
-          h('td', { class: 'num' }, formatNumber(sum((v) => v.adblue.litres))), h('td', { class: 'num' }, money(sum((v) => v.adblue.amount))),
-          extras.map(([k]) => h('td', { class: 'num' }, formatNumber(sum((v) => v[k].litres)))),
-          h('td', { class: 'num' }, money(sum((v) => v.amount))), h('td', {}, '100%')) : null))));
+  const PRODUCTS = [['DIESEL', 'Diesel'], ['PETROL', 'Petrol'], ['ADBLUE', 'AdBlue'], ['COOLANT', 'Coolant'], ['OIL', 'Oil'], ['DISTILLED WATER', 'Distilled water'], ['LPG', 'LPG']];
+  async function copyLast() {
+    const last = await latestEntry('/api/v1/fuel').catch(() => null);
+    if (!last) { toast('No fill entered yet', 'warn'); return; }
+    openForm(null, {
+      Vehicle_ID: last.Vehicle_ID, Product_Type: last.Product_Type, Rate_Per_Unit: last.Rate_Per_Unit,
+      Vendor_ID: last.Vendor_ID, Bunk_Vendor_Name: last.Vendor_ID ? '' : last.Bunk_Vendor_Name, Driver_ID: last.Driver_ID, Fuel_Card_ID: last.Fuel_Card_ID,
+    });
   }
 
-  const PRODUCTS = [['DIESEL', 'Diesel'], ['PETROL', 'Petrol'], ['ADBLUE', 'AdBlue'], ['COOLANT', 'Coolant'], ['OIL', 'Oil'], ['DISTILLED WATER', 'Distilled water'], ['LPG', 'LPG']];
-  function openForm(record) {
+  function openForm(record, prefill) {
     const rec = record ? { ...record, Driver_Name: record.Driver_ID ? '' : record.Driver_Name, Bunk_Vendor_Name: record.Vendor_ID ? '' : record.Bunk_Vendor_Name } : null;
     entryForm({
       title: record ? record.Fuel_ID : 'fuel fill',
       record: rec,
+      prefill,
+      sticky: ['Transaction_Date', 'Vendor_ID', 'Bunk_Vendor_Name', 'Product_Type', 'Rate_Per_Unit'],
       fields: [
         { key: 'Transaction_Date', label: 'Date', type: 'date', required: true, value: todayIst() },
         { key: 'Vehicle_ID', label: 'Vehicle no', type: 'select', required: true, options: vehicles.filter((v) => v.Status !== 'Inactive').map((v) => [v.Vehicle_ID, `${v.Vehicle_No}${v.Vehicle_Type ? ` · ${v.Vehicle_Type}` : ''}`]), missingLabel: (r) => r.Vehicle_No },
@@ -132,18 +107,41 @@ export async function render(outlet) {
         { key: 'Vendor_ID', label: 'Bunk', type: 'select', options: vendors.filter((v) => /fuel/i.test(v.Vendor_Category || '')).concat(vendors.filter((v) => !/fuel/i.test(v.Vendor_Category || ''))).map((v) => [v.Vendor_ID, v.Vendor_Name]), emptyLabel: '— Not in vendor master —', missingLabel: (r) => r.Bunk_Vendor_Name },
         { key: 'Bunk_Vendor_Name', label: 'Bunk name (if not in the list)', upper: true, max: 100 },
         { key: 'Driver_ID', label: 'Driver', type: 'select', options: drivers.map((d) => [d.Driver_ID, d.Driver_Name]), missingLabel: (r) => r.Driver_Name },
-        { key: 'Odometer_KM', label: 'Odometer KM', type: 'number', step: '1' },
+        { key: 'Odometer_KM', label: 'Odometer KM', type: 'number', step: '1', required: !record, hint: '' },
         { key: 'Invoice_Receipt_No', label: 'Bill no', max: 40 },
         { key: 'Fuel_Card_ID', label: 'Fuel card', type: 'select', options: cards.map((c) => [c.Card_ID, `${c.Card_Reference || c.Card_ID}${c.Vehicle_No ? ` · ${c.Vehicle_No}` : ''}`]) },
         { key: 'Remarks', label: 'Remarks', type: 'textarea', wide: true },
       ],
       extra: (els) => {
         const out = h('div', { class: 's' });
+        const kmHint = h('div', { class: 's' });
+        els.Odometer_KM.after(kmHint);
         const calc = () => {
           const q = Number(els.Quantity.value); const r = Number(els.Rate_Per_Unit.value);
           out.textContent = q > 0 && r > 0 ? `Rate × litres = ${money(Math.round(q * r * 100) / 100)}` : '';
         };
         els.Quantity.addEventListener('input', calc); els.Rate_Per_Unit.addEventListener('input', calc); calc();
+        if (record) return out;
+        // Fill from past fills: vehicle → usual bunk, driver, last KM; bunk + product → latest rate.
+        let rateTouched = Boolean(els.Rate_Per_Unit.value);
+        els.Rate_Per_Unit.addEventListener('input', () => { rateTouched = true; });
+        const hint = async (fromVehicle) => {
+          const q = new URLSearchParams({ vehicle: els.Vehicle_ID.value, vendor: els.Vendor_ID.value, bunk: els.Bunk_Vendor_Name.value, product: els.Product_Type.value });
+          const x = await api.get(`/api/v1/fuel/hints?${q}`).catch(() => null);
+          if (!x) return;
+          if (fromVehicle) {
+            if (!els.Vendor_ID.value && !els.Bunk_Vendor_Name.value && x.Vendor_ID) els.Vendor_ID.value = x.Vendor_ID;
+            if (!els.Driver_ID.value && x.Driver_ID) els.Driver_ID.value = x.Driver_ID;
+            kmHint.textContent = x.lastKm ? `Last odometer ${formatNumber(x.lastKm)} KM on ${formatDate(x.lastKmDate)}` : 'No earlier odometer for this vehicle.';
+            if (!els.Vendor_ID.value || x.Vendor_ID === els.Vendor_ID.value) return hint(false);
+          }
+          if (!rateTouched && x.rate) { els.Rate_Per_Unit.value = String(x.rate); calc(); out.textContent += `  ·  rate from ${x.rateFrom === 'bunk' ? 'this bunk' : 'the latest fill'} on ${formatDate(x.rateDate)}`; }
+          return null;
+        };
+        els.Vehicle_ID.addEventListener('change', () => hint(true));
+        els.Vendor_ID.addEventListener('change', () => hint(false));
+        els.Product_Type.addEventListener('change', () => { rateTouched = false; hint(false); });
+        if (els.Vehicle_ID.value) hint(true); else hint(false);
         return out;
       },
       note: 'The same vehicle, date, bill no, litres and amount cannot be entered twice.',
@@ -175,17 +173,17 @@ export async function render(outlet) {
   const exportBtn = h('button', { class: 'btn' }, 'Export CSV');
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
-    h('header', {}, filters, periodButtons(setRange)),
+    h('header', { class: 'filter-bar' }, filterBar(filters, setRange)),
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Fills', h('small', {}, ' latest entered first')),
-      exportBtn, can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
+      exportBtn,
+      can.create ? h('button', { class: 'btn', onclick: copyLast, title: 'Open a new fill with the details of the last one entered' }, 'Copy last entry') : null,
+      can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['ID', 'Date', 'Vehicle', 'Vehicle type', 'Bunk', 'Product'].map((x) => h('th', {}, x)),
         ['Litres', 'Rate', 'Amount', 'KM'].map((x) => h('th', { class: 'num' }, x)), h('th', {}, 'Bill no'), can.update || can.delete ? h('th', {}, '') : null)),
       tbody)),
     pagerBox,
-    h('h2', { class: 'sec-title' }, 'Fuel by vehicle – vehicle master vehicles'),
-    vehBox,
-    h('p', { class: 'note' }, 'The vehicle table counts vehicles in the vehicle master only. Saved in the Fuel_Transactions sheet.'));
+    h('p', { class: 'note' }, 'Saved in the Fuel_Transactions sheet. Fuel totals by vehicle, product, bunk and month are in Reports.'));
   await load();
 }

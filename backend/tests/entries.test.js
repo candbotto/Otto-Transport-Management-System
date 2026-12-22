@@ -35,14 +35,14 @@ function setup() {
 
 test('fuel add entry: amount worked out, snapshots, duplicates refused, edit keeps amount right', async () => {
   const { fuel } = setup();
-  const base = { Transaction_Date: '2026-12-20', Vehicle_ID: 'VEH-9001', Vendor_ID: 'VEN-9001', Driver_ID: 'DRV-9001', Product_Type: 'Diesel', Quantity: 50, Rate_Per_Unit: 92.5, Invoice_Receipt_No: 'b1' };
+  const base = { Transaction_Date: '2026-12-20', Vehicle_ID: 'VEH-9001', Vendor_ID: 'VEN-9001', Driver_ID: 'DRV-9001', Product_Type: 'Diesel', Quantity: 50, Rate_Per_Unit: 92.5, Invoice_Receipt_No: 'b1', Odometer_KM: 12000 };
   const f = await fuel.create(base, ctx);
   assert.deepEqual([f.Total_Amount, f.Vehicle_No, f.Vehicle_Type, f.Bunk_Vendor_Name, f.Driver_Name, f.Product_Type, f.Invoice_Receipt_No], [4625, 'TEST 09 AB 0001', 'Bus', 'TEST BUNK', 'TESTDRIVER ONE', 'DIESEL', 'b1']);
   await assert.rejects(fuel.create(base, ctx), { code: 'DUPLICATE_ENTRY' });
   await assert.rejects(fuel.create({ ...base, Invoice_Receipt_No: 'b2', Total_Amount: 5000 }, ctx), (e) => Boolean(fields(e).Total_Amount));
   await assert.rejects(fuel.create({ ...base, Quantity: 600 }, ctx), (e) => Boolean(fields(e).Quantity));
   await assert.rejects(fuel.create({ ...base, Product_Type: 'Water' }, ctx), (e) => Boolean(fields(e).Product_Type));
-  await assert.rejects(fuel.create({ Transaction_Date: '2026-12-30' }, ctx), (e) => Boolean(fields(e).Transaction_Date && fields(e).Vehicle_ID && fields(e).Quantity));
+  await assert.rejects(fuel.create({ Transaction_Date: '2026-12-30' }, ctx), (e) => Boolean(fields(e).Transaction_Date && fields(e).Vehicle_ID && fields(e).Quantity && fields(e).Odometer_KM));
   const typed = await fuel.create({ ...base, Vendor_ID: undefined, Bunk_Vendor_Name: 'other bunk', Invoice_Receipt_No: 'b3' }, ctx);
   assert.equal(typed.Bunk_Vendor_Name, 'OTHER BUNK');
   const e = await fuel.update(f.Fuel_ID, { Quantity: 40, expectedVersion: 1 }, ctx);
@@ -78,9 +78,19 @@ test('fastag add entry: positive amount typed, refunds stored negative, repeats 
 
 test('lists: sort=entered puts the latest entered first, whatever the date', async () => {
   const { fuel } = setup();
-  const base = { Vehicle_ID: 'VEH-9001', Product_Type: 'DIESEL', Quantity: 10, Rate_Per_Unit: 90 };
+  const base = { Vehicle_ID: 'VEH-9001', Product_Type: 'DIESEL', Quantity: 10, Rate_Per_Unit: 90, Odometer_KM: 5000 };
   await fuel.create({ ...base, Transaction_Date: '2026-12-20', Invoice_Receipt_No: 'A' }, ctx);
   await fuel.create({ ...base, Transaction_Date: '2026-11-01', Invoice_Receipt_No: 'B' }, ctx); // older date, entered later
   assert.deepEqual((await fuel.list({ scope: 'all', sort: 'entered' })).data.map((r) => r.Invoice_Receipt_No), ['B', 'A']);
   assert.deepEqual((await fuel.list({ scope: 'all' })).data.map((r) => r.Invoice_Receipt_No), ['A', 'B']);
+});
+
+test('hints: fuel rate from the bunk, usual bunk and last KM; maintenance last vendor', async () => {
+  const { fuel, mnt } = setup();
+  await fuel.create({ Transaction_Date: '2026-12-10', Vehicle_ID: 'VEH-9001', Vendor_ID: 'VEN-9001', Driver_ID: 'DRV-9001', Product_Type: 'DIESEL', Quantity: 20, Rate_Per_Unit: 91.25, Odometer_KM: 15000 }, ctx);
+  const h = await fuel.hints({ vehicle: 'VEH-9001' });
+  assert.deepEqual([h.Vendor_ID, h.Driver_ID, h.lastKm, h.rate, h.rateFrom], ['VEN-9001', 'DRV-9001', 15000, 91.25, 'bunk']);
+  assert.equal((await fuel.hints({ vendor: 'VEN-9001', product: 'PETROL' })).rate, undefined);
+  await mnt.create({ Maintenance_Date: '2026-12-11', Vehicle_ID: 'VEH-9001', Vendor_ID: 'VEN-9001', Work_Description: 'Test', Labour_Amount: 100, Odometer_KM: 15100 }, ctx);
+  assert.deepEqual(await mnt.hints({ vehicle: 'VEH-9001' }), { Vendor_ID: 'VEN-9001', Vendor_Name: 'TEST BUNK', lastKm: 15100, lastDate: '2026-12-11' });
 });

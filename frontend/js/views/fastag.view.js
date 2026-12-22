@@ -3,7 +3,7 @@ import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
 import {
-  money, monthStart, vehicleTable, pager, downloadCsv, toast, periodButtons, autoLatestMonth, entryForm,
+  money, monthStart, pager, downloadCsv, toast, autoLatestMonth, entryForm, filterBar, latestEntry,
 } from './expense.parts.js';
 
 const STATUSES = ['Toll', 'Toll correction', 'Tag fee', 'Recharge', 'Balance transfer'];
@@ -15,7 +15,7 @@ const ENTRY_TYPES = ['Toll', 'Tag fee', 'Toll correction', 'Recharge'];
 export async function render(outlet) {
   const can = { create: auth.can('fastag:create'), update: auth.can('fastag:update'), delete: auth.can('fastag:delete') };
   const vehicles = await api.get('/api/v1/vehicles').catch(() => []);
-  const state = { from: monthStart(), to: todayIst(), vehicle: '', status: '', scope: 'master', q: '', page: 1 };
+  const state = { from: monthStart(), to: todayIst(), vehicle: '', status: '', scope: 'all', q: '', page: 1 };
 
   const change = (key) => (e) => { state[key] = e.target.value.trim(); state.page = 1; load(); };
   let t;
@@ -23,14 +23,13 @@ export async function render(outlet) {
     h('label', {}, h('b', {}, 'From '), h('input', { type: 'date', id: 'f-from', value: state.from, 'aria-label': 'From date', onchange: change('from') })),
     h('label', {}, h('b', {}, 'To '), h('input', { type: 'date', id: 'f-to', value: state.to, 'aria-label': 'To date', onchange: change('to') })),
     h('select', { 'aria-label': 'Vehicles', onchange: change('scope') },
-      h('option', { value: 'master' }, 'Vehicle master only'), h('option', { value: 'all' }, 'All vehicles on the statement'),
+      h('option', { value: 'all' }, 'All vehicles'), h('option', { value: 'master' }, 'Vehicle master only'),
       h('option', { value: 'outside' }, 'Only vehicles not in the master')),
     h('select', { 'aria-label': 'Vehicle', onchange: change('vehicle'), id: 'f-vehicle' }, h('option', { value: '' }, 'Every vehicle'),
       vehicles.map((v) => h('option', { value: v.Vehicle_ID }, v.Vehicle_No))),
     h('select', { 'aria-label': 'Type', onchange: change('status') }, h('option', { value: '' }, 'All types'), STATUSES.map((s) => h('option', { value: s }, s))),
     h('input', { type: 'search', placeholder: 'Search plaza, reference…', 'aria-label': 'Search', oninput: (e) => { clearTimeout(t); t = setTimeout(() => change('q')(e), 400); } }));
 
-  const vehBox = h('div');
   const tbody = h('tbody');
   const pagerBox = h('div', { class: 'pager' });
   const busy = h('div', { class: 'progress', hidden: true }, h('i'));
@@ -59,10 +58,6 @@ export async function render(outlet) {
 
   function draw(res) {
     const s = res.summary;
-    vehicleTable(vehBox, {
-      list: res.byVehicle, outside: res.outside, countLabel: 'Crossings', showOutside: state.scope !== 'master',
-      onPick: (id) => { state.vehicle = id; document.getElementById('f-vehicle').value = id; state.page = 1; load(); },
-    });
     clear(tbody);
     if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 7, class: 'empty' }, 'No FASTag transactions match these filters.')));
     for (const r of res.data) {
@@ -81,7 +76,14 @@ export async function render(outlet) {
     pager(pagerBox, { page: res.page, pages: res.pages, total: res.total, noun: 'transactions', go: (p) => { state.page = p; load(); } });
   }
 
-  function openForm(record) {
+  async function copyLast() {
+    const last = await latestEntry('/api/v1/fastag').catch(() => null);
+    if (!last) { toast('No transaction entered yet', 'warn'); return; }
+    const type = ['Toll', 'Tag fee', 'Toll correction', 'Recharge'].includes(last.Transaction_Status) ? last.Transaction_Status : 'Toll';
+    openForm(null, { Vehicle_ID: last.Vehicle_ID, Transaction_Status: type, Plaza_Name: last.Plaza_Name, Plaza_Location: last.Plaza_Location, Amount: Math.abs(Number(last.Toll_Amount) || 0) || '', FASTag_Card_ID: last.FASTag_Card_ID });
+  }
+
+  function openForm(record, prefill) {
     const when = record ? String(record.Transaction_Date || '') : '';
     const rec = record ? {
       ...record, Transaction_Date: when.slice(0, 10), Transaction_Time: when.slice(11, 16) === '00:00' ? '' : when.slice(11, 16),
@@ -90,6 +92,8 @@ export async function render(outlet) {
     entryForm({
       title: record ? record.FASTag_Transaction_ID : 'FASTag transaction',
       record: rec,
+      prefill,
+      sticky: ['Transaction_Date', 'Vehicle_ID', 'Transaction_Status', 'FASTag_Card_ID'],
       fields: [
         { key: 'Transaction_Date', label: 'Date', type: 'date', required: true, value: todayIst() },
         { key: 'Transaction_Time', label: 'Time', type: 'time' },
@@ -132,16 +136,16 @@ export async function render(outlet) {
   const exportBtn = h('button', { class: 'btn' }, 'Export CSV');
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
-    h('header', {}, filters, periodButtons(setRange)),
+    h('header', { class: 'filter-bar' }, filterBar(filters, setRange)),
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Transactions', h('small', {}, ' latest entered first')),
-      exportBtn, can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
+      exportBtn,
+      can.create ? h('button', { class: 'btn', onclick: copyLast, title: 'Open a new transaction with the vehicle, plaza and amount of the last one entered' }, 'Copy last entry') : null,
+      can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Date', 'Vehicle', 'Plaza', 'Type'].map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'), h('th', {}, 'Reference'), can.update || can.delete ? h('th', {}, '') : null)),
       tbody)),
     pagerBox,
-    h('h2', { class: 'sec-title' }, 'Expense by vehicle'),
-    vehBox,
-    h('p', { class: 'note' }, 'Amount: money spent is positive, money received (recharges, refunds) negative. FASTag expense = tolls + toll corrections + tag fees; recharges and transfers between tags are not counted. Saved in the FASTag_Transactions sheet.'));
+    h('p', { class: 'note' }, 'FASTag totals by vehicle are in Reports. Amount: money spent is positive, money received (recharges, refunds) negative. FASTag expense = tolls + toll corrections + tag fees; recharges and transfers between tags are not counted. Saved in the FASTag_Transactions sheet.'));
   await load();
 }

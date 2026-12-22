@@ -219,6 +219,62 @@ function createFoodService({ db, clock = () => new Date() }) {
       return present(r);
     },
 
+    /**
+     * Values to fill the form: the vehicle and route the driver drove that day (from Trips),
+     * the driver's employee number, and the amount of the driver's last entry.
+     */
+    /**
+     * One-time cleanup: links entries that have no Driver_ID to the Driver master –
+     * first by employee number (Employee_No = Employee_ID), then by exact name (spaces, dots and case ignored)
+     * when only one driver has that name. The name as written stays in Driver_Name.
+     */
+    async linkDrivers({ dryRun = true, ...ctx } = {}) {
+      const drivers = await db.repo('drivers').findAll();
+      const byEmp = new Map(); const byName = new Map();
+      for (const d of drivers) {
+        const e = collapse(d.Employee_ID).toUpperCase();
+        if (e) byEmp.set(e, byEmp.has(e) ? null : d);
+        const n = letters(d.Driver_Name);
+        if (n) byName.set(n, byName.has(n) ? null : d);
+      }
+      const counts = { byEmpNo: 0, byName: 0, notLinked: 0 };
+      const res = await repo.bulkPatch(async (active) => {
+        const patches = new Map();
+        for (const r of active) {
+          if (collapse(r.Driver_ID)) continue;
+          const d = byEmp.get(collapse(r.Employee_No).toUpperCase()) || null;
+          const n = d ? null : byName.get(letters(r.Driver_Name)) || null;
+          const hit = d || n;
+          if (!hit) { counts.notLinked += 1; continue; }
+          if (d) counts.byEmpNo += 1; else counts.byName += 1;
+          patches.set(r.Food_ID, { Driver_ID: hit.Driver_ID });
+        }
+        return patches;
+      }, { ...ctx, dryRun, auditNote: { note: 'Link food entries to the Driver master' } });
+      return { ...counts, linked: counts.byEmpNo + counts.byName, changed: res.changed, dryRun };
+    },
+
+    async hints({ date, driver, name } = {}) {
+      const out = {};
+      let drvName = name || '';
+      if (driver) {
+        const d = await db.repo('drivers').findById(driver);
+        if (d) { drvName = d.Driver_Name; out.Employee_No = collapse(d.Employee_ID); }
+      }
+      const day = anyDate(date);
+      if (day && drvName) {
+        const t = (await tripVehicleFinder())(day, drvName);
+        if (t) { out.Vehicle_ID = t.Vehicle_ID; out.Vehicle_No = t.Vehicle_No; out.Route_ID = t.Route_ID || ''; out.Route_Name = t.Route_Name || ''; out.tripId = t.Trip_ID; }
+      }
+      if (drvName) {
+        const key = letters(drvName);
+        const last = (await repo.findAll()).filter((r) => (driver && r.Driver_ID === driver) || letters(r.Driver_Name) === key)
+          .sort((a, b) => String(anyDate(b.Allowance_Date)).localeCompare(String(anyDate(a.Allowance_Date))))[0];
+        if (last) { out.Allowance_Amount = toNum(last.Allowance_Amount); out.Purpose_Of_Work = last.Purpose_Of_Work || ''; }
+      }
+      return out;
+    },
+
     async create(input, ctx = {}) {
       const { data, merged } = await build(input, { creating: true });
       data.Entered_By_User_ID = ctx.userId || '';

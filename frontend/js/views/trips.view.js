@@ -2,7 +2,8 @@ import { h, mount, clear, toast, formatDate, formatNumber, todayIst } from '../c
 import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { dialog, confirmDialog } from '../core/dialog.js';
-import { periodButtons, autoLatestMonth } from './expense.parts.js';
+import { autoLatestMonth, filterBar } from './expense.parts.js';
+import { searchable } from '../core/searchselect.js';
 
 const PAGE = 15;
 const OTHER = '__other__';
@@ -151,23 +152,19 @@ export async function render(outlet) {
       },
     });
   };
-  const select = (label, key, options) => h('select', {
-    'aria-label': label, onchange: (e) => { state[key] = e.target.value; state.page = 1; load(); },
+  const select = (label, key, options, id) => h('select', {
+    id, 'aria-label': label, onchange: (e) => { state[key] = e.target.value; state.page = 1; load(); },
   }, options.map(([v, t]) => h('option', { value: v, selected: state[key] === v }, t)));
 
   const filters = h('div', { class: 'filters trip-filters' },
     h('label', {}, h('b', {}, 'From '), input({ type: 'date', id: 'f-from', 'aria-label': 'From date', max: todayIst() }, 'from')),
     h('label', {}, h('b', {}, 'To '), input({ type: 'date', id: 'f-to', 'aria-label': 'To date', max: todayIst() }, 'to')),
-    select('Vehicle', 'vehicle', [['', 'All vehicles'], ...vehicles.map((v) => [v.Vehicle_ID, v.Vehicle_No])]),
-    h('label', {}, h('b', {}, 'Month '), h('input', { type: 'month', id: 'f-month', 'aria-label': 'Month', max: todayIst().slice(0, 7),
-      onchange: (e) => { if (!e.target.value) return; const [y, m] = e.target.value.split('-').map(Number); setRange(`${e.target.value}-01`, new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)); } })),
+    select('Vehicle', 'vehicle', [['', 'Every vehicle'], ...vehicles.map((v) => [v.Vehicle_ID, v.Vehicle_No])], 'f-vehicle'),
     select('Trip type', 'type', [['', 'All types'], ['Regular Route', 'Regular Route'], ['Other', 'Other']]),
-    select('Shift', 'shift', [['', 'Morning & evening'], ['Morning', 'Morning (to factory)'], ['Evening', 'Evening (from factory)']]),
+    select('Shift', 'shift', [['', 'Morning & evening'], ['Morning', 'Morning'], ['Evening', 'Evening']]),
     select('Arrival', 'arrival', [['', 'All arrivals'], ['On time', 'On time'], ['Late', 'Late'], ['none', 'No time entered']]),
     select('Load', 'load', [['', 'All loads'], ['overloaded', 'Overloaded only'], ['unknown', 'Seats or passengers unknown']]),
-    input({ type: 'search', placeholder: 'Driver', 'aria-label': 'Driver name' }, 'driver', 400),
-    input({ type: 'search', placeholder: 'Route', 'aria-label': 'Route name' }, 'route', 400),
-    input({ type: 'search', placeholder: 'Search trip ID, remarks…', 'aria-label': 'Search trips' }, 'q', 400));
+    input({ type: 'search', placeholder: 'Search vehicle, driver, route, trip ID, remarks…', 'aria-label': 'Search trips' }, 'q', 400));
 
   const tbody = h('tbody');
   const pager = h('div', { class: 'pager' });
@@ -375,6 +372,10 @@ export async function render(outlet) {
         if (!last || (editing && last.Trip_ID === record.Trip_ID)) { lastHint.textContent = last ? '' : 'No earlier trips for this vehicle.'; return; }
         lastHint.textContent = `Last trip ${last.Trip_ID} on ${formatDate(last.Trip_Date)} closed at ${formatNumber(last.Closing_KM)} KM.`;
         if (!startTouched) { start.value = String(last.Closing_KM); showTotal(); }
+        // Same driver as the vehicle's last trip, unless one is already chosen.
+        if (!editing && !driver.sel.value && last.Driver_ID && drivers.some((d) => d.Driver_ID === last.Driver_ID)) {
+          driver.sel.value = last.Driver_ID; driver.sel.dispatchEvent(new Event('change'));
+        }
       } catch { /* hint only */ }
     }
     vehicle.addEventListener('change', () => { startTouched = editing; if (!editing) start.value = ''; showLast(); });
@@ -462,6 +463,74 @@ export async function render(outlet) {
     if (!editing && prefill.Start_KM !== undefined) close.focus();
   }
 
+  /** Daily sheet: every vehicle for a date and shift with its usual driver, route and next Start KM filled in. */
+  function openDaySheet() {
+    const dateIn = h('input', { type: 'date', id: 'ds-date', value: todayIst(), max: todayIst(), 'aria-label': 'Date' });
+    const shiftIn = h('select', { id: 'ds-shift', 'aria-label': 'Shift' }, ['Morning', 'Evening'].map((x) => h('option', { value: x, selected: x === (todayIst() && new Date().getHours() >= 13 ? 'Evening' : 'Morning') }, x)));
+    const info = h('div', { class: 's' });
+    const list = h('div', { class: 'tbl-wrap scroll day-sheet' });
+    let lines = [];
+    const num = (v, attrs) => h('input', { type: 'number', min: 0, step: 1, inputmode: 'numeric', value: v ?? '', class: 'ds-num', ...attrs });
+    async function loadPlan() {
+      mount(list, h('p', { class: 's' }, 'Loading…'));
+      try {
+        const plan = await api.get(`/api/v1/trips/day-plan?date=${dateIn.value}&shift=${shiftIn.value}`);
+        const shiftRoutes = routes.filter((r) => routeShift(r) === shiftIn.value);
+        lines = plan.lines.map((l) => {
+          const drvSel = h('select', { 'aria-label': `Driver for ${l.Vehicle_No}` }, h('option', { value: '' }, '— Driver —'),
+            drivers.map((d) => h('option', { value: d.Driver_ID, selected: d.Driver_ID === l.Driver_ID }, d.Driver_Name)),
+            !l.Driver_ID && l.Driver_Name ? h('option', { value: `NAME:${l.Driver_Name}`, selected: true }, `${l.Driver_Name} (typed earlier)`) : null);
+          const rteSel = h('select', { 'aria-label': `Route for ${l.Vehicle_No}` }, h('option', { value: '' }, '— Route —'),
+            shiftRoutes.map((r) => h('option', { value: r.Route_ID, selected: r.Route_ID === l.Route_ID }, r.Route_Name)),
+            !l.Route_ID && l.Route_Name ? h('option', { value: `NAME:${l.Route_Name}`, selected: true }, `${l.Route_Name} (typed earlier)`) : null);
+          return { l, drvSel, rteSel, start: num(l.Start_KM, { 'aria-label': 'Start KM' }), close: num('', { 'aria-label': 'Closing KM' }),
+            pax: num('', { 'aria-label': 'Passengers', max: 200 }), reach: h('input', { type: 'time', 'aria-label': 'Factory reach time', class: 'ds-time' }), result: h('td', { class: 's' }) };
+        });
+        info.textContent = `${formatNumber(plan.lines.length)} vehicles · ${formatNumber(plan.entered)} already entered for this ${shiftIn.value.toLowerCase()} (greyed). Driver, route and Start KM are filled from the last 30 days – fill Closing KM for each vehicle that ran.`;
+        mount(list, h('table', {},
+          h('thead', {}, h('tr', {}, ['Vehicle', 'Driver', 'Route', 'Start KM', 'Closing KM', 'Passengers', 'Reach time', ''].map((x) => h('th', {}, x)))),
+          h('tbody', {}, lines.map((x) => (x.l.entered
+            ? h('tr', { class: 'done' }, h('td', {}, h('b', {}, x.l.Vehicle_No)), h('td', {}, x.l.entered.Driver_Name), h('td', { class: 's' }, x.l.entered.Route_Name),
+              h('td', { class: 'num' }, km(x.l.entered.Start_KM)), h('td', { class: 'num' }, km(x.l.entered.Closing_KM)), h('td', { class: 'num' }, x.l.entered.Employees_Travelled ?? ''),
+              h('td', {}, x.l.entered.Factory_Reach_Time || ''), h('td', { class: 's' }, x.l.entered.Trip_ID))
+            : h('tr', {}, h('td', { class: 'nowrap' }, h('b', {}, x.l.Vehicle_No), x.l.Seats ? h('div', { class: 's' }, `${x.l.Seats} seats`) : null),
+              h('td', {}, x.drvSel), h('td', {}, x.rteSel), h('td', {}, x.start), h('td', {}, x.close), h('td', {}, x.pax), h('td', {}, x.reach), x.result))))));
+        lines.filter((x) => !x.l.entered).forEach((x) => { searchable(x.drvSel, { placeholder: 'Driver' }); searchable(x.rteSel, { placeholder: 'Route' }); });
+      } catch (err) { mount(list, h('p', { class: 'status error' }, err.message)); }
+    }
+    dateIn.addEventListener('change', loadPlan);
+    shiftIn.addEventListener('change', loadPlan);
+    const dlg = dialog('Daily trip sheet', h('div', {},
+      h('div', { class: 'cln-setup' }, h('label', {}, h('b', {}, 'Date '), dateIn), h('label', {}, h('b', {}, 'Shift '), shiftIn), info),
+      list),
+    async (setError) => {
+      const todo = lines.filter((x) => !x.l.entered && x.close.value !== '');
+      if (!todo.length) { setError('Enter the Closing KM for at least one vehicle.'); return false; }
+      const entries = todo.map((x) => {
+        const d = x.drvSel.value; const r = x.rteSel.value;
+        return {
+          Vehicle_ID: x.l.Vehicle_ID,
+          ...(d.startsWith('NAME:') ? { Driver_Name: d.slice(5) } : { Driver_ID: d }),
+          ...(r.startsWith('NAME:') ? { Route_Name: r.slice(5) } : (r ? { Route_ID: r } : {})),
+          Start_KM: x.start.value === '' ? '' : Number(x.start.value), Closing_KM: Number(x.close.value),
+          ...(x.pax.value !== '' ? { Employees_Travelled: Number(x.pax.value) } : {}),
+          ...(x.reach.value ? { Factory_Reach_Time: x.reach.value } : {}),
+        };
+      });
+      try {
+        const res = await api.post('/api/v1/trips/day', { date: dateIn.value, shift: shiftIn.value, entries });
+        res.failed.forEach((f) => { const x = todo[f.line - 1]; x.result.textContent = f.message; x.result.className = 'bad'; });
+        res.saved.forEach((sv) => { const x = todo[sv.line - 1]; x.result.textContent = `Saved ${sv.Trip_ID}`; x.result.className = 'good'; });
+        toast(`${formatNumber(res.saved.length)} trips saved${res.failed.length ? ` · ${res.failed.length} need fixing (shown in the sheet)` : ''}`, res.failed.length ? 'warn' : undefined);
+        load();
+        if (res.failed.length) { setError(`${res.failed.length} line(s) were not saved – see the last column, fix them and save again.`); setTimeout(loadPlan, 1500); return false; }
+        return true;
+      } catch (err) { setError(err.message); return false; }
+    }, 'Save trips');
+    dlg.classList.add('wide-modal', 'sheet-modal');
+    loadPlan();
+  }
+
   async function remove(r) {
     const ok = await confirmDialog('Delete trip?',
       `${r.Trip_ID} – ${r.Vehicle_No}, ${formatDate(r.Trip_Date)}, KM ${km(r.Start_KM)} → ${km(r.Closing_KM)}. It stays in the sheet marked as deleted, and the change is recorded in the audit log.`, 'Delete');
@@ -499,9 +568,10 @@ export async function render(outlet) {
   const exportBtn = h('button', { class: 'btn', title: 'Download the filtered trips as CSV' }, 'Export CSV');
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
-    h('header', {}, filters, periodButtons(setRange)),
+    h('header', { class: 'filter-bar' }, filterBar(filters, setRange)),
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Trips', h('small', {}, ' latest entered first')),
       exportBtn,
+      can.create ? h('button', { class: 'btn', onclick: openDaySheet, title: 'All vehicles for one date and shift, with usual driver, route and Start KM filled in' }, 'Daily sheet') : null,
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', { class: 'trips-table' },

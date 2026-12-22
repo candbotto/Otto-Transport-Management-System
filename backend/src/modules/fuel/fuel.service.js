@@ -52,7 +52,8 @@ const ENTRY_FIELDS = {
   Quantity: { type: 'number', min: 0, minExclusive: true, max: MAX_LITRES, required: true },
   Rate_Per_Unit: { type: 'number', min: 0, minExclusive: true, max: 10000, required: true },
   Total_Amount: { type: 'number', min: 0, max: 1000000 },
-  Odometer_KM: { type: 'number', min: 0, max: 5000000 },
+  // Required on new fills: mileage (KM per litre) needs the odometer on every fill.
+  Odometer_KM: { type: 'number', min: 0, max: 5000000, required: true, requiredMessage: 'is required – needed for mileage' },
   Invoice_Receipt_No: { type: 'text', max: 40 },
   Remarks: { type: 'text', max: 500 },
 };
@@ -307,6 +308,37 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
     },
 
     PRODUCT_TYPES,
+
+    /**
+     * Values to fill the form from past fills: the vehicle's usual bunk and driver and last odometer,
+     * and the latest rate for that bunk and product.
+     */
+    async hints({ vehicle, vendor, bunk, product } = {}) {
+      const all = (await repo.findAll()).map(present).sort((a, b) => b.Transaction_Date.localeCompare(a.Transaction_Date) || String(b.Fuel_ID).localeCompare(String(a.Fuel_ID)));
+      const out = {};
+      if (vehicle) {
+        const mine = all.filter((r) => r.Vehicle_ID === vehicle);
+        if (mine.length) {
+          const last = mine[0];
+          out.Vendor_ID = last.Vendor_ID || '';
+          out.Bunk_Vendor_Name = last.Bunk_Vendor_Name || '';
+          out.Product_Type = last.Product_Type || '';
+          const withKm = mine.find((r) => r.Odometer_KM !== '');
+          out.lastKm = withKm ? withKm.Odometer_KM : null;
+          out.lastKmDate = withKm ? withKm.Transaction_Date : null;
+          const withDriver = mine.find((r) => r.Driver_ID);
+          out.Driver_ID = withDriver ? withDriver.Driver_ID : '';
+        }
+      }
+      const p = String(product || out.Product_Type || 'DIESEL').toUpperCase();
+      const v = vendor || out.Vendor_ID;
+      const b = letters(bunk || out.Bunk_Vendor_Name || '');
+      const sameBunk = all.find((r) => r.Product_Type === p && toNum(r.Rate_Per_Unit) && ((v && r.Vendor_ID === v) || (!v && b && letters(r.Bunk_Vendor_Name) === b)));
+      const anyBunk = all.find((r) => r.Product_Type === p && toNum(r.Rate_Per_Unit));
+      const pick = sameBunk || anyBunk;
+      if (pick) { out.rate = toNum(pick.Rate_Per_Unit); out.rateDate = pick.Transaction_Date; out.rateFrom = sameBunk ? 'bunk' : 'any'; }
+      return out;
+    },
 
     async create(input, ctx = {}) {
       const { data, merged } = await entry(input, { creating: true });

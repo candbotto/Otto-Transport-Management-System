@@ -17,6 +17,7 @@ function versionFrom(value) {
  *   GET    /day?date=YYYY-MM-DD      daily sheet: that day's trips with checks already entered                        cleaning:read
  *   POST   /day                      { date, entries[] } save the daily sheet                                         cleaning:create
  *   GET    /suggest?date&vehicle     driver and route of that vehicle's trip that day                                 cleaning:read
+ *   (months, working-days, summary: also need reports:read – cost figures are for Super Admin / Admin)
  *   GET    /months                   every month: drivers, eligible days, payable                                     cleaning:read
  *   GET    /working-days             working days entered for each month                                              cleaning:read
  *   PUT    /working-days/:month      { Working_Days, Fixed_Amount, Notes }                                            cleaning:update
@@ -30,14 +31,14 @@ function cleaningRoutes({ service }) {
   r.get('/day', authorize('cleaning:read'), async (req, res) => { res.json({ data: await service.day(req.query.date) }); });
   r.post('/day', authorize('cleaning:create'), async (req, res) => { res.json({ data: await service.saveDay(req.body || {}, metaOf(req)) }); });
   r.get('/suggest', authorize('cleaning:read'), async (req, res) => { res.json({ data: await service.suggest(req.query) }); });
-  r.get('/months', authorize('cleaning:read'), async (req, res) => { res.json({ data: await service.months() }); });
-  r.get('/working-days', authorize('cleaning:read'), async (req, res) => { res.json({ data: await service.listMonths() }); });
-  r.get('/working-days/:month', authorize('cleaning:read'), async (req, res) => { res.json({ data: await service.monthSetting(req.params.month) }); });
-  r.put('/working-days/:month', authorize('cleaning:update'), async (req, res) => {
+  r.get('/months', authorize('cleaning:read', 'reports:read'), async (req, res) => { res.json({ data: await service.months() }); });
+  r.get('/working-days', authorize('cleaning:read', 'reports:read'), async (req, res) => { res.json({ data: await service.listMonths() }); });
+  r.get('/working-days/:month', authorize('cleaning:read', 'reports:read'), async (req, res) => { res.json({ data: await service.monthSetting(req.params.month) }); });
+  r.put('/working-days/:month', authorize('cleaning:update', 'reports:read'), async (req, res) => {
     res.json({ data: await service.setMonth(req.params.month, req.body || {}, metaOf(req)) });
   });
-  r.get('/summary/:month', authorize('cleaning:read'), async (req, res) => { res.json({ data: await service.summary(req.params.month) }); });
-  r.post('/summary/:month/save', authorize('cleaning:update'), async (req, res) => {
+  r.get('/summary/:month', authorize('cleaning:read', 'reports:read'), async (req, res) => { res.json({ data: await service.summary(req.params.month) }); });
+  r.post('/summary/:month/save', authorize('cleaning:update', 'reports:read'), async (req, res) => {
     res.json({ data: await service.saveSummary(req.params.month, metaOf(req)) });
   });
   r.get('/:id', authorize('cleaning:read'), async (req, res) => { res.json({ data: await service.get(req.params.id) }); });

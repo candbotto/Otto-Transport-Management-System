@@ -3,7 +3,7 @@ import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { dialog, confirmDialog } from '../core/dialog.js';
 import {
-  money, monthStart, vehicleTable, pager, downloadCsv, toast, periodButtons, autoLatestMonth,
+  money, monthStart, pager, downloadCsv, toast, autoLatestMonth, filterBar, latestEntry,
 } from './expense.parts.js';
 
 const OTHER = '__other__';
@@ -28,12 +28,8 @@ export async function render(outlet) {
       h('option', { value: 'all' }, 'All entries'), h('option', { value: 'master' }, 'Linked to a master vehicle'), h('option', { value: 'outside' }, 'Not linked to a vehicle')),
     h('select', { 'aria-label': 'Vehicle', onchange: change('vehicle'), id: 'f-vehicle' }, h('option', { value: '' }, 'Every vehicle'),
       vehicles.map((v) => h('option', { value: v.Vehicle_ID }, v.Vehicle_No))),
-    h('input', { type: 'search', placeholder: 'Driver', 'aria-label': 'Driver', oninput: typed('driver') }),
-    h('input', { type: 'search', placeholder: 'Search purpose, remarks…', 'aria-label': 'Search', oninput: typed('q') }));
+    h('input', { type: 'search', placeholder: 'Search driver, emp no, purpose, remarks…', 'aria-label': 'Search', oninput: typed('q') }));
 
-  const vehBox = h('div');
-  const driverBox = h('div', { class: 'card' });
-  const driverChip = h('span');
   const tbody = h('tbody');
   const pagerBox = h('div', { class: 'pager' });
   const busy = h('div', { class: 'progress', hidden: true }, h('i'));
@@ -60,26 +56,6 @@ export async function render(outlet) {
 
   function draw(res) {
     const s = res.summary;
-    mount(driverChip, state.driverKey ? h('span', { class: 'pill warn' }, `Driver: ${(res.byDriver[0] || {}).Driver_Name || state.driverKey} `,
-      h('button', { class: 'link', title: 'Show all drivers', onclick: () => { state.driverKey = ''; state.page = 1; load(); } }, '✕')) : null);
-    const dTot = res.byDriver.reduce((a, d) => ({ entries: a.entries + d.entries, amount: a.amount + d.amount }), { entries: 0, amount: 0 });
-    mount(driverBox, h('h2', {}, 'Driver-wise food expense', h('small', {}, ` ${state.from ? `${formatDate(state.from)} – ${formatDate(state.to || todayIst())}` : 'all dates'}`)),
-      h('div', { class: 'tbl-wrap scroll' }, h('table', {},
-        h('thead', {}, h('tr', {}, h('th', {}, 'Driver'), h('th', {}, 'Emp no'), h('th', {}, 'Vehicles'), ['Entries', 'Amount', 'Share'].map((x) => h('th', { class: 'num' }, x)))),
-        h('tbody', {},
-          res.byDriver.length ? null : h('tr', {}, h('td', { colspan: 6, class: 'empty' }, 'No entries in this period.')),
-          res.byDriver.map((d) => h('tr', {},
-            h('td', {}, h('button', { class: 'link', title: 'Show this driver only', onclick: () => { state.driverKey = d.key; state.page = 1; load(); } }, h('b', {}, d.Driver_Name))),
-            h('td', {}, d.empNos.join(', ') || h('span', { class: 's' }, '—')),
-            h('td', { class: 's' }, d.vehicles.slice(0, 3).join(', ') + (d.vehicles.length > 3 ? ` +${d.vehicles.length - 3}` : '') || '—'),
-            h('td', { class: 'num' }, formatNumber(d.entries)), h('td', { class: 'num' }, money(d.amount)), h('td', { class: 'num' }, `${d.share.toFixed(1)}%`))),
-          res.byDriver.length ? h('tr', { class: 'total' }, h('td', {}, `Total – ${formatNumber(res.byDriver.length)} drivers`), h('td', {}), h('td', {}),
-            h('td', { class: 'num' }, formatNumber(dTot.entries)), h('td', { class: 'num' }, money(Math.round(dTot.amount * 100) / 100)), h('td', {})) : null))));
-
-    vehicleTable(vehBox, {
-      list: res.byVehicle, outside: res.outside, countLabel: 'Entries',
-      onPick: (id) => { state.vehicle = id; document.getElementById('f-vehicle').value = id; state.page = 1; load(); },
-    });
     const actions = can.update || can.delete;
     clear(tbody);
     if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 8, class: 'empty' }, 'No food allowance entries match these filters.')));
@@ -99,9 +75,17 @@ export async function render(outlet) {
     pager(pagerBox, { page: res.page, pages: res.pages, total: res.total, noun: 'entries', go: (p) => { state.page = p; load(); } });
   }
 
-  function openForm(record) {
+  async function copyLast() {
+    const last = await latestEntry('/api/v1/food').catch(() => null);
+    if (!last) { toast('No entry yet', 'warn'); return; }
+    openForm(null, { Allowance_Date: todayIst(), Driver_ID: last.Driver_ID, Driver_Name: last.Driver_ID ? '' : last.Driver_Name, Employee_No: last.Employee_No,
+      Vehicle_ID: last.Vehicle_ID, Purpose_Of_Work: last.Purpose_Of_Work, Allocation_Type: last.Allocation_Type, Allowance_Amount: last.Allowance_Amount });
+  }
+
+  function openForm(record, prefill) {
     const editing = Boolean(record);
-    const src = record || { Allowance_Date: todayIst() };
+    const src = record || { Allowance_Date: todayIst(), ...(prefill || {}) };
+    let again = false;
     const errs = {};
     const field = (key, label, el, req, hint) => {
       errs[key] = h('div', { class: 'field-error' });
@@ -122,8 +106,26 @@ export async function render(outlet) {
     const type = h('input', { id: 'f-type', maxlength: 40, value: src.Allocation_Type || '', placeholder: 'e.g. Breakfast, Lunch, OT' });
     const amount = h('input', { id: 'f-amt', type: 'number', min: 1, step: '0.01', inputmode: 'decimal', value: src.Allowance_Amount ?? '' });
     const remarks = h('textarea', { id: 'f-rem', rows: 2, maxlength: 500 }, src.Remarks || '');
+    // Fill from what is already entered: driver → emp no; driver + date → vehicle and route from that day's trip; last amount.
+    const hintLine = h('div', { class: 's' });
+    async function fillHints() {
+      if (editing) return;
+      const q = new URLSearchParams({ date: date.value, driver: drv.value === OTHER ? '' : drv.value, name: drv.value === OTHER ? drvName.value : '' });
+      if (!q.get('driver') && !q.get('name')) return;
+      const x = await api.get(`/api/v1/food/hints?${q}`).catch(() => null);
+      if (!x) return;
+      const done = [];
+      if (!emp.value && x.Employee_No) { emp.value = x.Employee_No; done.push('emp no'); }
+      if (!veh.value && x.Vehicle_ID) { veh.value = x.Vehicle_ID; done.push(`vehicle (trip ${x.tripId})`); }
+      if (!purpose.value && (x.Route_Name || x.Purpose_Of_Work)) { purpose.value = x.Route_Name || x.Purpose_Of_Work; done.push('route'); }
+      if (!amount.value && x.Allowance_Amount) { amount.value = String(x.Allowance_Amount); done.push('amount (last entry)'); }
+      hintLine.textContent = done.length ? `Filled: ${done.join(', ')}.` : '';
+    }
+    drv.addEventListener('change', fillHints);
+    date.addEventListener('change', fillHints);
+    drvName.addEventListener('change', fillHints);
 
-    dialog(editing ? `Edit ${record.Food_ID}` : 'Add food allowance', h('div', { class: 'form-grid' },
+    const dlg = dialog(editing ? `Edit ${record.Food_ID}` : 'Add food allowance', h('div', { class: 'form-grid' },
       field('Allowance_Date', 'Date', date, true),
       field('Allowance_Amount', 'Amount (₹)', amount, true),
       field('Driver_ID', 'Driver', h('div', { class: 'stack' }, drv, drvName), true),
@@ -132,6 +134,7 @@ export async function render(outlet) {
       field('Purpose_Of_Work', 'Purpose / route', purpose),
       field('Allocation_Type', 'Allowance type', type),
       h('div', { class: 'wide' }, field('Remarks', 'Remarks', remarks)),
+      h('div', { class: 'wide' }, hintLine),
       h('p', { class: 'note wide' }, 'No duplicates: the same driver, date, purpose and amount cannot be entered twice.')),
     async (setError) => {
       Object.values(errs).forEach((e) => { e.textContent = ''; });
@@ -155,14 +158,22 @@ export async function render(outlet) {
           : await api.post('/api/v1/food', payload);
         toast(editing ? `${saved.Food_ID} updated` : `Added ${saved.Food_ID} · ${money(saved.Allowance_Amount)}`);
         load();
+        if (again && !editing) setTimeout(() => openForm(null, { Allowance_Date: date.value, Allocation_Type: type.value.trim() }), 0);
         return true;
       } catch (err) {
         const fields = (err.details && err.details.fields) || {};
         Object.entries(fields).forEach(([k, m]) => { if (errs[k]) errs[k].textContent = m; });
+        again = false;
         if (err.code === 'CONFLICT') { load(); setError('Someone else changed this entry. Reload and try again.'); } else if (!Object.keys(fields).some((k) => errs[k])) setError(err.message);
         return false;
       }
-    }).classList.add('wide-modal');
+    });
+    dlg.classList.add('wide-modal');
+    if (!editing) {
+      const form = dlg.querySelector('form'); const saveBtn = form.querySelector('button[type=submit]');
+      saveBtn.before(h('button', { class: 'btn', type: 'button', title: 'Save and start the next entry with the same date', onclick: () => { again = true; form.requestSubmit(saveBtn); } }, 'Save & next'));
+      if (src.Driver_ID || src.Driver_Name) fillHints();
+    }
   }
 
   async function remove(r) {
@@ -183,17 +194,16 @@ export async function render(outlet) {
   const exportBtn = h('button', { class: 'btn' }, 'Export CSV');
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
-    h('header', {}, filters, periodButtons(setRange)),
-    h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Entries ', h('small', {}, ' latest entered first'), ' ', driverChip),
-      exportBtn, can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
+    h('header', { class: 'filter-bar' }, filterBar(filters, setRange)),
+    h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Entries ', h('small', {}, ' latest entered first')),
+      exportBtn,
+      can.create ? h('button', { class: 'btn', onclick: copyLast, title: 'Open a new entry with the driver, vehicle and amount of the last one entered' }, 'Copy last entry') : null,
+      can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['ID', 'Date', 'Driver', 'Emp no', 'Vehicle', 'Purpose'].map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'), (can.update || can.delete) ? h('th', {}, '') : null)),
       tbody)),
     pagerBox,
-    h('h2', { class: 'sec-title' }, 'Expense by vehicle'),
-    vehBox,
-    driverBox,
-    h('p', { class: 'note' }, 'The vehicle table counts only vehicles in the vehicle master. Saved in the Food_Allowance sheet; deleted entries stay there marked as deleted.'));
+    h('p', { class: 'note' }, 'Vehicle-wise and driver-wise totals are in Reports. Saved in the Food_Allowance sheet; deleted entries stay there marked as deleted.'));
   await load();
 }
