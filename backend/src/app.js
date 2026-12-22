@@ -89,8 +89,11 @@ function createApp({
   const importer = createTripImporter({ db, clock, logger });
   app.locals.tripImporter = importer;
   app.use('/api/v1/trips', requireUser, tripsRoutes({ tripsService, importer }));
-  app.use('/api/v1/fastag', requireUser, fastagRoutes({ service: createFastagService({ db }) }));
-  app.use('/api/v1/food', requireUser, foodRoutes({ service: createFoodService({ db, clock }) }));
+  const fastagService = createFastagService({ db });
+  const foodService = createFoodService({ db, clock });
+  Object.assign(app.locals, { fastagService, foodService });
+  app.use('/api/v1/fastag', requireUser, fastagRoutes({ service: fastagService }));
+  app.use('/api/v1/food', requireUser, foodRoutes({ service: foodService }));
 
   app.use(notFound());
   app.use(errorHandler({ logger }));
