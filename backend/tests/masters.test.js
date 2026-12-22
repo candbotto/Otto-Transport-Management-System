@@ -86,16 +86,21 @@ test('vendor: GSTIN checked; route: name unique and KM numeric', async () => {
     (e) => /same Route Name \+ From Location \+ To Location/.test(e.details.fields.Route_Name));
 });
 
-test('fuel card: vehicle must exist, number copied as snapshot, dates ordered', async () => {
+test('fuel card: vehicle must exist, number copied as snapshot', async () => {
   const { svc } = setup();
   const veh = await svc('vehicles').create({ Vehicle_No: 'TEST CARD 01' }, ctx);
   await assert.rejects(svc('fuelCards').create({ Card_Reference: 'TESTCARD1', Vehicle_ID: 'VEH-9999' }, ctx), (e) => /existing/.test(e.details.fields.Vehicle_ID));
-  await assert.rejects(svc('fuelCards').create({ Card_Reference: 'TESTCARD1', Valid_From: '2026-06-01', Valid_To: '2026-01-01' }, ctx), (e) => /before/.test(e.details.fields.Valid_To));
   const c = await svc('fuelCards').create({ Card_Reference: 'testcard1', Vehicle_ID: veh.Vehicle_ID }, ctx);
   assert.equal(c.Card_ID, 'FCD-0001');
   assert.equal(c.Vehicle_No, 'TEST CARD 01');
   const unlinked = await svc('fuelCards').update(c.Card_ID, { expectedVersion: 1, Vehicle_ID: '' }, ctx);
   assert.equal(unlinked.Vehicle_No, '');
+});
+
+test('fuel card: validity dates are not part of the record', async () => {
+  const { svc } = setup();
+  await assert.rejects(svc('fuelCards').create({ Card_Reference: 'TESTCARD2', Valid_To: '2027-01-01' }, ctx),
+    (e) => e.details.fields.Valid_To === 'is not allowed');
 });
 
 test('update needs version, checks uniqueness against others only; delete hides', async () => {

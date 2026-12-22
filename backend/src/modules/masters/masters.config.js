@@ -79,8 +79,6 @@ const MASTERS = Object.freeze({
       Card_Reference: { type: 'upper', required: true, max: 40, unique: true },
       Card_Type: { type: 'text', max: 30 },
       Vehicle_ID: { type: 'ref', ref: 'vehicles' },
-      Valid_From: { type: 'date' },
-      Valid_To: { type: 'date', notBefore: 'Valid_From' },
       Status: STATUS,
       Notes: { type: 'text', max: 500 },
     },

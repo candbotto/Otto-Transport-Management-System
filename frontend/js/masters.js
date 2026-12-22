@@ -95,22 +95,17 @@ export const MASTER_SCREENS = {
   },
   'fuel-cards': {
     path: 'fuel-cards', perm: 'fuelCards', title: 'Fuel cards', singular: 'fuel card', idField: 'Card_ID', nameField: 'Card_Reference',
-    expiry: { key: 'Valid_To', label: 'Card' },
     columns: [
       { key: 'Card_ID', label: 'ID' },
       { key: 'Card_Reference', label: 'Card reference', strong: true },
       { key: 'Card_Type', label: 'Type' },
       { key: 'Vehicle_No', label: 'Vehicle' },
-      { key: 'Valid_From', label: 'Valid from', date: true },
-      { key: 'Valid_To', label: 'Valid to', date: true, expiry: true },
       { key: 'Status', label: 'Status', status: true },
     ],
     fields: [
       { key: 'Card_Reference', label: 'Card reference', type: 'upper', required: true, max: 40, hint: 'Fleet card reference only. Never a bank card number or PIN.' },
       { key: 'Card_Type', label: 'Card type', type: 'suggest', max: 30 },
       { key: 'Vehicle_ID', label: 'Linked vehicle', type: 'vehicle' },
-      { key: 'Valid_From', label: 'Valid from', type: 'date' },
-      { key: 'Valid_To', label: 'Valid to', type: 'date' },
       { key: 'Status', label: 'Status', type: 'status' },
       { key: 'Notes', label: 'Notes', type: 'textarea', max: 500 },
     ],

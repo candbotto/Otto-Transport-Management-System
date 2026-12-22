@@ -49,8 +49,7 @@ const TABS = Object.freeze({
   },
   fuelCards: {
     tab: 'Fuel_Card_Master', kind: 'master', idColumn: 'Card_ID', idPrefix: 'FCD', idPad: 4,
-    columns: ['Card_ID', 'Card_Reference', 'Card_Type', 'Vehicle_ID', 'Vehicle_No', 'Valid_From',
-      'Valid_To', 'Status', 'Notes'],
+    columns: ['Card_ID', 'Card_Reference', 'Card_Type', 'Vehicle_ID', 'Vehicle_No', 'Status', 'Notes'],
   },
   users: {
     tab: 'User_Master', kind: 'master', idColumn: 'User_ID', idPrefix: 'USR', idPad: 4,
