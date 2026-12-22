@@ -21,6 +21,93 @@ const seatsOf = (cap) => { const m = /^\s*(\d{1,3})/.exec(String(cap ?? '')); re
 /** Morning routes start at the factory ("OTTO FACTORY TO …"); every other route is an evening route. Same rule as the server. */
 const startsAtFactory = (r) => /^\s*OTTO\b/i.test(String((r && r.Route_Name) || ''));
 const routeShift = (r) => (startsAtFactory(r) ? 'Morning' : 'Evening');
+/**
+ * Type-to-search route box: shows routes whose name starts with, has a word starting with,
+ * or contains what is typed (in that order). A name not in the list is kept as typed.
+ */
+function routeSearch({ id, routeId, routeName }) {
+  let list = [];
+  let picked = routeId ? { Route_ID: routeId, Route_Name: routeName } : null;
+  let active = -1;
+  let shown = [];
+  const input = h('input', { id, type: 'text', class: 'upper', autocomplete: 'off', placeholder: 'Choose the shift first', value: routeName || '', role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': `${id}-list` });
+  const box = h('ul', { class: 'combo-list', id: `${id}-list`, role: 'listbox', hidden: true });
+  const hint = h('div', { class: 's' });
+  const norm = (x) => String(x || '').toUpperCase().replace(/\s+/g, ' ').trim();
+  function rank(q) {
+    if (!q) return list.slice(0, 50);
+    const starts = []; const word = []; const any = [];
+    for (const r of list) {
+      const n = norm(r.Route_Name);
+      if (n.startsWith(q)) starts.push(r);
+      else if (n.split(' ').some((w) => w.startsWith(q)) || n.includes(` ${q}`)) word.push(r);
+      else if (n.includes(q)) any.push(r);
+    }
+    return [...starts, ...word, ...any].slice(0, 50);
+  }
+  function mark(name, q) {
+    const n = String(name); const i = q ? norm(n).indexOf(q) : -1;
+    return i < 0 ? n : [n.slice(0, i), h('b', {}, n.slice(i, i + q.length)), n.slice(i + q.length)];
+  }
+  function showHint() {
+    const typed = norm(input.value);
+    if (input.disabled) hint.textContent = 'Choose the shift first.';
+    else if (picked) hint.textContent = '';
+    else if (typed) hint.textContent = 'Not in the route master – it will be saved as typed. Pick from the list to link it.';
+    else hint.textContent = 'Type part of the route name, e.g. "AVA" for AVADI. Required for Regular Route trips.';
+  }
+  function open() {
+    const q = norm(input.value);
+    shown = rank(q);
+    clear(box);
+    if (!shown.length) box.appendChild(h('li', { class: 'empty' }, q ? 'No matching route – it will be saved as typed' : 'No routes for this shift'));
+    shown.forEach((r, i) => box.appendChild(h('li', {
+      role: 'option', class: i === active ? 'active' : '', 'aria-selected': String(i === active),
+      onmousedown: (e) => { e.preventDefault(); choose(r); },
+    }, mark(r.Route_Name, q))));
+    box.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+  }
+  function close() { box.hidden = true; active = -1; input.setAttribute('aria-expanded', 'false'); }
+  function choose(r) { picked = { Route_ID: r.Route_ID, Route_Name: r.Route_Name }; input.value = r.Route_Name; close(); showHint(); input.dispatchEvent(new Event('change')); }
+  function exactMatch() {
+    const q = norm(input.value);
+    const hit = q && list.filter((r) => norm(r.Route_Name) === q);
+    if (hit && hit.length) picked = { Route_ID: hit[0].Route_ID, Route_Name: hit[0].Route_Name };
+  }
+  input.addEventListener('input', () => { picked = null; active = -1; open(); showHint(); });
+  input.addEventListener('focus', () => { if (!input.disabled) open(); });
+  input.addEventListener('blur', () => { setTimeout(close, 120); if (!picked) exactMatch(); showHint(); });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (box.hidden) open();
+      if (!shown.length) return;
+      active = (active + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length;
+      [...box.children].forEach((li, i) => { li.classList.toggle('active', i === active); li.setAttribute('aria-selected', String(i === active)); });
+      box.children[active].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && !box.hidden) {
+      if (active >= 0 && shown[active]) { e.preventDefault(); choose(shown[active]); } else if (shown.length === 1) { e.preventDefault(); choose(shown[0]); } else close();
+    } else if (e.key === 'Escape' && !box.hidden) { e.preventDefault(); e.stopPropagation(); close(); }
+  });
+  return {
+    el: h('div', { class: 'combo' }, input, box),
+    hint,
+    input,
+    setList(next, shift) {
+      list = next;
+      input.disabled = !shift;
+      input.placeholder = shift ? `Type to search ${shift.toLowerCase()} routes…` : 'Choose the shift first';
+      if (picked && !list.some((r) => r.Route_ID === picked.Route_ID)) { picked = null; input.value = ''; }
+      showHint();
+    },
+    value() {
+      if (!picked) exactMatch();
+      return picked ? { Route_ID: picked.Route_ID, Route_Name: picked.Route_Name } : { Route_ID: '', Route_Name: input.value.trim().toUpperCase() };
+    },
+  };
+}
+
 const loadPill = (r) => {
   if (r.Load_Status === 'Overloaded') return h('span', { class: 'status-red', title: `${r.Employees_Travelled} passengers for ${r.Seating_Capacity} seats` }, `Overloaded +${r.Excess_Passengers}`);
   if (r.Load_Status) return h('span', { class: 'pill good' }, 'Within capacity');
@@ -224,9 +311,7 @@ export async function render(outlet) {
       return { sel, text };
     };
     const driver = pickWithOther('t-driver', drivers, 'Driver_ID', (d) => d.Driver_Name, src.Driver_ID, src.Driver_Name, 'Other – type the name');
-    const route = pickWithOther('t-route', routes, 'Route_ID',
-      (r) => (r.From_Location && r.To_Location ? `${r.Route_Name} (${r.From_Location} → ${r.To_Location})` : r.Route_Name),
-      src.Route_ID, src.Route_Name, 'Other – type the route');
+    const route = routeSearch({ id: 't-route', routeId: src.Route_ID || '', routeName: src.Route_Name || '' });
     const type = h('select', { id: 't-type' }, ['Regular Route', 'Other'].map((t) => h('option', { value: t, selected: src.Trip_Type === t }, t)));
 
     const num = (id, v, attrs = {}) => h('input', { id, type: 'number', inputmode: 'numeric', min: 0, step: 1, value: v === undefined || v === null ? '' : String(v), ...attrs });
@@ -240,20 +325,14 @@ export async function render(outlet) {
     const reachInfo = h('div', { class: 'trip-total', 'aria-live': 'polite' });
     const loadInfo = h('div', { class: 'trip-total', 'aria-live': 'polite' });
     const shiftNow = () => shiftSel.value;
-    // Route list follows the shift: Morning → routes starting at OTTO FACTORY; Evening → the others.
+    // Route search follows the shift: Morning → routes starting at OTTO FACTORY; Evening → the others.
     function fillRoutes() {
       const sh = shiftSel.value;
-      const keep = route.sel.value;
       const list = sh ? routes.filter((r) => routeShift(r) === sh) : [];
-      const extra = src.Route_ID && !list.some((r) => r.Route_ID === src.Route_ID) && sh === (src.Shift || '') ? [{ Route_ID: src.Route_ID, Route_Name: `${src.Route_Name}${routes.some((r) => r.Route_ID === src.Route_ID) ? '' : ' (inactive)'}` }] : [];
-      clear(route.sel);
-      route.sel.appendChild(h('option', { value: '' }, sh ? `— Choose ${sh.toLowerCase()} route —` : '— Choose the shift first —'));
-      [...extra, ...list].forEach((r) => route.sel.appendChild(h('option', { value: r.Route_ID }, r.Route_Name)));
-      route.sel.appendChild(h('option', { value: OTHER }, 'Other – type the route'));
-      route.sel.disabled = !sh;
-      const still = [...route.sel.options].some((o) => o.value === keep);
-      route.sel.value = still ? keep : (!src.Route_ID && src.Route_Name && sh ? OTHER : '');
-      route.text.hidden = route.sel.value !== OTHER;
+      if (src.Route_ID && !list.some((r) => r.Route_ID === src.Route_ID) && sh === (src.Shift || '')) {
+        list.unshift({ Route_ID: src.Route_ID, Route_Name: `${src.Route_Name}${routes.some((r) => r.Route_ID === src.Route_ID) ? '' : ' (inactive)'}` });
+      }
+      route.setList(list, sh);
     }
     function showArrival() {
       const sh = shiftNow();
@@ -315,7 +394,7 @@ export async function render(outlet) {
       field('Vehicle_ID', 'Vehicle', vehicle, { req: true, hint: lastHint }),
       field('Driver_ID', 'Driver', h('div', { class: 'stack' }, driver.sel, driver.text), { req: true }),
       field('Trip_Type', 'Trip type', type),
-      field('Route_ID', 'Route', h('div', { class: 'stack' }, route.sel, route.text), { hint: h('div', { class: 's' }, 'Morning: routes starting at OTTO FACTORY. Evening: the other routes. Required for Regular Route trips.') }),
+      field('Route_ID', 'Route', route.el, { hint: route.hint }),
       field('Start_KM', 'Start KM', start, { req: true }),
       field('Closing_KM', 'Closing KM', close, { req: true, hint: total }),
       field('Employees_Travelled', 'Passengers (employees travelled)', employees, { hint: loadInfo }),
@@ -332,8 +411,8 @@ export async function render(outlet) {
         Vehicle_ID: vehicle.value,
         Driver_ID: driver.sel.value === OTHER ? '' : driver.sel.value,
         Driver_Name: driver.sel.value === OTHER ? driver.text.value.trim() : undefined,
-        Route_ID: route.sel.value === OTHER ? '' : route.sel.value,
-        Route_Name: route.sel.value === OTHER ? route.text.value.trim() : undefined,
+        Route_ID: route.value().Route_ID,
+        Route_Name: route.value().Route_ID ? undefined : (route.value().Route_Name || undefined),
         Trip_Type: type.value,
         Start_KM: start.value === '' ? '' : Number(start.value),
         Closing_KM: close.value === '' ? '' : Number(close.value),
@@ -343,7 +422,6 @@ export async function render(outlet) {
       };
       if (!values.Shift) { errs.Shift.textContent = 'choose Morning or Evening'; return false; }
       if (driver.sel.value === OTHER && !values.Driver_Name) { errs.Driver_ID.textContent = 'type the driver name'; return false; }
-      if (route.sel.value === OTHER && !values.Route_Name) { errs.Route_ID.textContent = 'type the route'; return false; }
       const payload = {};
       for (const [k, v] of Object.entries(values)) {
         if (v === undefined) continue;

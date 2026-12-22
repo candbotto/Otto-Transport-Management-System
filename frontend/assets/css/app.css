@@ -190,3 +190,13 @@ select.bad-select { border-color: var(--bad); color: var(--bad); font-weight: 70
   .print-signs div { width: 28%; border-top: 1px solid var(--ink); padding-top: 4px; text-align: center; }
 }
 tr.cur-month td { background: var(--band); font-weight: 700; }
+
+/* type-to-search box (trip route) */
+.combo { position: relative; }
+.combo input { width: 100%; }
+.combo-list { position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: 30; margin: 0; padding: 4px 0; list-style: none;
+  background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 18px rgba(11, 32, 20, .14); max-height: 240px; overflow-y: auto; }
+.combo-list li { padding: 6px 10px; cursor: pointer; font-size: 13.5px; }
+.combo-list li b { color: var(--brand-deep); }
+.combo-list li.active, .combo-list li:hover { background: var(--brand-soft); }
+.combo-list li.empty { color: var(--muted); cursor: default; background: none; }
