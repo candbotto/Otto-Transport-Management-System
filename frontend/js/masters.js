@@ -18,7 +18,7 @@ export const MASTER_SCREENS = {
       { key: 'Capacity', label: 'Seats', num: true },
       { key: 'Make_Model', label: 'Make / model' },
       { key: 'Registration_Date', label: 'Registered', date: true },
-      { key: 'Vehicle_Ageing', label: 'Vehicle ageing', num: true, suffix: ' yrs' },
+      { key: 'Vehicle_Ageing', label: 'Vehicle Ageing', num: true, suffix: ' yrs' },
       { key: 'Status', label: 'Status', status: true },
     ],
     fields: [
