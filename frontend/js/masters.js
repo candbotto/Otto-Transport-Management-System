@@ -17,7 +17,8 @@ export const MASTER_SCREENS = {
       { key: 'Fuel_Type', label: 'Fuel' },
       { key: 'Capacity', label: 'Seats', num: true },
       { key: 'Make_Model', label: 'Make / model' },
-      { key: 'Registration_Date', label: 'Registered', date: true, sub: (r) => (r.Vehicle_Ageing !== '' && r.Vehicle_Ageing !== undefined ? `${r.Vehicle_Ageing} yrs` : '') },
+      { key: 'Registration_Date', label: 'Registered', date: true },
+      { key: 'Vehicle_Ageing', label: 'Vehicle ageing', num: true, suffix: ' yrs' },
       { key: 'Status', label: 'Status', status: true },
     ],
     fields: [

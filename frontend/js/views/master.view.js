@@ -88,7 +88,7 @@ export async function render(outlet, { route }) {
       const sub = c.sub ? c.sub(r) : '';
       return h('td', {}, formatDate(v), st ? h('div', {}, h('span', { class: `pill ${st.pill}` }, st.text)) : null, sub ? h('div', { class: 's' }, sub) : null);
     }
-    if (c.num) return h('td', { class: 'num' }, v === '' || v === undefined || v === null ? '' : formatNumber(v));
+    if (c.num) return h('td', { class: 'num' }, v === '' || v === undefined || v === null ? '' : `${formatNumber(v)}${c.suffix || ''}`);
     return h('td', {}, c.strong ? h('b', {}, v ?? '') : (v ?? ''));
   }
 
