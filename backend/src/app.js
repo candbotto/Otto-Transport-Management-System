@@ -24,7 +24,8 @@ const { tripsRoutes } = require('./modules/trips/trips.routes');
 const { createFastagService } = require('./modules/fastag/fastag.service');
 const { createFoodService } = require('./modules/food/food.service');
 const { createFuelService } = require('./modules/fuel/fuel.service');
-const { fastagRoutes, foodRoutes, fuelRoutes } = require('./modules/expenses/expense.routes');
+const { createMaintenanceService } = require('./modules/maintenance/maintenance.service');
+const { fastagRoutes, foodRoutes, fuelRoutes, maintenanceRoutes } = require('./modules/expenses/expense.routes');
 const { logger: defaultLogger } = require('./utils/logger');
 
 /**
@@ -93,7 +94,9 @@ function createApp({
   const fastagService = createFastagService({ db });
   const foodService = createFoodService({ db, clock });
   const fuelService = createFuelService({ db, clock, logger });
-  Object.assign(app.locals, { fastagService, foodService, fuelService });
+  const maintenanceService = createMaintenanceService({ db, clock, logger });
+  Object.assign(app.locals, { fastagService, foodService, fuelService, maintenanceService });
+  app.use('/api/v1/maintenance', requireUser, maintenanceRoutes({ service: maintenanceService }));
   app.use('/api/v1/fuel', requireUser, fuelRoutes({ service: fuelService }));
   app.use('/api/v1/fastag', requireUser, fastagRoutes({ service: fastagService }));
   app.use('/api/v1/food', requireUser, foodRoutes({ service: foodService }));

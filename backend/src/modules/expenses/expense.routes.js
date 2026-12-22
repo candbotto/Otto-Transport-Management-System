@@ -78,4 +78,23 @@ function fuelRoutes({ service }) {
   return r;
 }
 
-module.exports = { fastagRoutes, foodRoutes, fuelRoutes };
+/**
+ * /api/v1/maintenance
+ *   GET    /                      list + totals + vehicle-wise, vendor-wise, monthly   maintenance:read
+ *   POST   /import                { dryRun } import IMPORT_Maintenance_Transactions      maintenance:manage (Super Admin)
+ *   DELETE /:id?expectedVersion=N soft delete                                          maintenance:delete
+ */
+function maintenanceRoutes({ service }) {
+  const r = express.Router();
+  r.get('/', authorize('maintenance:read'), async (req, res) => { res.json(await service.list(req.query)); });
+  r.post('/import', authorize('maintenance:manage'), async (req, res) => {
+    res.json({ data: await service.importFromTab({ dryRun: !(req.body && req.body.dryRun === false), ...metaOf(req) }) });
+  });
+  r.delete('/:id', authorize('maintenance:delete'), async (req, res) => {
+    await service.remove(req.params.id, { ...metaOf(req), expectedVersion: versionFrom(req.query.expectedVersion) });
+    res.status(204).end();
+  });
+  return r;
+}
+
+module.exports = { fastagRoutes, foodRoutes, fuelRoutes, maintenanceRoutes };

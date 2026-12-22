@@ -193,3 +193,51 @@ test('fuel: fuel-by-vehicle counts diesel and petrol only, lists all products, t
   assert.deepEqual(l.summary.vehicleTypes, ['Bike', 'Bus']);
   assert.equal((await fuel.list({ from: '2026-11-01', to: '2026-11-30', vtype: 'Bike' })).fuelByVehicle.length, 1);
 });
+
+const { createMaintenanceService } = require('../src/modules/maintenance/maintenance.service');
+const { createVendorMatcher } = require('../src/modules/maintenance/vendorMatch');
+
+test('maintenance: vendor spellings map to the vendor master; combined shops and people do not', () => {
+  const m = createVendorMatcher([
+    { Vendor_ID: 'VEN-1', Vendor_Name: 'M R TURNING WORKS' }, { Vendor_ID: 'VEN-2', Vendor_Name: 'SEETHA AUTOMOBILES' },
+    { Vendor_ID: 'VEN-3', Vendor_Name: 'RTO-SRIPERUMBADUR' }, { Vendor_ID: 'VEN-4', Vendor_Name: 'SRI VENKATESWARA SPRING & BODY WORK' },
+  ]);
+  assert.equal(m('NEW M.R.TURNING WORKS').vendor.Vendor_ID, 'VEN-1');
+  assert.equal(m('Seetha auto mobiles').vendor.Vendor_ID, 'VEN-2');
+  assert.equal(m('SRIPERUMBUDUR RTO').vendor.Vendor_ID, 'VEN-3');
+  assert.equal(m('SRI VENKATESWARA SPRING & BODY WORKS').vendor.Vendor_ID, 'VEN-4');
+  assert.equal(m('SEETHA AUTO MOBILES & PRANAV MOTORS'), null);
+  assert.equal(m('MUTHUSELVAM 2613'), null);
+  assert.equal(m('NILL'), null);
+});
+
+test('maintenance: import maps every readable row to the headers, skips repeats, fixes year typos from the bill date', async () => {
+  const sheets = createFakeSheets({
+    Counters: [getTab('counters').columns], Audit_Log: [getTab('auditLog').columns],
+    Vehicle_Master: [W('vehicles'), row('vehicles', { Vehicle_ID: 'VEH-9001', Vehicle_No: 'TEST 09 AB 0001', Vehicle_Type: 'Bus' })],
+    Vendor_Master: [W('vendors'), row('vendors', { Vendor_ID: 'VEN-9001', Vendor_Name: 'TEST TURNING WORKS' })],
+    Maintenance_Transactions: [W('maintenance')], Maintenance_Import_Review: [[]],
+    IMPORT_Maintenance_Transactions: [[''], ['', 'Vehicle Maintenance Details'], [],
+      ['', 'Date', 'Vehicle No', 'Bill Date', 'Bill No', 'Vendor Name', 'Particulars / Description', 'Bill Amount', '', '', 'Own Labour Cost', 'Remarks', 'MONTH'],
+      ['', '', '', '', '', '', '', 'Spares Cost', 'Labour Cost', 'Total Amount'],
+      ['', '01/10/2026', 'TEST09AB0001', '01/10/2026', '270', 'test turning works', 'HUB WORK', '', '₹1,200', '₹1,200', '', 'Done', 'October-2026'],
+      ['', '01/10/2026', 'TEST09AB0001', '01/10/2026', '270', 'test turning works', 'HUB WORK', '', '₹1,200', '₹1,200', '', 'Done', 'October-2026'],
+      ['', '02-10-2026', 'TEST 99', '02/10/2026', 'NILL', 'Some Shop & Other Shop', 'PARTS', '₹500', '₹100', '₹600', '', '', 'October-2026'],
+      ['', '03/10/0202', 'TEST09AB0001', '03/10/2026', 'B9', 'Unknown Shop', 'TYRE', '', '₹300', '₹300', '', '', 'October-2026'],
+      ['', 'xx', 'TEST09AB0001', '', '', 'Shop', 'X', '', '', '₹10', '', '', '']],
+  });
+  const svc = createMaintenanceService({ db: createDb({ client: sheets, clock: () => NOW }), clock: () => NOW });
+  const r = await svc.importFromTab({ dryRun: false, ...ctx });
+  assert.deepEqual([r.sourceRows, r.imported, r.repeated, r.unreadable, r.dateFromBill, r.vendorLinked, r.outsideMaster], [5, 3, 1, 1, 1, 1, 1]);
+  const tab = sheets.tabs.get('Maintenance_Transactions');
+  const recs = tab.slice(1).map((x) => Object.fromEntries(tab[0].map((k, i) => [k, x[i]])));
+  assert.deepEqual([recs[0].Vendor_ID, recs[0].Vendor_Name, recs[0].Vehicle_ID, recs[0].Labour_Amount, recs[0].Total_Amount, recs[0].Bill_No],
+    ['VEN-9001', 'TEST TURNING WORKS', 'VEH-9001', 1200, 1200, '270']);
+  assert.equal(recs[0].Remarks, 'Done'); // same name in other letter case: no note
+  assert.deepEqual([recs[1].Bill_No, recs[1].Vendor_ID, recs[1].Vendor_Name, recs[1].Spare_Amount], ['', '', 'SOME SHOP & OTHER SHOP', 500]);
+  assert.equal(recs[2].Maintenance_Date, '2026-10-03');
+  assert.match(recs[2].Remarks, /bill date used/);
+  const l = await svc.list({});
+  assert.deepEqual([l.summary.entries, l.summary.total, l.byVehicle[0].total, l.outside.amount, l.byVendor.length], [3, 2100, 1500, 600, 3]);
+  assert.equal((await svc.importFromTab({ dryRun: false, ...ctx })).imported, 0);
+});

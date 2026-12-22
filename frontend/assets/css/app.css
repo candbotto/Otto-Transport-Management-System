@@ -164,3 +164,4 @@ td .pill + .pill { margin-left: 4px; }
 .prod-chip.adblue { background: #e6f0e9; border-color: #c4dccb; }
 .prod-chip.lpg { background: #f3e8f7; border-color: #dcc6e6; }
 table.fuel-veh th { white-space: normal; line-height: 1.2; }
+td.work-cell { min-width: 220px; max-width: 340px; white-space: normal; }

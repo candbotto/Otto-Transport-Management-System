@@ -179,6 +179,7 @@ export async function render(outlet) {
     try {
       const r = await api.post('/api/v1/fuel/import', { dryRun: false });
       toast(`${formatNumber(r.imported)} fills imported (${dateRange(r.firstDate, r.lastDate)}); ${formatNumber(r.reviewRows)} rows in Fuel_Import_Review.`);
+      first = true;
       load();
     } catch (err) { toast(err.message, 'bad'); }
   }

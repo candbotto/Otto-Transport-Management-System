@@ -173,3 +173,21 @@ vehicle, date, bill no, litres, amount) are skipped. Everything else is listed i
 
 Driver and fuel card are left empty (to be added later). MODEL and CARD NO are lookups in the old workbook and do not
 copy; vehicle type comes from the vehicle master instead.
+
+## Maintenance (Phase 4)
+
+Old bills come from the "Maintenance Details" tab of the Vehicle Data Sheet, copied into the OTMS spreadsheet as
+`IMPORT_Maintenance_Transactions` and imported with Maintenance → **Import old maintenance** (Super Admin). Every row
+with a usable date is imported; exact repeats and unreadable rows are listed in `Maintenance_Import_Review`.
+
+| Maintenance Details | Maintenance_Transactions |
+|---|---|
+| Date | Maintenance_Date (dd/mm/yyyy or dd-mm-yyyy; a year typo such as 0202 falls back to the Bill Date, noted) |
+| Bill Date / Bill No | Bill_Date / Bill_No (NILL, NIL, NA, - → empty) |
+| Vendor Name | Vendor_ID + Vendor_Name from the vendor master when matched (known spellings and close spellings, see `vendorMatch.js`; "Vendor written as …" noted). Names listing several shops, or people, are kept as written |
+| Vehicle No | Vehicle_ID + Vehicle_No from the vehicle master, or as written |
+| Particulars / Description | Work_Description |
+| Spares Cost / Labour Cost / Total Amount / Own Labour Cost | Spare_Amount / Labour_Amount / Total_Amount / Other_Amount |
+| Remarks | Remarks |
+
+Driver, odometer, work category and attachment are left empty.
