@@ -108,7 +108,8 @@ function createFoodService({ db, clock = () => new Date() }) {
       if (!id) { if (k === 'Vehicle_ID') data.Vehicle_No = ''; continue; }
       const rec = await db.repo(entity).findById(id);
       if (!rec) { errors[k] = 'does not match an existing record'; continue; }
-      if (k === 'Driver_ID') { data.Driver_Name = rec.Driver_Name; if (!collapse(input.Employee_No) && collapse(rec.Employee_ID)) data.Employee_No = collapse(rec.Employee_ID); }
+      // A driver from the Driver master always carries the master's employee number.
+      if (k === 'Driver_ID') { data.Driver_Name = rec.Driver_Name; if (collapse(rec.Employee_ID)) { data.Employee_No = collapse(rec.Employee_ID).toUpperCase(); delete errors.Employee_No; } }
       if (k === 'Vehicle_ID') data.Vehicle_No = rec.Vehicle_No;
       if (k === 'Route_ID' && !collapse(input.Purpose_Of_Work)) data.Purpose_Of_Work = rec.Route_Name;
     }
@@ -237,17 +238,24 @@ function createFoodService({ db, clock = () => new Date() }) {
         const n = letters(d.Driver_Name);
         if (n) byName.set(n, byName.has(n) ? null : d);
       }
-      const counts = { byEmpNo: 0, byName: 0, notLinked: 0 };
+      const counts = { byEmpNo: 0, byName: 0, notLinked: 0, empFilled: 0 };
       const res = await repo.bulkPatch(async (active) => {
         const patches = new Map();
+        const byId = new Map(drivers.map((d) => [collapse(d.Driver_ID).toUpperCase(), d]));
         for (const r of active) {
-          if (collapse(r.Driver_ID)) continue;
+          if (collapse(r.Driver_ID)) {
+            // Already linked: fill a missing employee number from the master.
+            const d = byId.get(collapse(r.Driver_ID).toUpperCase());
+            if (d && collapse(d.Employee_ID) && !collapse(r.Employee_No)) { counts.empFilled += 1; patches.set(r.Food_ID, { Employee_No: collapse(d.Employee_ID).toUpperCase() }); }
+            continue;
+          }
           const d = byEmp.get(collapse(r.Employee_No).toUpperCase()) || null;
           const n = d ? null : byName.get(letters(r.Driver_Name)) || null;
           const hit = d || n;
           if (!hit) { counts.notLinked += 1; continue; }
           if (d) counts.byEmpNo += 1; else counts.byName += 1;
-          patches.set(r.Food_ID, { Driver_ID: hit.Driver_ID });
+          patches.set(r.Food_ID, { Driver_ID: hit.Driver_ID, ...(collapse(r.Employee_No) || !collapse(hit.Employee_ID) ? {} : { Employee_No: collapse(hit.Employee_ID).toUpperCase() }) });
+          if (!collapse(r.Employee_No) && collapse(hit.Employee_ID)) counts.empFilled += 1;
         }
         return patches;
       }, { ...ctx, dryRun, auditNote: { note: 'Link food entries to the Driver master' } });

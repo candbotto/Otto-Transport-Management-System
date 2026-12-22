@@ -38,6 +38,7 @@ const MASTERS = Object.freeze({
       FC_Expiry: { type: 'date' },
       Permit_Expiry: { type: 'date' },
       PUC_Expiry: { type: 'date' },
+      Road_Tax_Expiry: { type: 'date' },
     },
     // Age in years, worked out from Registration_Date on every save and read.
     computed: { Vehicle_Ageing: (r, today) => yearsBetween(r.Registration_Date, today) },

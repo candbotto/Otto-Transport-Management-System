@@ -34,7 +34,7 @@ const TABS = Object.freeze({
     columns: ['Vehicle_ID', 'Vehicle_No', 'Vehicle_Type', 'Fuel_Type', 'Capacity', 'Make_Model',
       'Registration_Date', 'Status', 'Vehicle_Ageing', 'Notes',
       // Added 22 Dec 2026 (after the system columns in the test sheet): over-fill check and expiry alerts.
-      'Tank_Capacity', 'Insurance_Expiry', 'FC_Expiry', 'Permit_Expiry', 'PUC_Expiry'],
+      'Tank_Capacity', 'Insurance_Expiry', 'FC_Expiry', 'Permit_Expiry', 'PUC_Expiry', 'Road_Tax_Expiry'],
   },
   drivers: {
     tab: 'Driver_Master', kind: 'master', idColumn: 'Driver_ID', idPrefix: 'DRV', idPad: 4,

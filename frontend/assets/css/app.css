@@ -276,3 +276,4 @@ dialog.sheet-modal { width: min(1180px, 96vw); max-width: 96vw; }
 .day-sheet .ss-wrap .ss-input { padding: 3px 6px; font-size: 12.5px; border: 1px solid var(--line); border-radius: 6px; }
 td.good { color: var(--good); font-weight: 700; }
 td.bad { color: var(--bad); font-weight: 700; white-space: normal; max-width: 260px; }
+.field input[readonly] { background: var(--band); color: var(--ink); }

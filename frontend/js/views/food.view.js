@@ -121,6 +121,13 @@ export async function render(outlet) {
       if (!amount.value && x.Allowance_Amount) { amount.value = String(x.Allowance_Amount); done.push('amount (last entry)'); }
       hintLine.textContent = done.length ? `Filled: ${done.join(', ')}.` : '';
     }
+    // Employee no comes from the Driver master for a master driver (filled and locked); typed only for "Other".
+    const syncEmp = () => {
+      const d = drivers.find((x) => x.Driver_ID === drv.value);
+      if (d && d.Employee_ID) { emp.value = String(d.Employee_ID); emp.readOnly = true; emp.title = 'From the Driver master'; } else { emp.readOnly = false; emp.title = ''; }
+    };
+    drv.addEventListener('change', syncEmp);
+    syncEmp();
     drv.addEventListener('change', fillHints);
     date.addEventListener('change', fillHints);
     drvName.addEventListener('change', fillHints);
@@ -129,7 +136,7 @@ export async function render(outlet) {
       field('Allowance_Date', 'Date', date, true),
       field('Allowance_Amount', 'Amount (₹)', amount, true),
       field('Driver_ID', 'Driver', h('div', { class: 'stack' }, drv, drvName), true),
-      field('Employee_No', 'Employee no', emp, false, h('div', { class: 's' }, 'Filled from the driver master when the driver has one.')),
+      field('Employee_No', 'Employee no', emp, false, h('div', { class: 's' }, 'Filled from the Driver master when you pick a driver; type it only for "Other".')),
       field('Vehicle_ID', 'Vehicle', veh, false, h('div', { class: 's' }, 'Needed for the vehicle-wise report.')),
       field('Purpose_Of_Work', 'Purpose / route', purpose),
       field('Allocation_Type', 'Allowance type', type),

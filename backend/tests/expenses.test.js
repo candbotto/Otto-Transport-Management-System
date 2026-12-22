@@ -306,6 +306,9 @@ test('food: link entries to the Driver master by employee no, then exact name', 
   const svc = createFoodService({ db, clock: () => NOW });
   const r = await svc.linkDrivers({ dryRun: false, ...ctx });
   assert.deepEqual([r.byEmpNo, r.byName, r.notLinked], [1, 1, 1]); // two drivers named TEST TWIN → not linked
-  const rows = (await db.repo('food').findAll()).map((x) => x.Driver_ID);
-  assert.deepEqual(rows, ['DRV-9001', 'DRV-9001', '']);
+  const rows = (await db.repo('food').findAll()).map((x) => `${x.Driver_ID}|${x.Employee_No}`);
+  assert.deepEqual(rows, ['DRV-9001|9001', 'DRV-9001|9001', '|']); // emp no from the master filled in
+  assert.equal(r.empFilled, 1);
+  const e = await svc.create({ Allowance_Date: '2026-12-02', Driver_ID: 'DRV-9001', Employee_No: '1234', Allowance_Amount: 50 }, ctx);
+  assert.equal(e.Employee_No, '9001'); // a master driver always carries the master's employee number
 });

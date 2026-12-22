@@ -246,7 +246,10 @@ Dashboard (`/api/v1/dashboard`, everyone): trips entered today, vehicles without
 alcohol-check failures, document and licence expiry alerts (30 days). No costs.
 
 ### Vehicle_Master – new columns (added after the system columns in the test sheet)
-Tank_Capacity · Insurance_Expiry · FC_Expiry · Permit_Expiry · PUC_Expiry. **Live sheet migration needed.**
+Tank_Capacity · Insurance_Expiry · FC_Expiry · Permit_Expiry · PUC_Expiry · Road_Tax_Expiry. **Live sheet migration needed.**
+Filled 22 Dec 2026 for 80 vehicles from the "Otto Reminder Sheet" › Vehicles tab (FC / INS / PERMIT / PCC / TAX DUE DATE;
+Updated_By = DOC-IMPORT). "22-Jun-2099" there means not applicable and is kept as written (never alerts).
+TN21BZ3098 is in the reminder sheet but not in the vehicle master. Tank size will be entered later.
 
 ### Faster entry
 Daily trip sheet (`GET /trips/day-plan`, `POST /trips/day`): usual driver and route per vehicle and shift (last 30
@@ -258,3 +261,8 @@ route from that day's trip, emp no, last amount). Odometer is now required on ne
 Route_Master RTE-0073 … RTE-0108 set to **Inactive** (exact name copies of RTE-0037 … RTE-0072 with From/To swapped;
 Updated_By = CLEANUP, Version 2). Undo by setting Status back to Active.
 Food entries linked to the Driver master by employee no, then exact name (startup step `food-drivers`).
+
+### Food – employee number
+A driver picked from the Driver master always carries the master's Employee_ID into Employee_No (the form fills
+and locks it); typed only for "Other" drivers. The `food-drivers` step also fills Employee_No on entries already linked.
+Driver_Master licence expiry updated for 8 inactive drivers from the reminder sheet's DL Renewal tab (Updated_By = DL-IMPORT).

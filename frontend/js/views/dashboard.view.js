@@ -43,7 +43,7 @@ export async function render(outlet) {
     d.alerts.length ? h('div', { class: 'tbl-wrap scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Status', 'Document', 'Vehicle / driver', 'Expiry'].map((x) => h('th', {}, x)))),
       h('tbody', {}, d.alerts.map(alertRow)))) : h('p', { class: 'empty' }, 'Nothing expired or due soon.'),
-    d.docsMissing ? h('p', { class: 'note' }, `${formatNumber(d.docsMissing)} active vehicles have no insurance / FC / permit / PUC dates yet – add them in Masters › Vehicles to get these alerts.`) : null);
+    d.docsMissing ? h('p', { class: 'note' }, `${formatNumber(d.docsMissing)} active vehicles have no insurance / FC / permit / PUC / road tax dates yet – add them in Masters › Vehicles to get these alerts.`) : null);
   const alcohol = h('div', { class: 'card' }, h('h2', {}, 'Alcohol check failures', h('small', {}, ` ${monthLabel}`)),
     d.alcohol.length ? h('div', { class: 'tbl-wrap scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Driver', 'Vehicle', 'Failures', 'Last'].map((x, i) => h('th', { class: i === 2 ? 'num' : null }, x)))),

@@ -7,11 +7,11 @@ const { anyDate, letters } = require('../expenses/expense.common');
  * Dashboard for every signed-in user – operational figures only, no costs.
  *   today      – trips entered today (morning / evening) against active vehicles, cleaning checks entered
  *   month      – trips, on-time %, late, overloaded, cleaning not-eligible days, alcohol-check failures
- *   alerts     – vehicle documents (insurance, FC, permit, PUC) and driver licences expired or due in 30 days
+ *   alerts     – vehicle documents (insurance, FC, permit, PUC, road tax) and driver licences expired or due in 30 days
  *   alcohol    – drivers with an alcohol-check failure this month
  */
 const DAY = 86400000;
-const DOCS = [['Insurance_Expiry', 'Insurance'], ['FC_Expiry', 'FC'], ['Permit_Expiry', 'Permit'], ['PUC_Expiry', 'PUC']];
+const DOCS = [['Insurance_Expiry', 'Insurance'], ['FC_Expiry', 'FC'], ['Permit_Expiry', 'Permit'], ['PUC_Expiry', 'PUC'], ['Road_Tax_Expiry', 'Road tax']];
 
 function createDashboardService({ db, services, clock = () => new Date() }) {
   return {
