@@ -34,6 +34,8 @@ function setActive({ name, title }) {
   $('page-title').textContent = title;
   document.title = `${title} · OTMS`;
   const top = String(name || '').split('/')[0];
+  // The Otto logo, company name and C&B logo show on the Dashboard only.
+  $('app-masthead').hidden = top !== 'dashboard';
   document.querySelectorAll('#nav .nav-btn').forEach((a) => {
     const on = a.dataset.name === name || a.dataset.name === top;
     a.classList.toggle('active', on);

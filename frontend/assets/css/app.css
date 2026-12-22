@@ -208,3 +208,4 @@ tr.cur-month td { background: var(--band); font-weight: 700; }
 .sheet-tab:hover { background: var(--band); color: var(--ink); }
 .sheet-tab.active { background: var(--brand); border-color: var(--brand); color: var(--ink); }
 .sheet-tab:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
+.masthead[hidden] { display: none; }
