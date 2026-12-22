@@ -40,6 +40,15 @@ const ALIASES = [
   ['LAKSHMI PAINTS', [/^LAKSHMI PAINTS?$/]],
   ['BPCL', [/^BHARATH? PETROL/]],
   ['Tvs Re-Tread Tyres', [/^TVS TREAD$/]],
+  // Added to the vendor master on 22-Dec-2026.
+  ['SHA AUTO PARTS', [/^S?SHA AUTO\s*PARTS$/]],
+  ['ICON GLOBAL TRADE ALLIANCE PVT LTD', [/^ICON\s*GLOB(AL|LE)\s*TRADE\s*ALLIANCE/]],
+  ['VGS HYDRAULIC HOSE', [/^V\s*\.?\s*G\s*\.?\s*S\.?\s*HYDR[AO]U?LIC HOSE$/]],
+  ['KARTHIES MOTORS', [/^KARTH(IE|EE)S MOTO?T?RS/]],
+  ['ISKB LABOUR BODY WORKS', [/^ISKB LABOUR BODY WORKS?$/]],
+  ['PKS SADHANA VELGANSING WORKS', [/^P\.?\s*K\.?\s*S\.?\s*S[AU]?[DT]H?AN?A\b/, /^SATHANA VELKANAICHING/]],
+  ['PRANAV MOTORS', [/^PRANAV MOTORS$/]],
+  ['REDSTONE AUTOMOTIVES LLP', [/^REDSTONE AUTOMOTIVES?/]],
 ];
 
 const MULTI = /\s(&|AND)\s|,|\//;
