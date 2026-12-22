@@ -208,7 +208,7 @@ export async function render(outlet) {
     const actions = can.update || can.delete;
     clear(tbody);
     if (!data.length) {
-      tbody.appendChild(h('tr', {}, h('td', { colspan: actions ? 12 : 11, class: 'empty' }, 'No trips match these filters.')));
+      tbody.appendChild(h('tr', {}, h('td', { colspan: actions ? 13 : 12, class: 'empty' }, 'No trips match these filters.')));
     }
     for (const r of data) {
       tbody.appendChild(h('tr', {},
@@ -220,7 +220,8 @@ export async function render(outlet) {
           r.Shift ? h('span', { class: 'pill muted' }, r.Shift) : null, r.Trip_Type === 'Other' ? h('span', { class: 'pill muted' }, 'Other') : null)),
         h('td', { class: 'num nowrap' }, km(r.Start_KM), h('div', { class: 's' }, `→ ${km(r.Closing_KM)}`)),
         h('td', { class: 'num' }, h('b', {}, km(r.Total_KM))),
-        h('td', { class: 'num nowrap' }, km(r.Employees_Travelled), r.Seating_Capacity ? h('span', { class: 's' }, ` / ${r.Seating_Capacity}`) : null),
+        h('td', { class: 'num' }, r.Employees_Travelled === '' ? h('span', { class: 's' }, '—') : km(r.Employees_Travelled)),
+        h('td', { class: 'num' }, r.Seating_Capacity === '' || r.Seating_Capacity === null ? h('span', { class: 's', title: 'Seats not set in the vehicle master' }, '—') : km(r.Seating_Capacity)),
         h('td', { class: 'nowrap' }, loadPill(r)),
         h('td', { class: 'nowrap' }, timeCell(r.Factory_Reach_Time)),
         h('td', { class: 'nowrap' }, arrivalPill(r)),
@@ -488,16 +489,18 @@ export async function render(outlet) {
         });
         info.textContent = `${formatNumber(plan.lines.length)} vehicles · ${formatNumber(plan.entered)} already entered for this ${shiftIn.value.toLowerCase()} (greyed). Driver, route and Start KM are filled from the last 30 days – fill Closing KM for each vehicle that ran.`;
         mount(list, h('table', {},
-          h('thead', {}, h('tr', {}, ['Vehicle', 'Driver', 'Route', 'Start KM', 'Closing KM', 'Passengers', 'Reach time', ''].map((x) => h('th', {}, x)))),
+          h('thead', {}, h('tr', {}, ['Vehicle', 'Driver', 'Route', 'Start KM', 'Closing KM', 'Passengers', 'Seats', 'Reach time', ''].map((x) => h('th', { class: x === 'Seats' ? 'num' : null }, x)))),
           h('tbody', {}, lines.flatMap((x, i) => [
             i === 0 || (lines[i - 1].l.Vehicle_Type || '') !== (x.l.Vehicle_Type || '')
-              ? h('tr', { class: 'group' }, h('td', { colspan: 8 }, ((n) => `${x.l.Vehicle_Type || 'No type'} – ${formatNumber(n)} vehicle${n === 1 ? '' : 's'}`)(lines.filter((y) => (y.l.Vehicle_Type || '') === (x.l.Vehicle_Type || '')).length))) : null,
+              ? h('tr', { class: 'group' }, h('td', { colspan: 9 }, ((n) => `${x.l.Vehicle_Type || 'No type'} – ${formatNumber(n)} vehicle${n === 1 ? '' : 's'}`)(lines.filter((y) => (y.l.Vehicle_Type || '') === (x.l.Vehicle_Type || '')).length))) : null,
             (x.l.entered
             ? h('tr', { class: 'done' }, h('td', {}, h('b', {}, x.l.Vehicle_No)), h('td', {}, x.l.entered.Driver_Name), h('td', { class: 's' }, x.l.entered.Route_Name),
               h('td', { class: 'num' }, km(x.l.entered.Start_KM)), h('td', { class: 'num' }, km(x.l.entered.Closing_KM)), h('td', { class: 'num' }, x.l.entered.Employees_Travelled ?? ''),
+              h('td', { class: 'num' }, x.l.Seats ?? ''),
               h('td', {}, x.l.entered.Factory_Reach_Time || ''), h('td', { class: 's' }, x.l.entered.Trip_ID))
-            : h('tr', {}, h('td', { class: 'nowrap' }, h('b', {}, x.l.Vehicle_No), x.l.Seats ? h('div', { class: 's' }, `${x.l.Seats} seats`) : null),
-              h('td', {}, x.drvSel), h('td', {}, x.rteSel), h('td', {}, x.start), h('td', {}, x.close), h('td', {}, x.pax), h('td', {}, x.reach), x.result))]))));
+            : h('tr', {}, h('td', { class: 'nowrap' }, h('b', {}, x.l.Vehicle_No)),
+              h('td', {}, x.drvSel), h('td', {}, x.rteSel), h('td', {}, x.start), h('td', {}, x.close), h('td', {}, x.pax),
+              h('td', { class: 'num' }, x.l.Seats ?? h('span', { class: 's', title: 'Seats not set in the vehicle master' }, '—')), h('td', {}, x.reach), x.result))]))));
         lines.filter((x) => !x.l.entered).forEach((x) => { searchable(x.drvSel, { placeholder: 'Driver' }); searchable(x.rteSel, { placeholder: 'Route' }); });
       } catch (err) { mount(list, h('p', { class: 'status error' }, err.message)); }
     }
@@ -580,7 +583,7 @@ export async function render(outlet) {
     h('div', { class: 'tbl-wrap' }, h('table', { class: 'trips-table' },
       h('thead', {}, h('tr', {},
         ['Trip ID', 'Date', 'Vehicle', 'Driver', 'Route'].map((t) => h('th', {}, t)),
-        ['Start → Closing KM', 'Distance (KM)', 'Passengers / seats'].map((t) => h('th', { class: 'num' }, t)),
+        ['Start → Closing KM', 'Distance (KM)', 'Passengers', 'Seats'].map((t) => h('th', { class: 'num' }, t)),
         h('th', {}, 'Load status'), h('th', {}, 'Factory reach'), h('th', {}, 'Arrival status'), (can.update || can.delete) ? h('th', {}, '') : null)),
       tbody)),
     pager,
