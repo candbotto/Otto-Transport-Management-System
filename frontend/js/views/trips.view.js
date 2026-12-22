@@ -29,7 +29,7 @@ const shiftOfRoute = (r) => {
   return '';
 };
 const loadPill = (r) => {
-  if (r.Load_Status === 'Overloaded') return h('span', { class: 'pill bad' }, `Overloaded +${r.Excess_Passengers}`);
+  if (r.Load_Status === 'Overloaded') return h('span', { class: 'load-over', title: `${r.Employees_Travelled} passengers for ${r.Seating_Capacity} seats` }, `Overloaded +${r.Excess_Passengers}`);
   if (r.Load_Status) return h('span', { class: 'pill good' }, 'Within capacity');
   return h('span', { class: 's', title: r.Seating_Capacity ? 'Passengers not entered' : 'Seats not set in the vehicle master' }, '—');
 };
@@ -128,7 +128,7 @@ export async function render(outlet) {
     mount(tiles, [
       ['Trips', formatNumber(summary.trips), `${formatNumber(summary.vehicles)} vehicles · ${formatNumber(summary.employees)} passengers`],
       ['Distance travelled', `${formatNumber(summary.km)} KM`, 'Closing KM − Start KM'],
-      ['Overloaded trips', formatNumber(summary.overloaded), summary.overloaded ? `${formatNumber(summary.excessPassengers)} passengers over seats` : 'All within seating capacity', summary.overloaded ? 'bad' : ''],
+      ['Overloaded trips', formatNumber(summary.overloaded), summary.overloaded ? `${formatNumber(summary.excessPassengers)} passengers over seats` : 'All within seating capacity'],
       ['On time / Late', `${formatNumber(summary.onTime)} / ${formatNumber(summary.late)}`, timed ? `${((summary.onTime / timed) * 100).toFixed(1)}% on time · by 9:10 AM / 5:50 PM` : 'No factory times entered', summary.late ? 'warn' : ''],
     ].map(([k, v, sub, tone]) => h('div', { class: 'tile' }, h('div', { class: 'k' }, k), h('div', { class: `v${tone ? ` tone-${tone}` : ''}` }, v), sub ? h('div', { class: 's' }, sub) : null)));
     drawInsights(state.result.byVehicle || []);
@@ -139,8 +139,7 @@ export async function render(outlet) {
       tbody.appendChild(h('tr', {}, h('td', { colspan: actions ? 12 : 11, class: 'empty' }, 'No trips match these filters.')));
     }
     for (const r of data) {
-      const over = r.Load_Status === 'Overloaded';
-      tbody.appendChild(h('tr', { class: over ? 'overload' : null },
+      tbody.appendChild(h('tr', {},
         h('td', {}, r.Trip_ID),
         h('td', { class: 'nowrap' }, formatDate(r.Trip_Date)),
         h('td', { class: 'nowrap' }, h('b', {}, r.Vehicle_No)),
@@ -174,12 +173,12 @@ export async function render(outlet) {
         h('thead', {}, h('tr', {}, h('th', {}, 'Vehicle'), ['Seats', 'Trips', 'Distance (KM)', 'Overloaded', 'Max passengers', 'On time', 'Late', 'On-time %'].map((t) => h('th', { class: 'num' }, t)))),
         h('tbody', {}, list.map((v) => {
           const timed = v.onTime + v.late;
-          return h('tr', { class: v.overloaded ? 'overload' : null },
+          return h('tr', {},
             h('td', {}, v.Vehicle_ID ? h('button', { class: 'link', title: 'Show this vehicle only', onclick: () => { state.vehicle = v.Vehicle_ID; filters.querySelector('select[aria-label="Vehicle"]').value = v.Vehicle_ID; state.page = 1; load(); } }, h('b', {}, v.Vehicle_No)) : h('b', {}, v.Vehicle_No)),
             h('td', { class: 'num' }, v.seats || '—'),
             h('td', { class: 'num' }, formatNumber(v.trips)),
             h('td', { class: 'num' }, formatNumber(v.km)),
-            h('td', { class: `num${v.overloaded ? ' tone-bad' : ''}` }, formatNumber(v.overloaded)),
+            h('td', { class: 'num' }, formatNumber(v.overloaded)),
             h('td', { class: 'num' }, v.maxPassengers ? formatNumber(v.maxPassengers) : '—'),
             h('td', { class: 'num' }, formatNumber(v.onTime)),
             h('td', { class: `num${v.late ? ' tone-bad' : ''}` }, formatNumber(v.late)),
