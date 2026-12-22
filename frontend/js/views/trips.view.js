@@ -2,6 +2,7 @@ import { h, mount, clear, toast, formatDate, formatNumber, todayIst } from '../c
 import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { dialog, confirmDialog } from '../core/dialog.js';
+import { periodButtons, autoLatestMonth } from './expense.parts.js';
 
 const PAGE = 25;
 const OTHER = '__other__';
@@ -48,8 +49,8 @@ export async function render(outlet) {
   }, options.map(([v, t]) => h('option', { value: v, selected: state[key] === v }, t)));
 
   const filters = h('div', { class: 'filters trip-filters' },
-    h('label', {}, h('b', {}, 'From '), input({ type: 'date', 'aria-label': 'From date', max: todayIst() }, 'from')),
-    h('label', {}, h('b', {}, 'To '), input({ type: 'date', 'aria-label': 'To date', max: todayIst() }, 'to')),
+    h('label', {}, h('b', {}, 'From '), input({ type: 'date', id: 'f-from', 'aria-label': 'From date', max: todayIst() }, 'from')),
+    h('label', {}, h('b', {}, 'To '), input({ type: 'date', id: 'f-to', 'aria-label': 'To date', max: todayIst() }, 'to')),
     select('Vehicle', 'vehicle', [['', 'All vehicles'], ...vehicles.map((v) => [v.Vehicle_ID, v.Vehicle_No])]),
     select('Trip type', 'type', [['', 'All types'], ['Regular Route', 'Regular Route'], ['Other', 'Other']]),
     input({ type: 'search', placeholder: 'Driver', 'aria-label': 'Driver name' }, 'driver', 400),
@@ -68,6 +69,12 @@ export async function render(outlet) {
     return p.toString();
   };
 
+  function setRange(from, to) {
+    state.from = from; state.to = to; state.page = 1;
+    document.getElementById('f-from').value = from; document.getElementById('f-to').value = to;
+    load();
+  }
+  let first = true;
   let seq = 0;
   async function load() {
     const mine = ++seq;
@@ -75,6 +82,7 @@ export async function render(outlet) {
     try {
       const res = await api.get(`/api/v1/trips?${query({ page: state.page, pageSize: PAGE })}`, { full: true });
       if (mine !== seq) return;
+      if (first) { first = false; if (autoLatestMonth(res, state, setRange)) return; }
       state.result = res;
       state.page = res.page;
       draw();
@@ -390,7 +398,7 @@ export async function render(outlet) {
   const exportBtn = h('button', { class: 'btn', title: 'Download the filtered trips as CSV' }, 'Export CSV');
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
-    h('header', {}, filters),
+    h('header', {}, filters, periodButtons(setRange)),
     tiles,
     h('div', { class: 'tbl-tools' }, h('span', { class: 'grow' }),
       can.manage ? h('button', { class: 'btn', onclick: openImport }, 'Import old trips') : null,

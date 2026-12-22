@@ -3,7 +3,7 @@ import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
 import {
-  money, monthStart, tiles, vehicleTable, pager, downloadCsv, importDialog, dateRange, toast,
+  money, monthStart, tiles, vehicleTable, pager, downloadCsv, importDialog, dateRange, toast, periodButtons, autoLatestMonth,
 } from './expense.parts.js';
 
 const STATUSES = ['Toll', 'Toll correction', 'Tag fee', 'Recharge', 'Balance transfer'];
@@ -18,8 +18,8 @@ export async function render(outlet) {
   const change = (key) => (e) => { state[key] = e.target.value.trim(); state.page = 1; load(); };
   let t;
   const filters = h('div', { class: 'filters trip-filters' },
-    h('label', {}, h('b', {}, 'From '), h('input', { type: 'date', value: state.from, 'aria-label': 'From date', onchange: change('from') })),
-    h('label', {}, h('b', {}, 'To '), h('input', { type: 'date', value: state.to, 'aria-label': 'To date', onchange: change('to') })),
+    h('label', {}, h('b', {}, 'From '), h('input', { type: 'date', id: 'f-from', value: state.from, 'aria-label': 'From date', onchange: change('from') })),
+    h('label', {}, h('b', {}, 'To '), h('input', { type: 'date', id: 'f-to', value: state.to, 'aria-label': 'To date', onchange: change('to') })),
     h('select', { 'aria-label': 'Vehicles', onchange: change('scope') },
       h('option', { value: 'master' }, 'Vehicle master only'), h('option', { value: 'all' }, 'All vehicles on the statement'),
       h('option', { value: 'outside' }, 'Only vehicles not in the master')),
@@ -35,6 +35,12 @@ export async function render(outlet) {
   const busy = h('div', { class: 'progress', hidden: true }, h('i'));
   const qs = (extra = {}) => new URLSearchParams(Object.entries({ ...state, ...extra }).filter(([, v]) => v !== '' && v !== undefined)).toString();
 
+  function setRange(from, to) {
+    state.from = from; state.to = to; state.page = 1;
+    document.getElementById('f-from').value = from; document.getElementById('f-to').value = to;
+    load();
+  }
+  let first = true;
   let seq = 0;
   async function load() {
     const mine = ++seq;
@@ -42,6 +48,7 @@ export async function render(outlet) {
     try {
       const res = await api.get(`/api/v1/fastag?${qs({ pageSize: 25 })}`, { full: true });
       if (mine !== seq) return;
+      if (first) { first = false; if (autoLatestMonth(res, state, setRange)) return; }
       state.page = res.page;
       draw(res);
     } catch (err) {
@@ -112,7 +119,7 @@ export async function render(outlet) {
   const exportBtn = h('button', { class: 'btn' }, 'Export CSV');
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
-    h('header', {}, filters),
+    h('header', {}, filters, periodButtons(setRange)),
     tileBox,
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Expense by vehicle'),
       can.import ? h('button', { class: 'btn primary', onclick: openImport }, 'Import statements') : null, exportBtn),

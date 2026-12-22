@@ -136,3 +136,35 @@ export function importDialog({ title, intro, endpoint, accept, multiple, summary
 
 export const dateRange = (a, b) => (a ? `${formatDate(a)} – ${formatDate(b)}` : '');
 export { toast };
+
+// ---------- periods ----------
+const ymd = (d) => d.toISOString().slice(0, 10);
+export function monthRange(anyDay) {
+  const [y, m] = anyDay.slice(0, 7).split('-').map(Number);
+  return [`${anyDay.slice(0, 7)}-01`, ymd(new Date(Date.UTC(y, m, 0)))];
+}
+/** Quick period buttons. `set(from, to)` applies the range. */
+export function periodButtons(set) {
+  const today = todayIst();
+  const [y, m] = today.split('-').map(Number);
+  const last = ymd(new Date(Date.UTC(y, m - 2, 1)));
+  const opts = [
+    ['This month', () => set(monthStart(), today)],
+    ['Last month', () => set(...monthRange(last))],
+    ['Last 3 months', () => set(ymd(new Date(Date.UTC(y, m - 3, 1))), today)],
+    ['This year', () => set(`${y}-01-01`, today)],
+    ['All', () => set('', '')],
+  ];
+  return h('div', { class: 'periods', role: 'group', 'aria-label': 'Period' }, opts.map(([t, fn]) => h('button', { class: 'btn small', type: 'button', onclick: fn }, t)));
+}
+/**
+ * On first load: if nothing is in the current month but there is older data,
+ * jump to the latest month that has data (e.g. statements end last month).
+ */
+export function autoLatestMonth(res, state, set) {
+  if (res.total || !res.latestDate || !state.from || res.latestDate >= state.from) return false;
+  const [f, t] = monthRange(res.latestDate);
+  set(f, t);
+  toast(`Nothing yet this month – showing ${formatDate(res.latestDate).replace(/^\d+ /, '')}, the latest month with data.`, 'warn');
+  return true;
+}

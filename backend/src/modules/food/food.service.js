@@ -126,7 +126,9 @@ function createFoodService({ db, clock = () => new Date() }) {
       const to = String(query.to || '');
       const scope = query.scope || 'all';
       const text = collapse(query.q).toUpperCase();
-      const rows = (await repo.findAll()).map(present).filter((r) => {
+      const all = (await repo.findAll()).map(present);
+      const latestDate = all.reduce((m, r) => (r.Allowance_Date > m ? r.Allowance_Date : m), '');
+      const rows = all.filter((r) => {
         if (from && r.Allowance_Date < from) return false;
         if (to && r.Allowance_Date > to) return false;
         if (scope === 'master' && !r.Vehicle_ID) return false;
@@ -147,7 +149,7 @@ function createFoodService({ db, clock = () => new Date() }) {
         vehicles: new Set(linked.map((r) => r.Vehicle_ID)).size,
         drivers: new Set(rows.map((r) => letters(r.Driver_Name))).size,
       };
-      return { ...paginate(rows, query), summary, byVehicle: vehicles.list, outside: vehicles.outside };
+      return { ...paginate(rows, query), summary, byVehicle: vehicles.list, outside: vehicles.outside, latestDate };
     },
 
     async get(id) {

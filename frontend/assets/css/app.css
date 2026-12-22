@@ -135,3 +135,5 @@ details summary { cursor: pointer; font-size: 13px; margin: 6px 0; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tile .v { font-size: 18px; overflow-wrap: anywhere; }
 }
+.periods { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.periods .btn.small { padding: 3px 10px; font-size: 12px; }

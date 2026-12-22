@@ -3,7 +3,7 @@ import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { dialog, confirmDialog } from '../core/dialog.js';
 import {
-  money, monthStart, tiles, vehicleTable, pager, downloadCsv, importDialog, dateRange, toast,
+  money, monthStart, tiles, vehicleTable, pager, downloadCsv, importDialog, dateRange, toast, periodButtons, autoLatestMonth,
 } from './expense.parts.js';
 
 const OTHER = '__other__';
@@ -22,8 +22,8 @@ export async function render(outlet) {
   const change = (key) => (e) => { state[key] = e.target.value.trim(); state.page = 1; load(); };
   const typed = (key) => { let t; return (e) => { clearTimeout(t); t = setTimeout(() => change(key)(e), 400); }; };
   const filters = h('div', { class: 'filters trip-filters' },
-    h('label', {}, h('b', {}, 'From '), h('input', { type: 'date', value: state.from, 'aria-label': 'From date', onchange: change('from') })),
-    h('label', {}, h('b', {}, 'To '), h('input', { type: 'date', value: state.to, 'aria-label': 'To date', onchange: change('to') })),
+    h('label', {}, h('b', {}, 'From '), h('input', { type: 'date', id: 'f-from', value: state.from, 'aria-label': 'From date', onchange: change('from') })),
+    h('label', {}, h('b', {}, 'To '), h('input', { type: 'date', id: 'f-to', value: state.to, 'aria-label': 'To date', onchange: change('to') })),
     h('select', { 'aria-label': 'Entries', onchange: change('scope') },
       h('option', { value: 'all' }, 'All entries'), h('option', { value: 'master' }, 'Linked to a master vehicle'), h('option', { value: 'outside' }, 'Not linked to a vehicle')),
     h('select', { 'aria-label': 'Vehicle', onchange: change('vehicle'), id: 'f-vehicle' }, h('option', { value: '' }, 'Every vehicle'),
@@ -38,6 +38,12 @@ export async function render(outlet) {
   const busy = h('div', { class: 'progress', hidden: true }, h('i'));
   const qs = (extra = {}) => new URLSearchParams(Object.entries({ ...state, ...extra }).filter(([, v]) => v !== '' && v !== undefined)).toString();
 
+  function setRange(from, to) {
+    state.from = from; state.to = to; state.page = 1;
+    document.getElementById('f-from').value = from; document.getElementById('f-to').value = to;
+    load();
+  }
+  let first = true;
   let seq = 0;
   async function load() {
     const mine = ++seq;
@@ -45,6 +51,7 @@ export async function render(outlet) {
     try {
       const res = await api.get(`/api/v1/food?${qs({ pageSize: 25 })}`, { full: true });
       if (mine !== seq) return;
+      if (first) { first = false; if (autoLatestMonth(res, state, setRange)) return; }
       state.page = res.page;
       draw(res);
     } catch (err) { if (mine === seq) toast(err.message, 'bad'); } finally { if (mine === seq) busy.hidden = true; }
@@ -182,7 +189,7 @@ export async function render(outlet) {
   const exportBtn = h('button', { class: 'btn' }, 'Export CSV');
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
-    h('header', {}, filters),
+    h('header', {}, filters, periodButtons(setRange)),
     tileBox,
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Expense by vehicle'),
       can.manage ? h('button', { class: 'btn', onclick: openImport }, 'Import food expenses') : null, exportBtn,

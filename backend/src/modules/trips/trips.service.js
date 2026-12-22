@@ -203,6 +203,7 @@ function createTripsService({ db, clock = () => new Date() }) {
      */
     async list(query = {}) {
       const all = (await repo.findAll()).map(present);
+      const latestDate = all.reduce((m, r) => (r.Trip_Date > m ? r.Trip_Date : m), '');
       let vehKey = '';
       if (query.vehicle) {
         const id = String(query.vehicle).trim().toUpperCase();
@@ -223,7 +224,7 @@ function createTripsService({ db, clock = () => new Date() }) {
       const pageSize = Math.min(Math.max(Number.parseInt(query.pageSize, 10) || 25, 1), limit);
       const pages = Math.max(1, Math.ceil(rows.length / pageSize));
       const page = Math.min(Math.max(Number.parseInt(query.page, 10) || 1, 1), pages);
-      return { data: rows.slice((page - 1) * pageSize, page * pageSize), page, pageSize, pages, total: rows.length, summary };
+      return { data: rows.slice((page - 1) * pageSize, page * pageSize), page, pageSize, pages, total: rows.length, summary, latestDate };
     },
 
     async get(id) {

@@ -104,7 +104,9 @@ function createFastagService({ db }) {
       const to = String(query.to || '');
       const scope = query.scope || 'master';
       const text = collapse(query.q).toUpperCase();
-      const rows = (await repo.findAll()).map(present).filter((r) => {
+      const all = (await repo.findAll()).map(present);
+      const latestDate = all.reduce((m, r) => (r.Date > m ? r.Date : m), '');
+      const rows = all.filter((r) => {
         if (from && r.Date < from) return false;
         if (to && r.Date > to) return false;
         if (scope === 'master' && !r.Vehicle_ID) return false;
@@ -124,7 +126,7 @@ function createFastagService({ db }) {
         vehicles: new Set(rows.filter((r) => r.Vehicle_ID).map((r) => r.Vehicle_ID)).size,
       };
       const vehicles = byVehicle(rows, spend, (r) => (r.Transaction_Status === 'Toll' ? 1 : 0));
-      return { ...paginate(rows, query), summary, byVehicle: vehicles.list, outside: vehicles.outside };
+      return { ...paginate(rows, query), summary, byVehicle: vehicles.list, outside: vehicles.outside, latestDate };
     },
 
     /**
