@@ -49,6 +49,10 @@ const ALIASES = [
   ['PKS SADHANA VELGANSING WORKS', [/^P\.?\s*K\.?\s*S\.?\s*S[AU]?[DT]H?AN?A\b/, /^SATHANA VELKANAICHING/]],
   ['PRANAV MOTORS', [/^PRANAV MOTORS$/]],
   ['REDSTONE AUTOMOTIVES LLP', [/^REDSTONE AUTOMOTIVES?/]],
+  ['RAMJEE BOLTS & NUTS', [/^RA+MJ(EE|I)\s+BOL[TD]S?\s*(&|AND)\s*NUTS?$/]],
+  ['BAJRANG TOOLS AND METALS', [/^BAJRANG TOOLS(\s*(&|AND)\s*METALS)?$/]],
+  ['NM ELECTRONIC WEIGH BRIDGE', [/^NM ELECTRONIC WEIGH ?BRIDGE/]],
+  ['RHINO DIESEL SERVICE', [/^RHINO DIESEL/]],
 ];
 
 const MULTI = /\s(&|AND)\s|,|\//;
@@ -88,7 +92,7 @@ function createVendorMatcher(vendors) {
     let found = null;
     if (byName.has(name)) found = { vendor: byName.get(name), how: 'exact' };
     // "SPRING & BODY" is one shop's name, not two shops.
-    const single = !MULTI.test(` ${name.replace(/SPRING\s*&\s*BODY/g, 'SPRING BODY')} `);
+    const single = !MULTI.test(` ${name.replace(/SPRING\s*&\s*BODY|BOL[TD]S?\s*(&|AND)\s*NUTS?|TOOLS\s*(&|AND)\s*METALS/g, 'ONE SHOP')} `);
     if (!found && single) {
       for (const [master, patterns] of ALIASES) {
         if (patterns.some((re) => re.test(name)) && byName.has(master.toUpperCase())) { found = { vendor: byName.get(master.toUpperCase()), how: 'known spelling' }; break; }

@@ -108,16 +108,17 @@ export async function render(outlet) {
             h('td', { class: 'num' }, formatNumber(v.jobs)), h('td', { class: 'num' }, money(v.total)), h('td', { class: 'num' }, `${v.share.toFixed(1)}%`)))))));
 
     clear(tbody);
-    if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 11, class: 'empty' }, 'No maintenance bills match these filters.')));
+    if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 12, class: 'empty' }, 'No maintenance bills match these filters.')));
     for (const r of res.data) {
       tbody.appendChild(h('tr', {},
         h('td', {}, r.Maintenance_ID),
         h('td', { class: 'nowrap' }, formatDate(r.Maintenance_Date)),
+        h('td', { class: 'nowrap' }, r.Bill_Date ? formatDate(r.Bill_Date) : h('span', { class: 's' }, '—')),
         h('td', { class: 'nowrap' }, r.Vehicle_No ? h('b', {}, r.Vehicle_No) : h('span', { class: 's' }, '—')),
         h('td', {}, r.Vehicle_Type || h('span', { class: 's' }, '—')),
         h('td', {}, r.Vendor_Name, r.Vendor_ID ? null : h('div', {}, h('span', { class: 'pill muted' }, 'not in master'))),
         h('td', { class: 'work-cell' }, r.Work_Description, r.Remarks ? h('div', { class: 's' }, r.Remarks) : null),
-        h('td', { class: 'nowrap' }, r.Bill_No || h('span', { class: 's' }, '—'), r.Bill_Date ? h('div', { class: 's' }, formatDate(r.Bill_Date)) : null),
+        h('td', { class: 'nowrap' }, r.Bill_No || h('span', { class: 's' }, '—')),
         h('td', { class: 'num' }, r.Spare_Amount ? money(r.Spare_Amount) : h('span', { class: 's' }, '—')),
         h('td', { class: 'num' }, r.Labour_Amount ? money(r.Labour_Amount) : h('span', { class: 's' }, '—')),
         h('td', { class: 'num' }, h('b', {}, money(r.Total_Amount))),
@@ -136,7 +137,7 @@ export async function render(outlet) {
     btn.disabled = true;
     try {
       const res = await api.get(`/api/v1/maintenance?${qs({ export: '1', pageSize: 50000, page: 1 })}`, { full: true });
-      downloadCsv(`otms-maintenance-${state.from || 'all'}-to-${state.to || todayIst()}.csv`, ['Maintenance_ID', 'Maintenance_Date', 'Bill_No', 'Bill_Date', 'Vendor_ID', 'Vendor_Name',
+      downloadCsv(`otms-maintenance-${state.from || 'all'}-to-${state.to || todayIst()}.csv`, ['Maintenance_ID', 'Maintenance_Date', 'Bill_Date', 'Bill_No', 'Vendor_ID', 'Vendor_Name',
         'Vehicle_ID', 'Vehicle_No', 'Vehicle_Type', 'Work_Description', 'Spare_Amount', 'Labour_Amount', 'Other_Amount', 'Total_Amount', 'Remarks'], res.data);
     } catch (err) { toast(err.message, 'bad'); } finally { btn.disabled = false; }
   }
@@ -173,10 +174,10 @@ export async function render(outlet) {
     monthBox, vendorBox,
     h('h2', { class: 'sec-title' }, 'Bills'),
     h('div', { class: 'tbl-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['ID', 'Date', 'Vehicle no', 'Vehicle type', 'Vendor', 'Work'].map((x) => h('th', {}, x)), h('th', {}, 'Bill no'),
+      h('thead', {}, h('tr', {}, ['ID', 'Entry date', 'Bill date', 'Vehicle no', 'Vehicle type', 'Vendor', 'Work'].map((x) => h('th', {}, x)), h('th', {}, 'Bill no'),
         ['Spares', 'Labour', 'Total'].map((x) => h('th', { class: 'num' }, x)), can.delete ? h('th', {}, '') : null)),
       tbody)),
     pagerBox,
-    h('p', { class: 'note' }, 'Vendors are linked to the vendor master where the name could be matched; other names are kept as written. Saved in the Maintenance_Transactions sheet.'));
+    h('p', { class: 'note' }, 'Entry date is the date the work was entered (the period filters and monthly totals use it); Bill date is the date on the vendor\'s bill. Vendors are linked to the vendor master where the name could be matched; other names are kept as written. Saved in the Maintenance_Transactions sheet.'));
   await load();
 }
