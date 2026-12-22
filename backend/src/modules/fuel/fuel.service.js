@@ -166,8 +166,13 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
       };
       // Litres per vehicle as well, for the vehicle table.
       const litres = new Map();
-      for (const r of rows) if (r.Vehicle_ID) litres.set(r.Vehicle_ID, (litres.get(r.Vehicle_ID) || 0) + (toNum(r.Quantity) || 0));
-      const list = vehicles.list.map((v) => ({ ...v, litres: round2(litres.get(v.Vehicle_ID) || 0) }));
+      const types = new Map();
+      for (const r of rows) {
+        if (!r.Vehicle_ID) continue;
+        litres.set(r.Vehicle_ID, (litres.get(r.Vehicle_ID) || 0) + (toNum(r.Quantity) || 0));
+        if (r.Vehicle_Type && !types.has(r.Vehicle_ID)) types.set(r.Vehicle_ID, r.Vehicle_Type);
+      }
+      const list = vehicles.list.map((v) => ({ ...v, Vehicle_Type: types.get(v.Vehicle_ID) || '', litres: round2(litres.get(v.Vehicle_ID) || 0) }));
       return { ...paginate(rows, query), summary, byVehicle: list, outside: vehicles.outside, latestDate };
     },
 

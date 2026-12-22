@@ -15,24 +15,25 @@ export function tiles(el, items) {
 }
 
 /** Vehicle-wise expense for vehicles in the vehicle master, with the rest shown as one line. */
-export function vehicleTable(el, { list, outside, countLabel, onPick, showOutside = true, extra = null }) {
+export function vehicleTable(el, { list, outside, countLabel, onPick, showOutside = true, extra = null, showType = false }) {
   const total = list.reduce((s, r) => s + r.amount, 0);
   const max = Math.max(1, ...list.map((r) => r.amount));
   mount(el, h('div', { class: 'tbl-wrap' }, h('table', {},
-    h('thead', {}, h('tr', {}, h('th', {}, 'Vehicle'), h('th', { class: 'num' }, countLabel), extra ? h('th', { class: 'num' }, extra.label) : null, h('th', { class: 'num' }, 'Expense'), h('th', {}, 'Share'))),
+    h('thead', {}, h('tr', {}, h('th', {}, 'Vehicle'), showType ? h('th', {}, 'Vehicle type') : null, h('th', { class: 'num' }, countLabel), extra ? h('th', { class: 'num' }, extra.label) : null, h('th', { class: 'num' }, 'Expense'), h('th', {}, 'Share'))),
     h('tbody', {},
-      list.length ? null : h('tr', {}, h('td', { colspan: extra ? 5 : 4, class: 'empty' }, 'No expenses for vehicles in the vehicle master in this period.')),
+      list.length ? null : h('tr', {}, h('td', { colspan: 4 + (extra ? 1 : 0) + (showType ? 1 : 0), class: 'empty' }, 'No expenses for vehicles in the vehicle master in this period.')),
       list.map((r) => h('tr', {},
         h('td', {}, h('button', { class: 'link', title: 'Show this vehicle only', onclick: () => onPick(r.Vehicle_ID) }, h('b', {}, r.Vehicle_No))),
+        showType ? h('td', {}, r.Vehicle_Type || h('span', { class: 's' }, '—')) : null,
         h('td', { class: 'num' }, formatNumber(r.count)),
         extra ? h('td', { class: 'num' }, formatNumber(r[extra.key])) : null,
         h('td', { class: 'num' }, money(r.amount)),
         h('td', { class: 'bar-cell' }, h('span', { class: 'bar' }, h('i', { style: { width: `${(r.amount / max) * 100}%` } })),
           h('span', { class: 's' }, ` ${total ? ((r.amount / total) * 100).toFixed(1) : '0.0'}%`)))),
-      list.length ? h('tr', { class: 'total' }, h('td', {}, 'Total – vehicle master'), h('td', { class: 'num' }, formatNumber(list.reduce((s, r) => s + r.count, 0))),
+      list.length ? h('tr', { class: 'total' }, h('td', {}, 'Total – vehicle master'), showType ? h('td', {}) : null, h('td', { class: 'num' }, formatNumber(list.reduce((s, r) => s + r.count, 0))),
         extra ? h('td', { class: 'num' }, formatNumber(Math.round(list.reduce((s2, r) => s2 + (r[extra.key] || 0), 0) * 100) / 100)) : null,
         h('td', { class: 'num' }, money(total)), h('td', {})) : null,
-      showOutside && outside && outside.rows ? h('tr', { class: 'sub' }, h('td', {}, 'Not linked to a vehicle in the master (not in totals above)'),
+      showOutside && outside && outside.rows ? h('tr', { class: 'sub' }, h('td', {}, 'Not linked to a vehicle in the master (not in totals above)'), showType ? h('td', {}) : null,
         h('td', { class: 'num' }, formatNumber(outside.rows)), extra ? h('td', {}) : null, h('td', { class: 'num' }, money(outside.amount)), h('td', {})) : null))));
 }
 

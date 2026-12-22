@@ -61,16 +61,17 @@ export async function render(outlet) {
       ['Average per fill', s.fills ? money(Math.round((s.amount / s.fills) * 100) / 100) : '—'],
     ]);
     vehicleTable(vehBox, {
-      list: res.byVehicle, outside: res.outside, countLabel: 'Fills', extra: { label: 'Litres', key: 'litres' }, showOutside: state.scope !== 'master',
+      list: res.byVehicle, outside: res.outside, countLabel: 'Fills', extra: { label: 'Litres', key: 'litres' }, showType: true, showOutside: state.scope !== 'master',
       onPick: (id) => { state.vehicle = id; document.getElementById('f-vehicle').value = id; state.page = 1; load(); },
     });
     clear(tbody);
-    if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 10, class: 'empty' }, 'No fuel fills match these filters.')));
+    if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 11, class: 'empty' }, 'No fuel fills match these filters.')));
     for (const r of res.data) {
       tbody.appendChild(h('tr', {},
         h('td', {}, r.Fuel_ID),
         h('td', { class: 'nowrap' }, formatDate(r.Transaction_Date)),
-        h('td', { class: 'nowrap' }, h('b', {}, r.Vehicle_No), r.Vehicle_Type ? h('div', { class: 's' }, r.Vehicle_Type) : null),
+        h('td', { class: 'nowrap' }, h('b', {}, r.Vehicle_No)),
+        h('td', {}, r.Vehicle_Type || h('span', { class: 's' }, '—')),
         h('td', {}, r.Bunk_Vendor_Name),
         h('td', {}, r.Product_Type),
         h('td', { class: 'num' }, r.Quantity === '' ? '' : formatNumber(r.Quantity)),
@@ -118,7 +119,7 @@ export async function render(outlet) {
     busy, vehBox,
     h('h2', { class: 'sec-title' }, 'Fills'),
     h('div', { class: 'tbl-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['ID', 'Date', 'Vehicle', 'Bunk', 'Product'].map((x) => h('th', {}, x)),
+      h('thead', {}, h('tr', {}, ['ID', 'Date', 'Vehicle', 'Vehicle type', 'Bunk', 'Product'].map((x) => h('th', {}, x)),
         ['Litres', 'Rate', 'Amount', 'KM'].map((x) => h('th', { class: 'num' }, x)), h('th', {}, 'Bill no'), can.delete ? h('th', {}, '') : null)),
       tbody)),
     pagerBox,
