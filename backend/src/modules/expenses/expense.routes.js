@@ -1,0 +1,62 @@
+'use strict';
+
+const express = require('express');
+const { authorize } = require('../../middleware/authenticate');
+const { ValidationError } = require('../../utils/errors');
+
+const metaOf = (req) => ({ userId: req.user.id, requestId: req.id });
+function versionFrom(value) {
+  const v = Number(value);
+  if (!Number.isInteger(v) || v < 1) throw new ValidationError('expectedVersion is required', { fields: { expectedVersion: 'is required' } });
+  return v;
+}
+const importOpts = (req) => ({
+  dryRun: !(req.body && req.body.dryRun === false),
+  file: String((req.body && req.body.file) || '').slice(0, 120),
+  ...metaOf(req),
+});
+
+/**
+ * /api/v1/fastag
+ *   GET    /                      list + totals + vehicle-wise expense      fastag:read
+ *   POST   /import                { rows, file, dryRun } statement rows      fastag:create
+ *   DELETE /:id?expectedVersion=N soft delete                                fastag:delete
+ */
+function fastagRoutes({ service }) {
+  const r = express.Router();
+  r.get('/', authorize('fastag:read'), async (req, res) => { res.json(await service.list(req.query)); });
+  r.post('/import', authorize('fastag:create'), async (req, res) => {
+    res.json({ data: await service.importStatement((req.body || {}).rows, importOpts(req)) });
+  });
+  r.delete('/:id', authorize('fastag:delete'), async (req, res) => {
+    await service.remove(req.params.id, { ...metaOf(req), expectedVersion: versionFrom(req.query.expectedVersion) });
+    res.status(204).end();
+  });
+  return r;
+}
+
+/**
+ * /api/v1/food
+ *   GET / · GET /:id · POST / (409 DUPLICATE_ENTRY) · PATCH /:id · DELETE /:id   food:read/create/update/delete
+ *   POST /import  { rows, file, dryRun }  old food sheet rows                   food:manage (Super Admin)
+ */
+function foodRoutes({ service }) {
+  const r = express.Router();
+  r.get('/', authorize('food:read'), async (req, res) => { res.json(await service.list(req.query)); });
+  r.post('/import', authorize('food:manage'), async (req, res) => {
+    res.json({ data: await service.importRows((req.body || {}).rows, importOpts(req)) });
+  });
+  r.get('/:id', authorize('food:read'), async (req, res) => { res.json({ data: await service.get(req.params.id) }); });
+  r.post('/', authorize('food:create'), async (req, res) => { res.status(201).json({ data: await service.create(req.body, metaOf(req)) }); });
+  r.patch('/:id', authorize('food:update'), async (req, res) => {
+    const body = req.body || {};
+    res.json({ data: await service.update(req.params.id, { ...body, expectedVersion: versionFrom(body.expectedVersion) }, metaOf(req)) });
+  });
+  r.delete('/:id', authorize('food:delete'), async (req, res) => {
+    await service.remove(req.params.id, { ...metaOf(req), expectedVersion: versionFrom(req.query.expectedVersion) });
+    res.status(204).end();
+  });
+  return r;
+}
+
+module.exports = { fastagRoutes, foodRoutes };

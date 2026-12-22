@@ -108,3 +108,34 @@ they are listed in `Trip_Import_Review` with the trip they clash with. Correct t
 tab and run the import again – trips already in OTMS are never added twice. Earlier rows in the
 IMPORT tab win over later ones, and Trip IDs are given in date order. One `IMPORT` entry is written
 to the audit log per run.
+
+## FASTag (Phase 4)
+
+Imported from the bank's FASTag account statements (FASTag → **Import statements**, any number of monthly files at once).
+Every statement row is kept and mapped to the `FASTag_Transactions` columns:
+
+| Statement | FASTag_Transactions |
+|---|---|
+| Transaction Date Time | Transaction_Date (`YYYY-MM-DDTHH:MM:SS`) |
+| Licence Plate No | Vehicle_No_Snapshot; Vehicle_ID when the vehicle is in the vehicle master |
+| Tag Account No. | FASTag_Card_ID |
+| "Plaza Name:X- Lane ID:Y" | Plaza_Name = X, Lane_ID = Y |
+| Amount(DR) − Amount(CR) | Toll_Amount (spent positive, received negative) |
+| Unique Transaction ID | Transaction_Reference (rows without one get `NOREF-…` from their contents) |
+| Activity / description | Transaction_Status: Toll, Toll correction, Tag fee, Recharge, Balance transfer |
+| Processed time, plaza code, group, other text | Remarks |
+
+A row whose Transaction_Reference is already in the sheet is never imported again. Reports count
+**Toll + Toll correction + Tag fee** as expense, for **vehicles in the vehicle master only** by default;
+recharges and transfers between tags are not expenses.
+
+## Food allowance (Phase 4)
+
+Entered on the Food allowance screen, or imported once from the old food expenses workbook
+(Super Admin). Old columns: Date → Allowance_Date, Driver Name → Driver_Name, Route → Purpose_Of_Work,
+Amt → Allowance_Amount, "Emp No & Vehicle No" → Vehicle_ID/Vehicle_No when it is a vehicle number,
+Driver_ID when it is a driver's employee number (always noted in Remarks). When no vehicle is given, the
+vehicle the same driver drove that day (from Trips) is used if exactly one fits, noted as
+"Vehicle from trip TRP-…". No duplicates: the same driver, date, purpose and amount cannot be entered twice.
+Vehicle-wise reports count vehicles in the vehicle master only; entries without a vehicle are shown as one
+"not linked" line.

@@ -21,6 +21,9 @@ const { masterRoutes } = require('./modules/masters/masters.routes');
 const { createTripsService } = require('./modules/trips/trips.service');
 const { createTripImporter } = require('./modules/trips/trips.import');
 const { tripsRoutes } = require('./modules/trips/trips.routes');
+const { createFastagService } = require('./modules/fastag/fastag.service');
+const { createFoodService } = require('./modules/food/food.service');
+const { fastagRoutes, foodRoutes } = require('./modules/expenses/expense.routes');
 const { logger: defaultLogger } = require('./utils/logger');
 
 /**
@@ -68,6 +71,8 @@ function createApp({
     }),
   }));
 
+  // Imports send whole statement files as rows; everything else stays small.
+  app.use(['/api/v1/fastag/import', '/api/v1/food/import'], express.json({ limit: '12mb' }));
   app.use(express.json({ limit: '100kb' }));
 
   app.use('/api/v1/health', healthRoutes());
@@ -84,6 +89,8 @@ function createApp({
   const importer = createTripImporter({ db, clock, logger });
   app.locals.tripImporter = importer;
   app.use('/api/v1/trips', requireUser, tripsRoutes({ tripsService, importer }));
+  app.use('/api/v1/fastag', requireUser, fastagRoutes({ service: createFastagService({ db }) }));
+  app.use('/api/v1/food', requireUser, foodRoutes({ service: createFoodService({ db, clock }) }));
 
   app.use(notFound());
   app.use(errorHandler({ logger }));

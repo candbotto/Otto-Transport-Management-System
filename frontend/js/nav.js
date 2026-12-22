@@ -15,8 +15,8 @@ export const NAV = [
   { name: 'trips', label: 'Trips', icon: 'trip', perm: 'trips:read' },
   { name: 'fuel', label: 'Fuel', icon: 'fuel', perm: 'fuel:read', pending: 'Phase 4' },
   { name: 'maintenance', label: 'Maintenance', icon: 'wrench', perm: 'maintenance:read', pending: 'Phase 4' },
-  { name: 'fastag', label: 'FASTag', icon: 'tag', perm: 'fastag:read', pending: 'Phase 4' },
-  { name: 'food', label: 'Food allowance', icon: 'food', perm: 'food:read', pending: 'Phase 5' },
+  { name: 'fastag', label: 'FASTag', icon: 'tag', perm: 'fastag:read' },
+  { name: 'food', label: 'Food allowance', icon: 'food', perm: 'food:read' },
   { name: 'cleaning', label: 'Cleaning', icon: 'clean', perm: 'cleaning:read', pending: 'Phase 5' },
   { name: 'overtime', label: 'Overtime', icon: 'clock', perm: 'overtime:read', pending: 'Phase 5' },
   { name: 'approvals', label: 'Approvals', icon: 'check', perm: 'approvals:read', pending: 'Phase 4' },
@@ -31,6 +31,8 @@ export function buildRoutes() {
     dashboard: { title: 'Dashboard', perm: 'dashboard:read', view: () => import('./views/dashboard.view.js') },
     users: { title: 'Users', perm: 'users:read', view: () => import('./views/users.view.js') },
     trips: { title: 'Trips', perm: 'trips:read', view: () => import('./views/trips.view.js') },
+    fastag: { title: 'FASTag', perm: 'fastag:read', view: () => import('./views/fastag.view.js') },
+    food: { title: 'Food allowance', perm: 'food:read', view: () => import('./views/food.view.js') },
     'account/password': { title: 'Change password', view: () => import('./views/password.view.js') },
   };
   for (const item of NAV) {
