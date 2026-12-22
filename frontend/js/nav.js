@@ -12,7 +12,7 @@ export const NAV = [
   { name: 'vendors', label: 'Vendors', icon: 'store', perm: 'vendors:read', master: true },
   { name: 'fuel-cards', label: 'Fuel cards', icon: 'card', perm: 'fuelCards:read', master: true },
   { section: 'Operations' },
-  { name: 'trips', label: 'Trips', icon: 'trip', perm: 'trips:read', pending: 'Phase 4' },
+  { name: 'trips', label: 'Trips', icon: 'trip', perm: 'trips:read' },
   { name: 'fuel', label: 'Fuel', icon: 'fuel', perm: 'fuel:read', pending: 'Phase 4' },
   { name: 'maintenance', label: 'Maintenance', icon: 'wrench', perm: 'maintenance:read', pending: 'Phase 4' },
   { name: 'fastag', label: 'FASTag', icon: 'tag', perm: 'fastag:read', pending: 'Phase 4' },
@@ -30,6 +30,7 @@ export function buildRoutes() {
   const routes = {
     dashboard: { title: 'Dashboard', perm: 'dashboard:read', view: () => import('./views/dashboard.view.js') },
     users: { title: 'Users', perm: 'users:read', view: () => import('./views/users.view.js') },
+    trips: { title: 'Trips', perm: 'trips:read', view: () => import('./views/trips.view.js') },
     'account/password': { title: 'Change password', view: () => import('./views/password.view.js') },
   };
   for (const item of NAV) {

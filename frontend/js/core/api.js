@@ -108,15 +108,17 @@ export function refreshSession() {
   return refreshing;
 }
 
-export async function request(path, { method = 'GET', body, auth = true, retry = true } = {}) {
+/** JSON request. Returns `data` from the reply, or the whole reply with { full: true }. */
+export async function request(path, { method = 'GET', body, auth = true, retry = true, full = false } = {}) {
   const res = await rawFetch(path, { method, body, token: auth ? accessToken : null });
   if (res.status === 401 && auth && retry) {
     const renewed = await refreshSession();
-    if (renewed) return request(path, { method, body, auth, retry: false });
+    if (renewed) return request(path, { method, body, auth, retry: false, full });
     listeners.expired();
   }
   const json = await readJson(res);
   if (!res.ok) throw new ApiError(res.status, (json && json.error) || {});
+  if (full) return json;
   return json ? json.data : null;
 }
 

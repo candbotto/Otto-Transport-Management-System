@@ -18,6 +18,9 @@ const { createGoogleVerifier } = require('./auth/google');
 const { MASTERS } = require('./modules/masters/masters.config');
 const { createMasterService } = require('./modules/masters/masters.service');
 const { masterRoutes } = require('./modules/masters/masters.routes');
+const { createTripsService } = require('./modules/trips/trips.service');
+const { createTripImporter } = require('./modules/trips/trips.import');
+const { tripsRoutes } = require('./modules/trips/trips.routes');
 const { logger: defaultLogger } = require('./utils/logger');
 
 /**
@@ -76,8 +79,11 @@ function createApp({
     const service = createMasterService({ db, key, clock });
     app.use(`/api/v1/${service.def.path}`, requireUser, masterRoutes(service));
   }
-  // Transactions (trips, fuel, …) are mounted here from Phase 4,
-  // each behind requireUser + authorize('<module>:<action>').
+  // Transactions (Phase 4).
+  const tripsService = createTripsService({ db, clock });
+  const importer = createTripImporter({ db, clock, logger });
+  app.locals.tripImporter = importer;
+  app.use('/api/v1/trips', requireUser, tripsRoutes({ tripsService, importer }));
 
   app.use(notFound());
   app.use(errorHandler({ logger }));

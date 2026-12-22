@@ -80,3 +80,31 @@ Password hashes and sessions are **not** stored in this workbook. They live in a
 | `Cleaning_Transactions` / `Cleaning_Monthly_Summary` pre-filled formula rows | Backend calculates these; formula rows to be removed after approval |
 | `OT_Slab_Master`: `To_Hours`, `Effective_To` empty | Review by the owner of OT rates before OT goes live |
 | START_HERE mentions GitHub Pages | Hosting is now Render (static site + web service) |
+
+## Trips (Phase 4)
+
+`Trip_Transactions` holds one row per trip. Rules applied by the backend:
+
+- **No duplicate trips.** A vehicle's odometer only moves forward, so a trip is refused when its
+  Start KM → Closing KM overlaps another active trip of the same vehicle. Same date and same KM is
+  reported as "already entered"; any other overlap as "KM overlap". Trips that follow on
+  (morning closes at 1,250, evening starts at 1,250) are fine. The check runs inside the tab lock
+  on freshly read rows, so two people cannot save the same trip at the same moment.
+- Closing KM must be more than Start KM, and one trip may not exceed 3,000 KM.
+- A trip whose date disagrees with the odometer order (lower KM on a later date, or higher KM on an
+  earlier date) needs a confirmation before it is saved.
+- Vehicle is picked from the vehicle master. Driver and route are picked from their masters, or typed
+  when not there; names are copied into the trip so the sheet stays readable on its own.
+- `Total_KM`, `Entered_By_User_ID` and `Entry_Timestamp` are filled by the server.
+
+### Importing old trips
+
+1. Copy the old trips into a tab named `IMPORT_Trip_Transactions` (same columns as the old sheet).
+2. Make sure a tab named `Trip_Import_Review` exists (it can be empty).
+3. In OTMS, Trips → **Import old trips** (Super Admin only) → **Preview**, then **Import**.
+
+Exact duplicates are skipped. Rows with overlapping, missing or impossible KM are not imported;
+they are listed in `Trip_Import_Review` with the trip they clash with. Correct them in the IMPORT
+tab and run the import again – trips already in OTMS are never added twice. Earlier rows in the
+IMPORT tab win over later ones, and Trip IDs are given in date order. One `IMPORT` entry is written
+to the audit log per run.

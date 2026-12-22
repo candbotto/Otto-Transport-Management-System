@@ -202,3 +202,33 @@ test('master data: permissions, create, update with version, soft delete', { ski
     }
   });
 });
+
+test('trips: permissions, duplicate refused with 409, list totals, import is Super Admin only', { skip }, async () => {
+  await withServer(async ({ login, f, call }) => {
+    await f.addUser({ username: 'test.manager', role: 'MANAGER', password: PW });
+    await f.addUser({ username: 'test.viewer', role: 'VIEWER', password: PW });
+    const mgr = await login('test.manager');
+    const viewer = await login('test.viewer');
+
+    const veh = await call('/api/v1/vehicles', { method: 'POST', token: mgr.token, body: { Vehicle_No: 'TEST 0009' } });
+    const { Vehicle_ID } = (await veh.json()).data;
+    const body = { Trip_Date: '2026-02-27', Vehicle_ID, Driver_Name: 'Test Driver', Route_Name: 'Test route', Start_KM: 10, Closing_KM: 50 };
+
+    assert.equal((await call('/api/v1/trips', { method: 'POST', token: viewer.token, body })).status, 403);
+    const first = await call('/api/v1/trips', { method: 'POST', token: mgr.token, body });
+    assert.equal(first.status, 201);
+    assert.equal((await first.json()).data.Trip_ID, 'TRP-000001');
+    const again = await call('/api/v1/trips', { method: 'POST', token: mgr.token, body });
+    assert.equal(again.status, 409);
+    assert.equal((await again.json()).error.code, 'DUPLICATE_TRIP');
+
+    const list = await call('/api/v1/trips?from=2026-02-01&to=2026-02-28', { token: viewer.token });
+    const lj = await list.json();
+    assert.equal(lj.total, 1);
+    assert.equal(lj.summary.km, 40);
+    const last = await call(`/api/v1/trips/last?vehicleId=${Vehicle_ID}`, { token: viewer.token });
+    assert.equal((await last.json()).data.Closing_KM, 50);
+
+    assert.equal((await call('/api/v1/trips/import', { method: 'POST', token: mgr.token, body: { dryRun: true } })).status, 403);
+  });
+});

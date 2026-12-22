@@ -68,6 +68,20 @@ function createFakeSheets(initial = {}) {
       rows[last] = row.map(userEntered);
       return { updatedRange: `'${tab}'!A${last + 1}:Z${last + 1}` };
     },
+    async appendRows(tab, list) {
+      calls.push(['appendMany', tab, list.length]);
+      const rows = tabRows(tab);
+      let last = rows.length;
+      while (last > 0 && !(rows[last - 1] || []).some((c) => c !== '' && c !== undefined)) last -= 1;
+      list.forEach((row, i) => { rows[last + i] = row.map(userEntered); });
+      return { updatedRange: `'${tab}'!A${last + 1}:Z${last + list.length}` };
+    },
+    async clearRange(range) {
+      calls.push(['clear', range]);
+      const { tab, r1, r2 } = parseRange(range);
+      const rows = tabRows(tab);
+      for (let r = r1; r <= Math.min(r2, rows.length); r += 1) rows[r - 1] = [];
+    },
     async updateRange(range, values) {
       calls.push(['update', range]);
       const { tab, r1 } = parseRange(range);

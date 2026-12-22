@@ -25,6 +25,7 @@ function createAuthFixture() {
     Route_Master: [header('routes')],
     Vendor_Master: [header('vendors')],
     Fuel_Card_Master: [header('fuelCards')],
+    Trip_Transactions: [header('trips')],
     Counters: [getTab('counters').columns],
     Audit_Log: [getTab('auditLog').columns],
   });
