@@ -21,7 +21,7 @@ function setup() {
     Counters: [getTab('counters').columns], Audit_Log: [getTab('auditLog').columns],
     Vehicle_Master: [W('vehicles'), row('vehicles', { Vehicle_ID: 'VEH-9001', Vehicle_No: 'TEST 09 AB 0001', Vehicle_Type: 'Bus' })],
     Driver_Master: [W('drivers'), row('drivers', { Driver_ID: 'DRV-9001', Driver_Name: 'TESTDRIVER ONE' })],
-    Vendor_Master: [W('vendors'), row('vendors', { Vendor_ID: 'VEN-9001', Vendor_Name: 'TEST BUNK', Vendor_Category: 'Fuel' })],
+    Vendor_Master: [W('vendors'), row('vendors', { Vendor_ID: 'VEN-9001', Vendor_Name: 'TEST BUNK', Vendor_Category: 'Fuel' }), row('vendors', { Vendor_ID: 'VEN-9002', Vendor_Name: 'TEST GARAGE', Vendor_Category: 'Maintenance' })],
     Fuel_Card_Master: [W('fuelCards')],
     Fuel_Transactions: [W('fuel')], Maintenance_Transactions: [W('maintenance')], FASTag_Transactions: [W('fastag')],
   });
@@ -42,6 +42,7 @@ test('fuel add entry: amount worked out, snapshots, duplicates refused, edit kee
   await assert.rejects(fuel.create({ ...base, Invoice_Receipt_No: 'b2', Total_Amount: 5000 }, ctx), (e) => Boolean(fields(e).Total_Amount));
   await assert.rejects(fuel.create({ ...base, Quantity: 600 }, ctx), (e) => Boolean(fields(e).Quantity));
   await assert.rejects(fuel.create({ ...base, Product_Type: 'Water' }, ctx), (e) => Boolean(fields(e).Product_Type));
+  await assert.rejects(fuel.create({ ...base, Invoice_Receipt_No: 'b9', Vendor_ID: 'VEN-9002' }, ctx), (e) => /Fuel/.test(fields(e).Vendor_ID || '')); // not a fuel vendor
   await assert.rejects(fuel.create({ Transaction_Date: '2026-12-30' }, ctx), (e) => Boolean(fields(e).Transaction_Date && fields(e).Vehicle_ID && fields(e).Quantity && fields(e).Odometer_KM));
   const typed = await fuel.create({ ...base, Vendor_ID: undefined, Bunk_Vendor_Name: 'other bunk', Invoice_Receipt_No: 'b3' }, ctx);
   assert.equal(typed.Bunk_Vendor_Name, 'OTHER BUNK');

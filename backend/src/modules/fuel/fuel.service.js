@@ -158,6 +158,11 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
   async function entry(input, { creating, current }) {
     const res = await buildEntry(input, ENTRY_FIELDS, { db, today: toIstDate(clock()), creating, current });
     const m = res.merged;
+    // A bunk picked from the Vendor master must be a Fuel vendor.
+    if (res.data.Vendor_ID) {
+      const v = await db.repo('vendors').findById(res.data.Vendor_ID);
+      if (!v || !/fuel/i.test(v.Vendor_Category || '')) throw fieldError('Vendor_ID', 'must be a vendor with category Fuel');
+    }
     const rate = toNum(m.Rate_Per_Unit);
     const qty = toNum(m.Quantity);
     const sent = toNum(input.Total_Amount);

@@ -104,7 +104,8 @@ export async function render(outlet) {
         { key: 'Quantity', label: 'Litres', type: 'number', step: '0.01', required: true },
         { key: 'Rate_Per_Unit', label: 'Rate per litre (₹)', type: 'number', step: '0.01', required: true },
         { key: 'Total_Amount', label: 'Amount (₹)', type: 'number', step: '0.01', hint: 'Leave blank – worked out as rate × litres' },
-        { key: 'Vendor_ID', label: 'Bunk', type: 'select', options: vendors.filter((v) => /fuel/i.test(v.Vendor_Category || '')).concat(vendors.filter((v) => !/fuel/i.test(v.Vendor_Category || ''))).map((v) => [v.Vendor_ID, v.Vendor_Name]), emptyLabel: '— Not in vendor master —', missingLabel: (r) => r.Bunk_Vendor_Name },
+        // Only vendors whose category is Fuel in the Vendor master.
+        { key: 'Vendor_ID', label: 'Bunk', type: 'select', options: vendors.filter((v) => /fuel/i.test(v.Vendor_Category || '') && v.Status !== 'Inactive').map((v) => [v.Vendor_ID, v.Vendor_Name]), emptyLabel: '— Not in vendor master —', missingLabel: (r) => r.Bunk_Vendor_Name, hint: 'Fuel vendors from the Vendor master' },
         { key: 'Bunk_Vendor_Name', label: 'Bunk name (if not in the list)', upper: true, max: 100 },
         { key: 'Driver_ID', label: 'Driver', type: 'select', options: drivers.map((d) => [d.Driver_ID, d.Driver_Name]), missingLabel: (r) => r.Driver_Name },
         { key: 'Odometer_KM', label: 'Odometer KM', type: 'number', step: '1', required: !record, hint: '' },
