@@ -62,6 +62,7 @@ test('reports: cost per vehicle, per KM, per employee, KM per litre and control 
   assert.equal(a.lowMileage, false);
   assert.equal(r.totals.total, 34500);
   assert.equal(r.totals.kmPerLitre, 2.92); // (550 + 500) KM ÷ (110 + 250) L
+  assert.equal(r.latestDate, '2026-12-22');
 });
 
 test('dashboard: no costs; today, month, alcohol failures and expiry alerts', async () => {

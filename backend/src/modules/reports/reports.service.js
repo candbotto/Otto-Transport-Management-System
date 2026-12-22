@@ -39,9 +39,12 @@ function createReportsService({ db, services, clock = () => new Date() }) {
       tripDays: new Set(), tollDays: new Set(), overFill: 0,
     }]));
     const get = (id) => rows.get(String(id || '').trim().toUpperCase());
+    let latestDate = ''; // newest date with any data (so the screen can open on a month that has data)
+    const seen = (d) => { if (d && d <= to && d > latestDate) latestDate = d; };
 
     for (const t of trips) {
       const g = get(t.Vehicle_ID); const d = anyDate(t.Trip_Date);
+      if (g) seen(d);
       if (!g || !inRange(d, from, to)) continue;
       g.trips += 1;
       const km = toNum(t.Total_KM) ?? ((toNum(t.Closing_KM) ?? 0) - (toNum(t.Start_KM) ?? 0));
@@ -51,6 +54,7 @@ function createReportsService({ db, services, clock = () => new Date() }) {
     }
     for (const f of fuel) {
       const g = get(f.Vehicle_ID); const d = anyDate(f.Transaction_Date);
+      if (g) seen(d);
       if (!g || !inRange(d, from, to)) continue;
       g.fuel += toNum(f.Total_Amount) || 0;
       const q = toNum(f.Quantity) || 0;
@@ -118,7 +122,7 @@ function createReportsService({ db, services, clock = () => new Date() }) {
     totals.lowMileage = list.filter((v) => v.lowMileage).length;
     totals.tollNoTrip = sum('tollNoTrip');
     totals.overFill = sum('overFill');
-    return { from, to, rows: list, totals };
+    return { from, to, rows: list, totals, latestDate };
   }
 
   /** The cost tables of one module (the same figures its list gives, without the entries). */

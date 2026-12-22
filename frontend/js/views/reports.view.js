@@ -1,7 +1,7 @@
 import { h, mount, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
 import {
-  money, monthStart, tiles, vehicleTable, downloadCsv, toast, filterBar,
+  money, monthStart, monthRange, tiles, vehicleTable, downloadCsv, toast, filterBar,
 } from './expense.parts.js';
 
 /**
@@ -25,21 +25,34 @@ function periodScreen(outlet, { title, note, draw, extraFilters = [] }) {
   const state = { from: monthStart(), to: todayIst() };
   const body = h('div');
   const busy = h('div', { class: 'progress', hidden: true }, h('i'));
+  // Keep the date boxes themselves: the filter bar moves them, so looking them up inside `filters` later fails.
+  const fromIn = h('input', { type: 'date', id: 'f-from', value: state.from, max: todayIst(), onchange: (e) => { state.from = e.target.value; load(); } });
+  const toIn = h('input', { type: 'date', id: 'f-to', value: state.to, max: todayIst(), onchange: (e) => { state.to = e.target.value; load(); } });
   const filters = h('div', {},
-    h('label', {}, h('b', {}, 'From '), h('input', { type: 'date', id: 'f-from', value: state.from, max: todayIst(), onchange: (e) => { state.from = e.target.value; load(); } })),
-    h('label', {}, h('b', {}, 'To '), h('input', { type: 'date', id: 'f-to', value: state.to, max: todayIst(), onchange: (e) => { state.to = e.target.value; load(); } })),
+    h('label', {}, h('b', {}, 'From '), fromIn),
+    h('label', {}, h('b', {}, 'To '), toIn),
     ...extraFilters.map((f) => f(state, () => load())));
   const setRange = (from, to) => {
     state.from = from; state.to = to;
-    filters.querySelector('#f-from').value = from; filters.querySelector('#f-to').value = to;
+    fromIn.value = from; toIn.value = to;
     load();
   };
   let seq = 0;
+  let first = true;
+  // On first open: when this month has nothing yet, show the latest month that has data.
+  const latest = (latestDate) => {
+    if (!first || !latestDate || latestDate >= state.from) return false;
+    first = false;
+    setRange(...monthRange(latestDate));
+    return true;
+  };
   async function load() {
     const mine = ++seq;
     busy.hidden = false;
     try {
-      const out = await draw(state);
+      const out = await draw(state, { latest });
+      first = false;
+      if (out === null) return;
       if (mine === seq) mount(body, out);
     } catch (err) { if (mine === seq) { mount(body, h('div', { class: 'status error' }, err.message)); toast(err.message, 'bad'); } } finally { if (mine === seq) busy.hidden = true; }
   }
@@ -53,8 +66,9 @@ const qs = (state, extra = {}) => new URLSearchParams(Object.entries({ ...state,
 export async function renderCosts(outlet) {
   await periodScreen(outlet, {
     note: 'Total = fuel + maintenance + FASTag (tolls, corrections, tag fees) + food linked to the vehicle. KM from trips (Closing − Start). Cost per employee = total ÷ passengers carried. KM per litre = trip KM ÷ diesel/petrol/LPG litres. Low mileage = below 70% of the average for the same vehicle type. Toll without trip = days with a toll but no trip entered. Over-fill = a fill above the tank size set in the vehicle master.',
-    draw: async (state) => {
+    draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/vehicle-costs?${qs(state)}`);
+      if (ctx.latest(r.latestDate)) return null;
       const t = r.totals;
       const tileBox = h('div', { class: 'tiles' });
       tiles(tileBox, [
@@ -93,8 +107,9 @@ export async function renderFuel(outlet) {
   await periodScreen(outlet, {
     note: 'Vehicle master vehicles only, except "Every month" (all dates). Fuel = diesel / petrol / LPG; AdBlue and the other products are shown separately.',
     extraFilters: [(state, reload) => h('select', { 'aria-label': 'Vehicle type', onchange: (e) => { state.vtype = e.target.value; reload(); } }, h('option', { value: '' }, 'All vehicle types'))],
-    draw: async (state) => {
+    draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/fuel?${qs(state)}`);
+      if (ctx.latest(r.latestDate)) return null;
       const typeSel = outlet.querySelector('select[aria-label="Vehicle type"]');
       if (typeSel && typeSel.options.length === 1) (r.summary.vehicleTypes || []).forEach((t) => typeSel.appendChild(h('option', { value: t }, t)));
       const P = r.byProduct;
@@ -133,8 +148,9 @@ export async function renderFuel(outlet) {
 export async function renderMaintenance(outlet) {
   await periodScreen(outlet, {
     note: 'Vehicle master vehicles; by entry date. Bills not linked to a master vehicle are shown in one line.',
-    draw: async (state) => {
+    draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/maintenance?${qs(state)}`);
+      if (ctx.latest(r.latestDate)) return null;
       const s = r.summary;
       const tileBox = h('div', { class: 'tiles' });
       tiles(tileBox, [['Maintenance expense', money(s.total), `${formatNumber(s.entries)} bills`], ['Spares', money(s.spares)], ['Labour', money(s.labour)], ['Vehicles', formatNumber(s.vehicles)]]);
@@ -160,8 +176,9 @@ export async function renderMaintenance(outlet) {
 export async function renderFastag(outlet) {
   await periodScreen(outlet, {
     note: 'FASTag expense = tolls + toll corrections + tag fees; recharges and transfers between tags are not costs.',
-    draw: async (state) => {
+    draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/fastag?${qs(state)}`);
+      if (ctx.latest(r.latestDate)) return null;
       const s = r.summary;
       const tileBox = h('div', { class: 'tiles' });
       tiles(tileBox, [['FASTag expense', money(s.expense), 'Tolls + corrections + tag fees'], ['Toll crossings', formatNumber(s.crossings), `Tolls ${money(s.tolls)}`], ['Vehicles', formatNumber(s.vehicles)], ['Recharged', money(s.recharged), 'Not an expense']]);
@@ -177,8 +194,9 @@ export async function renderFastag(outlet) {
 export async function renderFood(outlet) {
   await periodScreen(outlet, {
     note: 'Vehicle-wise: entries linked to a vehicle in the vehicle master. Driver-wise: names that differ only in spaces, dots or capitals are one driver.',
-    draw: async (state) => {
+    draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/food?${qs(state)}`);
+      if (ctx.latest(r.latestDate)) return null;
       const s = r.summary;
       const tileBox = h('div', { class: 'tiles' });
       tiles(tileBox, [['Food expense', money(s.amount), `${formatNumber(s.entries)} entries`], ['Linked to vehicles', money(s.vehicleAmount), `${formatNumber(s.vehicles)} vehicles`], ['Not linked to a vehicle', money(r2(s.amount - s.vehicleAmount))], ['Drivers', formatNumber(s.drivers)]]);
