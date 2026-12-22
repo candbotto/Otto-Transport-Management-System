@@ -13,6 +13,7 @@
  *
  * `unique: true` – no two active records may share the value
  *   (compared case-insensitively, ignoring spaces, dots and hyphens).
+ * `uniqueTogether` – lists of fields whose COMBINATION must be unique.
  * Free-text categories (Vehicle_Type, Fuel_Type …) are NOT fixed lists: the
  * screens suggest values already used, so the team's own wording is kept.
  */
@@ -49,8 +50,11 @@ const MASTERS = Object.freeze({
   },
   routes: {
     entity: 'routes', path: 'routes', perm: 'routes', label: 'Route',
+    // The same route name is used for the morning and evening trips (From/To
+    // swapped), so only the combination name + From + To must be unique.
+    uniqueTogether: [['Route_Name', 'From_Location', 'To_Location']],
     fields: {
-      Route_Name: { type: 'text', required: true, max: 150, unique: true },
+      Route_Name: { type: 'text', required: true, max: 150 },
       From_Location: { type: 'text', max: 100 },
       To_Location: { type: 'text', max: 100 },
       Standard_KM: { type: 'number', min: 0, max: 10000 },

@@ -133,6 +133,18 @@ function createMasterService({ db, key, clock = () => new Date() }) {
       }
     }
 
+    // Combinations that must be unique (e.g. route name + From + To).
+    for (const group of def.uniqueTogether || []) {
+      if (!group.some((n) => data[n] !== undefined) || group.some((n) => errors[n])) continue;
+      const all = await repo.findAll();
+      const selfId = current && current[repo.def.idColumn];
+      const combo = (r) => group.map((n) => uniqueKey(r[n])).join('|');
+      const mine = combo(merged);
+      if (all.some((r) => r[repo.def.idColumn] !== selfId && combo(r) === mine)) {
+        errors[group[0]] = `another record already has the same ${group.map((n) => n.replace(/_/g, ' ')).join(' + ')}`;
+      }
+    }
+
     if (Object.keys(errors).length) throw new ValidationError('Please check the highlighted fields', { fields: errors });
 
     // Snapshots (e.g. Vehicle_No copied from the chosen Vehicle_ID).

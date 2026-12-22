@@ -78,7 +78,12 @@ test('vendor: GSTIN checked; route: name unique and KM numeric', async () => {
   const r = await svc('routes').create({ Route_Name: 'Test Route A', Standard_KM: '12.5' }, ctx);
   assert.equal(r.Route_ID, 'RTE-0001');
   assert.equal(r.Standard_KM, 12.5);
-  await assert.rejects(svc('routes').create({ Route_Name: '  test   route a ' }, ctx), (e) => /already used/.test(e.details.fields.Route_Name));
+  // Same name, From/To swapped (morning vs evening trip) is allowed…
+  await svc('routes').create({ Route_Name: 'Test Route A', From_Location: 'Test Town', To_Location: 'Test Factory' }, ctx);
+  await svc('routes').create({ Route_Name: 'Test Route A', From_Location: 'Test Factory', To_Location: 'Test Town' }, ctx);
+  // …but the exact same name + From + To is not.
+  await assert.rejects(svc('routes').create({ Route_Name: '  test   route a ', From_Location: 'test town', To_Location: 'TEST FACTORY' }, ctx),
+    (e) => /same Route Name \+ From Location \+ To Location/.test(e.details.fields.Route_Name));
 });
 
 test('fuel card: vehicle must exist, number copied as snapshot, dates ordered', async () => {
@@ -128,6 +133,7 @@ test('list can hide inactive and is sorted by ID', async () => {
   const s = svc('routes');
   await s.create({ Route_Name: 'Test R1' }, ctx);
   await s.create({ Route_Name: 'Test R2', Status: 'Inactive' }, ctx);
+  // Editing a route's other fields is fine even when its name is shared.
   assert.deepEqual((await s.list()).map((r) => r.Route_ID), ['RTE-0001', 'RTE-0002']);
   assert.equal((await s.list({ includeInactive: false })).length, 1);
 });
