@@ -334,12 +334,14 @@ function createTripsService({ db, clock = () => new Date() }) {
     },
 
     /**
-     * Daily trip sheet: every active vehicle for a date and shift, with
+     * Daily trip sheet: every active vehicle for a date and shift (buses, then Gv, then the rest), with
      *   - its usual driver and route for that shift (most frequent in the last 30 days before the date),
      *   - the next Start KM (highest closing KM entered so far),
      *   - the trip already entered for that date and shift, if any.
      */
     async dayPlan({ date, shift } = {}) {
+      // Order for data entry: buses first, then goods vehicles (Gv), then every other type (A–Z); not-entered before entered.
+      const typeRank = (t) => { const x = String(t || '').trim().toUpperCase(); return x === 'BUS' ? 0 : (x === 'GV' ? 1 : 2); };
       const d = normalizeDate(date);
       if (!d) throw new ValidationError('date must be a valid date', { fields: { date: 'must be a valid date' } });
       if (!SHIFTS.includes(shift)) throw new ValidationError('choose Morning or Evening', { fields: { shift: 'choose Morning or Evening' } });
@@ -374,12 +376,15 @@ function createTripsService({ db, clock = () => new Date() }) {
         const drv = top(g.drivers) || top(g.anyDrivers);
         const rte = top(g.routes);
         return {
-          Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Seats: seatsOf(v.Capacity),
+          Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Vehicle_Type: v.Vehicle_Type || '', Seats: seatsOf(v.Capacity),
           Driver_ID: drv ? drv.label.Driver_ID : '', Driver_Name: drv ? drv.label.Driver_Name : '',
           Route_ID: rte ? rte.label.Route_ID : '', Route_Name: rte ? rte.label.Route_Name : '',
           Start_KM: g.lastKm, entered: g.entered,
         };
-      }).sort((a, b) => Number(Boolean(a.entered)) - Number(Boolean(b.entered)) || String(a.Vehicle_No).localeCompare(String(b.Vehicle_No)));
+      }).sort((a, b) => typeRank(a.Vehicle_Type) - typeRank(b.Vehicle_Type)
+        || String(a.Vehicle_Type).localeCompare(String(b.Vehicle_Type))
+        || Number(Boolean(a.entered)) - Number(Boolean(b.entered))
+        || String(a.Vehicle_No).localeCompare(String(b.Vehicle_No)));
       return { date: d, shift, lines, entered: lines.filter((l) => l.entered).length };
     },
 

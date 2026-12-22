@@ -255,3 +255,15 @@ test('trips: daily sheet – usual driver and route per shift, next KM, bulk sav
   assert.equal(again.lines.find((l) => l.Vehicle_ID === 'VEH-9001').entered.Trip_ID, res.saved[0].Trip_ID);
   await assert.rejects(svc.dayPlan({ date: '2026-12-20', shift: 'Night' }), (e) => Boolean(e.details.fields.shift));
 });
+
+test('trips: daily sheet lists buses first, then Gv, then other types', async () => {
+  const { svc, sheets } = setup();
+  const h = await sheets.getValues("'Vehicle_Master'!A1:Z1");
+  const col = (n) => h[0].indexOf(n);
+  const add = async (id, no, type) => { const r = Array(h[0].length).fill(''); r[col('Vehicle_ID')] = id; r[col('Vehicle_No')] = no; r[col('Vehicle_Type')] = type; r[col('Status')] = 'Active'; r[col('Is_Deleted')] = 'FALSE'; r[col('Version')] = 1; await sheets.appendRow('Vehicle_Master', r); };
+  await add('VEH-9101', 'TEST 0101', 'Car'); await add('VEH-9102', 'TEST 0102', 'Gv'); await add('VEH-9103', 'TEST 0103', 'Bus');
+  const plan = await svc.dayPlan({ date: '2026-12-20', shift: 'Morning' });
+  const types = plan.lines.map((l) => l.Vehicle_Type || '');
+  const firstGv = types.indexOf('Gv'); const firstCar = types.indexOf('Car');
+  assert.ok(types.lastIndexOf('Bus') < firstGv && firstGv < firstCar, types.join(','));
+});
