@@ -17,7 +17,7 @@ export async function render(outlet) {
     api.get('/api/v1/vehicles').catch(() => []), api.get('/api/v1/drivers?active=1').catch(() => []),
   ]);
   const activeVehicles = vehicles.filter((v) => v.Status !== 'Inactive');
-  const state = { from: monthStart(), to: todayIst(), vehicle: '', scope: 'all', driver: '', q: '', page: 1 };
+  const state = { from: monthStart(), to: todayIst(), vehicle: '', scope: 'all', driver: '', driverKey: '', q: '', page: 1 };
 
   const change = (key) => (e) => { state[key] = e.target.value.trim(); state.page = 1; load(); };
   const typed = (key) => { let t; return (e) => { clearTimeout(t); t = setTimeout(() => change(key)(e), 400); }; };
@@ -33,6 +33,10 @@ export async function render(outlet) {
 
   const tileBox = h('div', { class: 'tiles' });
   const vehBox = h('div');
+  const driverBox = h('div', { class: 'card' });
+  const monthBox = h('div', { class: 'card' });
+  const driverChip = h('span');
+  const monthName = (ym) => { const [y, m] = ym.split('-').map(Number); return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]} ${y}`; };
   const tbody = h('tbody');
   const pagerBox = h('div', { class: 'pager' });
   const busy = h('div', { class: 'progress', hidden: true }, h('i'));
@@ -65,18 +69,47 @@ export async function render(outlet) {
       ['Not linked to a vehicle', money(s.amount - s.vehicleAmount)],
       ['Drivers', formatNumber(s.drivers)],
     ]);
+    mount(driverChip, state.driverKey ? h('span', { class: 'pill warn' }, `Driver: ${(res.byDriver[0] || {}).Driver_Name || state.driverKey} `,
+      h('button', { class: 'link', title: 'Show all drivers', onclick: () => { state.driverKey = ''; state.page = 1; load(); } }, '✕')) : null);
+    const dTot = res.byDriver.reduce((a, d) => ({ entries: a.entries + d.entries, amount: a.amount + d.amount }), { entries: 0, amount: 0 });
+    mount(driverBox, h('h2', {}, 'Driver-wise food expense', h('small', {}, ` ${state.from ? `${formatDate(state.from)} – ${formatDate(state.to || todayIst())}` : 'all dates'}`)),
+      h('div', { class: 'tbl-wrap scroll' }, h('table', {},
+        h('thead', {}, h('tr', {}, h('th', {}, 'Driver'), h('th', {}, 'Emp no'), h('th', {}, 'Vehicles'), ['Entries', 'Amount', 'Share'].map((x) => h('th', { class: 'num' }, x)))),
+        h('tbody', {},
+          res.byDriver.length ? null : h('tr', {}, h('td', { colspan: 6, class: 'empty' }, 'No entries in this period.')),
+          res.byDriver.map((d) => h('tr', {},
+            h('td', {}, h('button', { class: 'link', title: 'Show this driver only', onclick: () => { state.driverKey = d.key; state.page = 1; load(); } }, h('b', {}, d.Driver_Name))),
+            h('td', {}, d.empNos.join(', ') || h('span', { class: 's' }, '—')),
+            h('td', { class: 's' }, d.vehicles.slice(0, 3).join(', ') + (d.vehicles.length > 3 ? ` +${d.vehicles.length - 3}` : '') || '—'),
+            h('td', { class: 'num' }, formatNumber(d.entries)), h('td', { class: 'num' }, money(d.amount)), h('td', { class: 'num' }, `${d.share.toFixed(1)}%`))),
+          res.byDriver.length ? h('tr', { class: 'total' }, h('td', {}, `Total – ${formatNumber(res.byDriver.length)} drivers`), h('td', {}), h('td', {}),
+            h('td', { class: 'num' }, formatNumber(dTot.entries)), h('td', { class: 'num' }, money(Math.round(dTot.amount * 100) / 100)), h('td', {})) : null))));
+
+    const mTot = res.byMonth.reduce((a, m) => ({ entries: a.entries + m.entries, amount: a.amount + m.amount, vehicleAmount: a.vehicleAmount + m.vehicleAmount }), { entries: 0, amount: 0, vehicleAmount: 0 });
+    mount(monthBox, h('h2', {}, 'Every month', h('small', {}, ' all dates')),
+      h('div', { class: 'tbl-wrap scroll' }, h('table', {},
+        h('thead', {}, h('tr', {}, h('th', {}, 'Month'), ['Drivers', 'Vehicles', 'Entries', 'Amount', 'Linked to vehicles'].map((x) => h('th', { class: 'num' }, x)))),
+        h('tbody', {},
+          res.byMonth.map((m) => h('tr', {},
+            h('td', {}, h('button', { class: 'link', title: 'Show this month', onclick: () => { const [y, mo] = m.month.split('-').map(Number); setRange(`${m.month}-01`, new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10)); } }, monthName(m.month))),
+            h('td', { class: 'num' }, formatNumber(m.drivers)), h('td', { class: 'num' }, formatNumber(m.vehicles)), h('td', { class: 'num' }, formatNumber(m.entries)),
+            h('td', { class: 'num' }, money(m.amount)), h('td', { class: 'num' }, money(m.vehicleAmount)))),
+          res.byMonth.length ? h('tr', { class: 'total' }, h('td', {}, 'Overall'), h('td', {}), h('td', {}), h('td', { class: 'num' }, formatNumber(mTot.entries)),
+            h('td', { class: 'num' }, money(Math.round(mTot.amount))), h('td', { class: 'num' }, money(Math.round(mTot.vehicleAmount)))) : null))));
+
     vehicleTable(vehBox, {
       list: res.byVehicle, outside: res.outside, countLabel: 'Entries',
       onPick: (id) => { state.vehicle = id; document.getElementById('f-vehicle').value = id; state.page = 1; load(); },
     });
     const actions = can.update || can.delete;
     clear(tbody);
-    if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 7, class: 'empty' }, 'No food allowance entries match these filters.')));
+    if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 8, class: 'empty' }, 'No food allowance entries match these filters.')));
     for (const r of res.data) {
       tbody.appendChild(h('tr', {},
         h('td', {}, r.Food_ID),
         h('td', { class: 'nowrap' }, formatDate(r.Allowance_Date)),
         h('td', {}, h('b', {}, r.Driver_Name)),
+        h('td', {}, r.Employee_No || h('span', { class: 's' }, '—')),
         h('td', { class: 'nowrap' }, r.Vehicle_No || h('span', { class: 'pill muted' }, 'No vehicle')),
         h('td', {}, r.Purpose_Of_Work, r.Remarks ? h('div', { class: 's' }, r.Remarks) : null),
         h('td', { class: 'num' }, money(r.Allowance_Amount)),
@@ -102,6 +135,7 @@ export async function render(outlet) {
     const drvName = h('input', { id: 'f-drv-name', class: 'upper', maxlength: 80, placeholder: 'Type the name', value: src.Driver_ID ? '' : (src.Driver_Name || '') });
     const syncDrv = () => { drvName.hidden = drv.value !== OTHER; };
     drv.addEventListener('change', syncDrv); syncDrv();
+    const emp = h('input', { id: 'f-emp', maxlength: 20, value: src.Employee_No || '', placeholder: 'e.g. 18445' });
     const veh = h('select', { id: 'f-veh' }, h('option', { value: '' }, '— No vehicle —'),
       activeVehicles.map((v) => h('option', { value: v.Vehicle_ID, selected: src.Vehicle_ID === v.Vehicle_ID }, v.Vehicle_No)));
     if (src.Vehicle_ID && !activeVehicles.some((v) => v.Vehicle_ID === src.Vehicle_ID)) veh.appendChild(h('option', { value: src.Vehicle_ID, selected: true }, `${src.Vehicle_No} (inactive)`));
@@ -114,6 +148,7 @@ export async function render(outlet) {
       field('Allowance_Date', 'Date', date, true),
       field('Allowance_Amount', 'Amount (₹)', amount, true),
       field('Driver_ID', 'Driver', h('div', { class: 'stack' }, drv, drvName), true),
+      field('Employee_No', 'Employee no', emp, false, h('div', { class: 's' }, 'Filled from the driver master when the driver has one.')),
       field('Vehicle_ID', 'Vehicle', veh, false, h('div', { class: 's' }, 'Needed for the vehicle-wise report.')),
       field('Purpose_Of_Work', 'Purpose / route', purpose),
       field('Allocation_Type', 'Allowance type', type),
@@ -124,7 +159,7 @@ export async function render(outlet) {
       const v = {
         Allowance_Date: date.value, Allowance_Amount: amount.value === '' ? '' : Number(amount.value),
         Driver_ID: drv.value === OTHER ? '' : drv.value, Driver_Name: drv.value === OTHER ? drvName.value.trim() : undefined,
-        Vehicle_ID: veh.value, Purpose_Of_Work: purpose.value.trim(), Allocation_Type: type.value.trim(), Remarks: remarks.value.trim(),
+        Employee_No: emp.value.trim(), Vehicle_ID: veh.value, Purpose_Of_Work: purpose.value.trim(), Allocation_Type: type.value.trim(), Remarks: remarks.value.trim(),
       };
       if (drv.value === OTHER && !v.Driver_Name) { errs.Driver_ID.textContent = 'type the driver name'; return false; }
       const payload = {};
@@ -161,7 +196,7 @@ export async function render(outlet) {
     btn.disabled = true;
     try {
       const res = await api.get(`/api/v1/food?${qs({ export: '1', pageSize: 50000, page: 1 })}`, { full: true });
-      downloadCsv(`otms-food-${state.from}-to-${state.to}.csv`, ['Food_ID', 'Allowance_Date', 'Driver_ID', 'Driver_Name', 'Vehicle_ID', 'Vehicle_No',
+      downloadCsv(`otms-food-${state.from}-to-${state.to}.csv`, ['Food_ID', 'Allowance_Date', 'Driver_ID', 'Driver_Name', 'Employee_No', 'Vehicle_ID', 'Vehicle_No',
         'Allocation_Type', 'Purpose_Of_Work', 'Allowance_Amount', 'Remarks'], res.data);
     } catch (err) { toast(err.message, 'bad'); } finally { btn.disabled = false; }
   }
@@ -195,9 +230,10 @@ export async function render(outlet) {
       can.manage ? h('button', { class: 'btn', onclick: openImport }, 'Import food expenses') : null, exportBtn,
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy, vehBox,
-    h('h2', { class: 'sec-title' }, 'Entries'),
+    driverBox, monthBox,
+    h('h2', { class: 'sec-title' }, 'Entries ', driverChip),
     h('div', { class: 'tbl-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['ID', 'Date', 'Driver', 'Vehicle', 'Purpose'].map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'), (can.update || can.delete) ? h('th', {}, '') : null)),
+      h('thead', {}, h('tr', {}, ['ID', 'Date', 'Driver', 'Emp no', 'Vehicle', 'Purpose'].map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'), (can.update || can.delete) ? h('th', {}, '') : null)),
       tbody)),
     pagerBox,
     h('p', { class: 'note' }, 'The vehicle table counts only vehicles in the vehicle master. Saved in the Food_Allowance sheet; deleted entries stay there marked as deleted.'));

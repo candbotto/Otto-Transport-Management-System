@@ -6,7 +6,7 @@ const { readTable } = require('../utils/tableFile');
  * One-off imports run by the server itself after it starts, switched on with
  * environment variables (and switched off again afterwards):
  *
- *   STARTUP_IMPORT   = "trips,fuel,maintenance,maintenance-vendors,fastag,food"  (any of them, in that order)
+ *   STARTUP_IMPORT   = "trips,fuel,maintenance,maintenance-vendors,food-tab,fastag,food"  (any of them, in that order)
  *                      fuel reads the IMPORT_Fuel_Transactions tab (no Drive needed)
  *   FASTAG_FOLDER_ID = Google Drive folder with the FASTag statements
  *   FOOD_FOLDER_ID   = Google Drive folder with the food expenses workbook
@@ -48,6 +48,13 @@ async function runStartupImport({ env = process.env, app, drive, logger }) {
       const r = await app.locals.maintenanceService.relinkVendors({ dryRun: false, ...ctx });
       logger.info('startup_import.maintenance_vendors', r);
     } catch (err) { logger.error('startup_import.maintenance_vendors_failed', { message: err.message }); }
+  }
+
+  if (wanted.includes('food-tab')) {
+    try {
+      const r = await app.locals.foodService.importFromTab({ dryRun: false, ...ctx });
+      logger.info('startup_import.food_tab', { imported: r.imported, alreadyIn: r.alreadyIn, repeated: r.repeatedInFile, unreadable: r.unreadable, vehicleFromSheet: r.vehicleFromSheet, vehicleFromTrips: r.vehicleFromTrips, noVehicle: r.noVehicle, amount: r.amount, firstDate: r.firstDate, lastDate: r.lastDate });
+    } catch (err) { logger.error('startup_import.food_tab_failed', { message: err.message }); }
   }
 
   const fromFolder = async (name, folderId, fn) => {

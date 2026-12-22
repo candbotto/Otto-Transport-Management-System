@@ -44,7 +44,11 @@ function foodRoutes({ service }) {
   const r = express.Router();
   r.get('/', authorize('food:read'), async (req, res) => { res.json(await service.list(req.query)); });
   r.post('/import', authorize('food:manage'), async (req, res) => {
-    res.json({ data: await service.importRows((req.body || {}).rows, importOpts(req)) });
+    const { review, ...summary } = await service.importRows((req.body || {}).rows, importOpts(req));
+    res.json({ data: { ...summary, reviewRows: review.length } });
+  });
+  r.post('/import-tab', authorize('food:manage'), async (req, res) => {
+    res.json({ data: await service.importFromTab({ dryRun: !(req.body && req.body.dryRun === false), ...metaOf(req) }) });
   });
   r.get('/:id', authorize('food:read'), async (req, res) => { res.json({ data: await service.get(req.params.id) }); });
   r.post('/', authorize('food:create'), async (req, res) => { res.status(201).json({ data: await service.create(req.body, metaOf(req)) }); });

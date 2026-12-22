@@ -93,7 +93,7 @@ const TABS = Object.freeze({
   },
   food: {
     tab: 'Food_Allowance', kind: 'transaction', idColumn: 'Food_ID', idPrefix: 'FOD', idPad: 6,
-    columns: ['Food_ID', 'Allowance_Date', 'Driver_ID', 'Driver_Name', 'Vehicle_ID', 'Vehicle_No',
+    columns: ['Food_ID', 'Allowance_Date', 'Driver_ID', 'Driver_Name', 'Employee_No', 'Vehicle_ID', 'Vehicle_No',
       'Allocation_Type', 'Route_ID', 'Purpose_Of_Work', 'Allowance_Amount', 'Entered_By_User_ID', 'Remarks'],
   },
   cleaning: {

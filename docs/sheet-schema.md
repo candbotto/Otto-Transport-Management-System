@@ -191,3 +191,12 @@ with a usable date is imported; exact repeats and unreadable rows are listed in 
 | Remarks | Remarks |
 
 Driver, odometer, work category and attachment are left empty.
+
+### Food allowance – Transport MIS "Food Exp" sheet
+
+The "Food Exp" tab of Transport MIS is copied as `IMPORT_Food_Allowance` and imported by the server. `Food_Allowance`
+now has an **Employee_No** column (after Driver_Name). Date (dd/mm/yyyy, dd-mm-yyyy or dd-mm-yy) → Allowance_Date;
+"Emp No & Vehicle No" → Employee_No when it is a number, else Vehicle_ID/Vehicle_No; Driver Name → Driver_Name
+(as written, upper case); Route → Purpose_Of_Work; Amt → Allowance_Amount. With no vehicle written, the vehicle the
+driver drove that day (Trips) is used when only one fits. Exact repeats and unreadable rows go to `Food_Import_Review`.
+The Food allowance screen shows vehicle-wise, driver-wise (names compared without spaces, dots or case) and monthly totals.

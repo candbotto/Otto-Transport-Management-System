@@ -1,7 +1,9 @@
 'use strict';
 
 const { toIstDate } = require('../../utils/dates');
-const { AppError, ValidationError, NotFoundError } = require('../../utils/errors');
+const { quoteTab } = require('../../db/a1');
+const { sanitizeCell } = require('../../db/sanitize');
+const { AppError, ValidationError, NotFoundError, ConfigError } = require('../../utils/errors');
 const {
   collapse, letters, toNum, round2, anyDate, vehicleLookup, paginate, byVehicle,
 } = require('../expenses/expense.common');
@@ -25,6 +27,22 @@ const {
  *   Amt                     → Allowance_Amount
  */
 const MAX_AMOUNT = 5000;
+const SOURCE_TAB = 'IMPORT_Food_Allowance';
+const REVIEW_TAB = 'Food_Import_Review';
+const REVIEW_COLUMNS = ['Source_Row', 'Date', 'Emp_or_Vehicle_No', 'Driver_Name', 'Route', 'Amount', 'Problem'];
+
+/** dd/mm/yyyy, dd-mm-yyyy, dd-mm-yy (→ 20yy), Excel day numbers and ISO dates → YYYY-MM-DD. */
+function foodDate(v) {
+  const m = /^(\d{1,2})[/-](\d{1,2})[/-](\d{2}|\d{4})$/.exec(collapse(v));
+  if (m) {
+    const [d, mo] = [Number(m[1]), Number(m[2])];
+    const y = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+    const dt = new Date(Date.UTC(y, mo - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+    return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  }
+  return anyDate(v);
+}
 
 class DuplicateFoodError extends AppError {
   constructor(other) {
@@ -51,7 +69,7 @@ function createFoodService({ db, clock = () => new Date() }) {
 
   async function build(input, { creating, current }) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new ValidationError('An entry object is required');
-    const allowed = ['Allowance_Date', 'Driver_ID', 'Driver_Name', 'Vehicle_ID', 'Allocation_Type', 'Route_ID', 'Purpose_Of_Work', 'Allowance_Amount', 'Remarks'];
+    const allowed = ['Allowance_Date', 'Driver_ID', 'Driver_Name', 'Employee_No', 'Vehicle_ID', 'Allocation_Type', 'Route_ID', 'Purpose_Of_Work', 'Allowance_Amount', 'Remarks'];
     const errors = {};
     Object.keys(input).filter((k) => !allowed.includes(k)).forEach((k) => { errors[k] = 'is not allowed'; });
     const data = {};
@@ -71,6 +89,11 @@ function createFoodService({ db, clock = () => new Date() }) {
       else data.Allowance_Amount = round2(n);
     } else if (creating) errors.Allowance_Amount = 'is required';
 
+    if (has('Employee_No')) {
+      const e = collapse(input.Employee_No).replace(/\.0$/, '');
+      if (e && !/^[A-Za-z0-9-]{1,20}$/.test(e)) errors.Employee_No = 'must be an employee number';
+      else data.Employee_No = e.toUpperCase();
+    }
     for (const [k, max] of [['Driver_Name', 80], ['Allocation_Type', 40], ['Purpose_Of_Work', 120], ['Remarks', 500]]) {
       if (!has(k)) continue;
       const s = collapse(input[k]);
@@ -84,7 +107,7 @@ function createFoodService({ db, clock = () => new Date() }) {
       if (!id) { if (k === 'Vehicle_ID') data.Vehicle_No = ''; continue; }
       const rec = await db.repo(entity).findById(id);
       if (!rec) { errors[k] = 'does not match an existing record'; continue; }
-      if (k === 'Driver_ID') data.Driver_Name = rec.Driver_Name;
+      if (k === 'Driver_ID') { data.Driver_Name = rec.Driver_Name; if (!collapse(input.Employee_No) && collapse(rec.Employee_ID)) data.Employee_No = collapse(rec.Employee_ID); }
       if (k === 'Vehicle_ID') data.Vehicle_No = rec.Vehicle_No;
       if (k === 'Route_ID' && !collapse(input.Purpose_Of_Work)) data.Purpose_Of_Work = rec.Route_Name;
     }
@@ -134,8 +157,9 @@ function createFoodService({ db, clock = () => new Date() }) {
         if (scope === 'master' && !r.Vehicle_ID) return false;
         if (scope === 'outside' && r.Vehicle_ID) return false;
         if (query.vehicle && r.Vehicle_ID !== query.vehicle) return false;
-        if (query.driver && !String(r.Driver_Name).toUpperCase().includes(String(query.driver).toUpperCase())) return false;
-        if (text && ![r.Food_ID, r.Driver_Name, r.Purpose_Of_Work, r.Vehicle_No, r.Remarks].some((v) => String(v || '').toUpperCase().includes(text))) return false;
+        if (query.driver && !String(r.Driver_Name).toUpperCase().includes(String(query.driver).toUpperCase()) && collapse(r.Employee_No) !== collapse(query.driver)) return false;
+        if (query.driverKey && letters(r.Driver_Name) !== query.driverKey) return false;
+        if (text && ![r.Food_ID, r.Driver_Name, r.Employee_No, r.Purpose_Of_Work, r.Vehicle_No, r.Remarks].some((v) => String(v || '').toUpperCase().includes(text))) return false;
         return true;
       });
       rows.sort((a, b) => b.Allowance_Date.localeCompare(a.Allowance_Date) || String(b.Food_ID).localeCompare(String(a.Food_ID)));
@@ -149,7 +173,42 @@ function createFoodService({ db, clock = () => new Date() }) {
         vehicles: new Set(linked.map((r) => r.Vehicle_ID)).size,
         drivers: new Set(rows.map((r) => letters(r.Driver_Name))).size,
       };
-      return { ...paginate(rows, query), summary, byVehicle: vehicles.list, outside: vehicles.outside, latestDate };
+
+      // Driver-wise (names compared without spaces, dots or case).
+      const dm = new Map();
+      for (const r of rows) {
+        const k = letters(r.Driver_Name) || '(NO NAME)';
+        if (!dm.has(k)) dm.set(k, { key: k, names: new Map(), empNos: new Set(), entries: 0, amount: 0, vehicles: new Set() });
+        const g = dm.get(k);
+        g.entries += 1; g.amount += amount(r);
+        g.names.set(r.Driver_Name, (g.names.get(r.Driver_Name) || 0) + 1);
+        if (collapse(r.Employee_No)) g.empNos.add(collapse(r.Employee_No));
+        if (r.Vehicle_ID) g.vehicles.add(r.Vehicle_No);
+      }
+      const byDriver = [...dm.values()].map((g) => ({
+        key: g.key, Driver_Name: [...g.names.entries()].sort((a, b) => b[1] - a[1])[0][0] || '(no name)',
+        empNos: [...g.empNos].sort(), entries: g.entries, amount: round2(g.amount), vehicles: [...g.vehicles].sort(),
+        share: summary.amount ? round2((g.amount / summary.amount) * 100) : 0,
+      })).sort((a, b) => b.amount - a.amount);
+
+      // Every month (all dates; the other filters still apply).
+      const mm = new Map();
+      for (const r of all) {
+        if (!/^\d{4}-\d{2}/.test(r.Allowance_Date)) continue;
+        if (scope === 'master' && !r.Vehicle_ID) continue;
+        if (scope === 'outside' && r.Vehicle_ID) continue;
+        if (query.vehicle && r.Vehicle_ID !== query.vehicle) continue;
+        if (query.driverKey && letters(r.Driver_Name) !== query.driverKey) continue;
+        const m = r.Allowance_Date.slice(0, 7);
+        if (!mm.has(m)) mm.set(m, { month: m, entries: 0, amount: 0, vehicleAmount: 0, drivers: new Set(), vehicles: new Set() });
+        const g = mm.get(m);
+        g.entries += 1; g.amount += amount(r); g.drivers.add(letters(r.Driver_Name));
+        if (r.Vehicle_ID) { g.vehicleAmount += amount(r); g.vehicles.add(r.Vehicle_ID); }
+      }
+      const byMonth = [...mm.values()].sort((a, b) => b.month.localeCompare(a.month))
+        .map((g) => ({ ...g, amount: round2(g.amount), vehicleAmount: round2(g.vehicleAmount), drivers: g.drivers.size, vehicles: g.vehicles.size }));
+
+      return { ...paginate(rows, query), summary, byVehicle: vehicles.list, outside: vehicles.outside, byDriver, byMonth, latestDate };
     },
 
     async get(id) {
@@ -186,7 +245,7 @@ function createFoodService({ db, clock = () => new Date() }) {
       const drivers = await db.repo('drivers').findAll();
       const byEmp = new Map(drivers.filter((d) => collapse(d.Employee_ID)).map((d) => [collapse(d.Employee_ID).replace(/\.0$/, ''), d]));
       const counts = {
-        rows: rows.length, toImport: 0, alreadyIn: 0, repeatedInFile: 0, unreadable: 0,
+        rows: rows.length, toImport: 0, alreadyIn: 0, repeatedInFile: 0, unreadable: 0, review: [],
         vehicleFromSheet: 0, vehicleFromTrips: 0, noVehicle: 0, driverLinked: 0, amount: 0, vehicleAmount: 0, firstDate: '', lastDate: '',
       };
       const g = (raw, ...names) => { for (const n of names) if (raw[n] !== undefined && raw[n] !== null) return raw[n]; return ''; };
@@ -195,20 +254,28 @@ function createFoodService({ db, clock = () => new Date() }) {
         const inFile = new Set();
         const records = [];
         for (const raw of rows) {
-          const date = anyDate(g(raw, 'Date', 'Allowance_Date'));
+          const date = foodDate(g(raw, 'Date', 'Allowance_Date'));
           const amount = toNum(g(raw, 'Amt', 'Amount', 'Allowance_Amount'));
           const name = collapse(g(raw, 'Driver Name', 'Driver_Name')).toUpperCase();
-          if (!date || amount === null || amount <= 0 || !name) { counts.unreadable += 1; continue; }
           const ref = collapse(g(raw, 'Emp No & Vehicle No', 'Emp No', 'Vehicle No')).replace(/\.0$/, '');
+          const reviewRow = (problem) => counts.review.push({
+            Source_Row: raw._row || '', Date: collapse(g(raw, 'Date')), Emp_or_Vehicle_No: ref, Driver_Name: name,
+            Route: collapse(g(raw, 'Route')), Amount: collapse(g(raw, 'Amt', 'Amount')), Problem: problem,
+          });
+          if (!date || amount === null || amount <= 0) {
+            counts.unreadable += 1;
+            reviewRow(!date ? 'Date missing or not a real date' : 'Amount missing or not above 0');
+            continue;
+          }
           const rec = {
-            Allowance_Date: date, Driver_ID: '', Driver_Name: name, Vehicle_ID: '', Vehicle_No: '', Allocation_Type: '',
+            Allowance_Date: date, Driver_ID: '', Driver_Name: name, Employee_No: '', Vehicle_ID: '', Vehicle_No: '', Allocation_Type: '',
             Route_ID: '', Purpose_Of_Work: collapse(g(raw, 'Route', 'Purpose_Of_Work')), Allowance_Amount: round2(amount),
             Entered_By_User_ID: 'IMPORT', Remarks: '',
           };
           const notes = [];
           let how = 'none';
           if (/^\d+$/.test(ref)) {
-            notes.push(`Emp No ${ref}`);
+            rec.Employee_No = ref;
             const d = byEmp.get(ref);
             if (d) rec.Driver_ID = d.Driver_ID;
           } else if (ref) {
@@ -221,7 +288,7 @@ function createFoodService({ db, clock = () => new Date() }) {
           }
           rec.Remarks = notes.join(' · ');
           const key = dupKey(rec);
-          if (inFile.has(key)) { counts.repeatedInFile += 1; continue; }
+          if (inFile.has(key)) { counts.repeatedInFile += 1; reviewRow('Exact repeat of an earlier row – skipped'); continue; }
           if (seen.has(key)) { counts.alreadyIn += 1; continue; }
           inFile.add(key);
           records.push(rec);
@@ -239,7 +306,33 @@ function createFoodService({ db, clock = () => new Date() }) {
       }, { ...ctx, dryRun, auditNote: { source: file || 'Food allowance sheet' } });
       return { ...counts, imported: result.inserted.length, dryRun };
     },
+
+    /** Imports the IMPORT_Food_Allowance tab (copy of the old Food Exp sheet); problems go to Food_Import_Review. */
+    async importFromTab({ dryRun = true, ...ctx } = {}) {
+      const values = await db.client.getValues(`${quoteTab(SOURCE_TAB)}!A:Z`);
+      const up = (r) => (r || []).map((c) => collapse(c).toUpperCase());
+      const hi = values.findIndex((r) => up(r).includes('DATE') && up(r).includes('DRIVER NAME'));
+      if (hi < 0) throw new ConfigError(`"${SOURCE_TAB}" has no header row with Date and Driver Name`);
+      const header = values[hi].map(collapse);
+      const rows = [];
+      for (let i = hi + 1; i < values.length; i += 1) {
+        const cells = values[i] || [];
+        if (!cells.some((c) => collapse(c) !== '' && collapse(c).toUpperCase() !== 'FOOD EXPENSES')) continue;
+        const raw = { _row: i + 1 };
+        header.forEach((h, c) => { if (h) raw[h] = cells[c] ?? ''; });
+        rows.push(raw);
+      }
+      const r = await this.importRows(rows, { dryRun, file: SOURCE_TAB, ...ctx });
+      const titles = await db.client.getSheetTitles();
+      if (titles.includes(REVIEW_TAB)) {
+        await db.client.clearRange(`${quoteTab(REVIEW_TAB)}!A:Z`);
+        const out = [REVIEW_COLUMNS, ...r.review.map((it) => REVIEW_COLUMNS.map((c) => sanitizeCell(it[c] ?? '')))];
+        await db.client.updateRange(`${quoteTab(REVIEW_TAB)}!A1:G${out.length}`, out);
+      }
+      const { review, ...summary } = r;
+      return { ...summary, reviewRows: review.length };
+    },
   };
 }
 
-module.exports = { createFoodService, dupKey };
+module.exports = { createFoodService, dupKey, foodDate };

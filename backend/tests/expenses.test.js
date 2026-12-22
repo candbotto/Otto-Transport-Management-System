@@ -111,7 +111,8 @@ test('food: import links vehicles from the sheet or from that day\'s trip, skips
   const second = recs.find((x) => x.Allowance_Date === '2026-11-02');
   assert.equal(second.Vehicle_ID, 'VEH-9001');
   assert.equal(second.Driver_ID, 'DRV-9001');
-  assert.match(second.Remarks, /Emp No 9001 · Vehicle from trip TRP-900001/);
+  assert.equal(second.Employee_No, '9001');
+  assert.equal(second.Remarks, 'Vehicle from trip TRP-900001');
   assert.equal(recs[0].Allowance_Date, '2025-12-09'); // sorted by date, Excel serial read
   const again = await food.importRows(rows, { dryRun: false, ...ctx });
   assert.equal(again.imported, 0);
@@ -262,4 +263,30 @@ test('maintenance: re-linking vendors after the vendor master grows touches only
   assert.deepEqual([recs[1].Vendor_ID, recs[1].Vendor_Name, recs[1].Remarks, recs[1].Version], ['VEN-9002', 'Test Tyres', 'Kept', 2]);
   assert.deepEqual([recs[0].Version, recs[2].Vendor_ID, recs[0].Maintenance_Date], [1, '', '2026-10-01']);
   assert.ok(sheets.tabs.get('Audit_Log').some((x) => x.includes('UPDATE_MANY')));
+});
+
+const { foodDate } = require('../src/modules/food/food.service');
+
+test('food: tab import reads all date styles, keeps employee numbers, gives driver-wise and monthly totals', async () => {
+  const sheets = createFakeSheets({
+    Counters: [getTab('counters').columns], Audit_Log: [getTab('auditLog').columns],
+    Vehicle_Master: [W('vehicles'), row('vehicles', { Vehicle_ID: 'VEH-9001', Vehicle_No: 'TEST 09 AB 0001' })],
+    Driver_Master: [W('drivers')], Trip_Transactions: [W('trips')], Food_Allowance: [W('food')], Food_Import_Review: [[]],
+    IMPORT_Food_Allowance: [[], ['', '', '', '', '₹1,000'],
+      ['Date', 'Emp No & Vehicle No', 'Driver Name', 'Route', 'Amt', 'Month Year'],
+      ['05/10/2026', '9001', 'Test One', 'Testville', '100', 'October-2026', 'FOOD EXPENSES'],
+      ['06-10-2026', 'TEST 09 AB 0001', 'TEST ONE', 'Testville', '80', 'October-2026', 'FOOD EXPENSES'],
+      ['07-11-26', '', 'Test Two', 'Other place', '90', 'November-2026', 'FOOD EXPENSES'],
+      ['07-11-26', '', 'Test Two', 'Other place', '90', 'November-2026', 'FOOD EXPENSES'],
+      ['xx', '', 'Test Two', 'Other place', '90', '', 'FOOD EXPENSES']],
+  });
+  const food = createFoodService({ db: createDb({ client: sheets, clock: () => NOW }), clock: () => NOW });
+  const r = await food.importFromTab({ dryRun: false, ...ctx });
+  assert.deepEqual([r.imported, r.repeatedInFile, r.unreadable, r.reviewRows], [3, 1, 1, 2]);
+  assert.equal(foodDate('07-11-26'), '2026-11-07');
+  const l = await food.list({});
+  assert.deepEqual(l.byDriver.map((d) => [d.Driver_Name, d.entries, d.amount, d.empNos.join(',')]), [['TEST ONE', 2, 180, '9001'], ['TEST TWO', 1, 90, '']]);
+  assert.deepEqual(l.byMonth.map((m) => [m.month, m.amount, m.drivers]), [['2026-11', 90, 1], ['2026-10', 180, 1]]);
+  assert.equal((await food.list({ driverKey: 'TESTONE' })).total, 2);
+  assert.equal(sheets.tabs.get('Food_Import_Review').length, 3);
 });
