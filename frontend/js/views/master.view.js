@@ -238,7 +238,7 @@ export async function render(outlet, { route }) {
     tiles,
     h('div', { class: 'tbl-tools' }, search, statusSel, expirySel, h('span', { class: 'grow' }),
       h('button', { class: 'btn', onclick: exportCsv, title: 'Download the filtered list as CSV' }, 'Export CSV'),
-      can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, `Add ${cfg.singular}`) : null),
+      can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     h('div', { class: 'tbl-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, cfg.columns.map((c) => h('th', { class: c.num ? 'num' : null }, c.label)), (can.update || can.delete) ? h('th', {}, '') : null)),
       tbody)),

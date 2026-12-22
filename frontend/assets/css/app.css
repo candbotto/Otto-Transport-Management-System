@@ -200,3 +200,11 @@ tr.cur-month td { background: var(--band); font-weight: 700; }
 .combo-list li b { color: var(--brand-deep); }
 .combo-list li.active, .combo-list li:hover { background: var(--brand-soft); }
 .combo-list li.empty { color: var(--muted); cursor: default; background: none; }
+
+/* Masters: sheet-style tabs */
+.sheet-tabs { display: flex; gap: 2px; flex-wrap: wrap; border-bottom: 3px solid var(--brand); margin: 4px 0 14px; }
+.sheet-tab { font: inherit; font-weight: 700; font-size: 14px; padding: 9px 20px; border: 1px solid var(--line); border-bottom: none;
+  border-radius: 8px 8px 0 0; background: #f2f4f2; color: var(--muted); cursor: pointer; }
+.sheet-tab:hover { background: var(--band); color: var(--ink); }
+.sheet-tab.active { background: var(--brand); border-color: var(--brand); color: var(--ink); }
+.sheet-tab:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }

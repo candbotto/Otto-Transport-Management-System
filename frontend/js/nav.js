@@ -1,16 +1,12 @@
 /**
  * Menu and routes. A menu item only shows if the user's role has its permission.
- * Modules marked `master` use the shared master-data screen; `pending` ones open
+ * The five masters share one Masters screen with tabs; `pending` modules open
  * a holding page until their phase is built.
  */
 export const NAV = [
   { name: 'dashboard', label: 'Dashboard', icon: 'home', perm: 'dashboard:read' },
-  { section: 'Masters' },
-  { name: 'vehicles', label: 'Vehicles', icon: 'truck', perm: 'vehicles:read', master: true },
-  { name: 'drivers', label: 'Drivers', icon: 'user', perm: 'drivers:read', master: true },
-  { name: 'routes', label: 'Routes', icon: 'route', perm: 'routes:read', master: true },
-  { name: 'vendors', label: 'Vendors', icon: 'store', perm: 'vendors:read', master: true },
-  { name: 'fuel-cards', label: 'Fuel cards', icon: 'card', perm: 'fuelCards:read', master: true },
+  // One menu item; Vehicles, Drivers, Routes, Vendors and Fuel cards are tabs inside it.
+  { name: 'masters', label: 'Masters', icon: 'database', perm: 'vehicles:read' },
   { section: 'Operations' },
   { name: 'trips', label: 'Trips', icon: 'trip', perm: 'trips:read' },
   { name: 'fuel', label: 'Fuel', icon: 'fuel', perm: 'fuel:read' },
@@ -37,11 +33,14 @@ export function buildRoutes() {
     food: { title: 'Food allowance', perm: 'food:read', view: () => import('./views/food.view.js') },
     cleaning: { title: 'Cleaning', perm: 'cleaning:read', view: () => import('./views/cleaning.view.js') },
     'account/password': { title: 'Change password', view: () => import('./views/password.view.js') },
+    masters: { title: 'Masters', perm: 'vehicles:read', view: () => import('./views/masters.view.js') },
   };
+  // #/masters/vehicles … open the Masters screen on that tab; the old #/vehicles … links still work.
+  for (const [key, perm] of [['vehicles', 'vehicles'], ['drivers', 'drivers'], ['routes', 'routes'], ['vendors', 'vendors'], ['fuel-cards', 'fuelCards']]) {
+    routes[`masters/${key}`] = { title: 'Masters', perm: `${perm}:read`, view: () => import('./views/masters.view.js') };
+    routes[key] = { title: 'Masters', perm: `${perm}:read`, view: async () => ({ render: () => { window.location.replace(`#/masters/${key}`); } }) };
+  }
   for (const item of NAV) {
-    if (item.master) {
-      routes[item.name] = { title: item.label, perm: item.perm, master: item.name, view: () => import('./views/master.view.js') };
-    }
     if (item.pending) {
       routes[item.name] = { title: item.label, perm: item.perm, pending: item.pending, view: () => import('./views/pending.view.js') };
     }

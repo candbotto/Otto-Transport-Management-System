@@ -33,9 +33,11 @@ function buildSidebar() {
 function setActive({ name, title }) {
   $('page-title').textContent = title;
   document.title = `${title} · OTMS`;
+  const top = String(name || '').split('/')[0];
   document.querySelectorAll('#nav .nav-btn').forEach((a) => {
-    a.classList.toggle('active', a.dataset.name === name);
-    if (a.dataset.name === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    const on = a.dataset.name === name || a.dataset.name === top;
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
 }
 
