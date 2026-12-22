@@ -20,6 +20,11 @@ function createAuthFixture() {
   const header = (entity) => [...getTab(entity).columns, ...SYSTEM_COLUMNS];
   const main = createFakeSheets({
     User_Master: [header('users')],
+    Vehicle_Master: [header('vehicles')],
+    Driver_Master: [header('drivers')],
+    Route_Master: [header('routes')],
+    Vendor_Master: [header('vendors')],
+    Fuel_Card_Master: [header('fuelCards')],
     Counters: [getTab('counters').columns],
     Audit_Log: [getTab('auditLog').columns],
   });

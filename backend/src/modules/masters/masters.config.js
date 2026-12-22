@@ -1,0 +1,95 @@
+'use strict';
+
+/**
+ * Master-data definitions. One entry per master; the generic service and
+ * routes read everything from here (fields, rules, uniqueness, permissions).
+ *
+ * Field types:
+ *   text    – trimmed text            upper – trimmed, UPPER-CASE text
+ *   number  – decimal number          int   – whole number
+ *   date    – YYYY-MM-DD              enum  – one of `values`
+ *   phone   – Indian mobile (10 digits, +91 / 0 prefix removed)
+ *   gstin   – 15-character GSTIN      ref   – ID of a record in another master
+ *
+ * `unique: true` – no two active records may share the value
+ *   (compared case-insensitively, ignoring spaces, dots and hyphens).
+ * Free-text categories (Vehicle_Type, Fuel_Type …) are NOT fixed lists: the
+ * screens suggest values already used, so the team's own wording is kept.
+ */
+const STATUS = { type: 'enum', values: ['Active', 'Inactive'], default: 'Active' };
+
+const MASTERS = Object.freeze({
+  vehicles: {
+    entity: 'vehicles', path: 'vehicles', perm: 'vehicles', label: 'Vehicle',
+    fields: {
+      Vehicle_No: { type: 'upper', required: true, max: 20, unique: true, pattern: /^[A-Z0-9][A-Z0-9 -]{2,19}$/, patternMessage: 'letters, numbers, spaces and hyphens only' },
+      Vehicle_Type: { type: 'text', max: 50 },
+      Fuel_Type: { type: 'text', max: 30 },
+      Capacity: { type: 'int', min: 0, max: 200 },
+      Make_Model: { type: 'text', max: 100 },
+      Registration_Date: { type: 'date', notFuture: true },
+      Status: STATUS,
+      Notes: { type: 'text', max: 500 },
+    },
+    // Age in years, worked out from Registration_Date on every save and read.
+    computed: { Vehicle_Ageing: (r, today) => yearsBetween(r.Registration_Date, today) },
+  },
+  drivers: {
+    entity: 'drivers', path: 'drivers', perm: 'drivers', label: 'Driver',
+    fields: {
+      Employee_ID: { type: 'upper', max: 30, unique: true },
+      Driver_Name: { type: 'text', required: true, max: 100 },
+      Mobile: { type: 'phone' },
+      License_No: { type: 'upper', max: 30, unique: true },
+      License_Expiry: { type: 'date' },
+      Employment_Type: { type: 'text', max: 30 },
+      Status: STATUS,
+    },
+  },
+  routes: {
+    entity: 'routes', path: 'routes', perm: 'routes', label: 'Route',
+    fields: {
+      Route_Name: { type: 'text', required: true, max: 150, unique: true },
+      From_Location: { type: 'text', max: 100 },
+      To_Location: { type: 'text', max: 100 },
+      Standard_KM: { type: 'number', min: 0, max: 10000 },
+      Route_Type: { type: 'text', max: 50 },
+      Status: STATUS,
+    },
+  },
+  vendors: {
+    entity: 'vendors', path: 'vendors', perm: 'vendors', label: 'Vendor',
+    fields: {
+      Vendor_Name: { type: 'text', required: true, max: 150, unique: true },
+      Vendor_Category: { type: 'text', max: 50 },
+      Address: { type: 'text', max: 300 },
+      GSTIN: { type: 'gstin', unique: true },
+      Status: STATUS,
+    },
+  },
+  fuelCards: {
+    entity: 'fuelCards', path: 'fuel-cards', perm: 'fuelCards', label: 'Fuel card',
+    fields: {
+      // Fleet fuel-card reference. Never a bank card number or PIN.
+      Card_Reference: { type: 'upper', required: true, max: 40, unique: true },
+      Card_Type: { type: 'text', max: 30 },
+      Vehicle_ID: { type: 'ref', ref: 'vehicles' },
+      Valid_From: { type: 'date' },
+      Valid_To: { type: 'date', notBefore: 'Valid_From' },
+      Status: STATUS,
+      Notes: { type: 'text', max: 500 },
+    },
+    // Vehicle_No is a snapshot filled by the server from the chosen Vehicle_ID.
+    snapshots: { Vehicle_No: { from: 'Vehicle_ID', ref: 'vehicles', field: 'Vehicle_No' } },
+  },
+});
+
+function yearsBetween(ymd, today) {
+  if (!ymd) return '';
+  const start = Date.parse(`${ymd}T00:00:00Z`);
+  const end = Date.parse(`${today}T00:00:00Z`);
+  if (Number.isNaN(start) || Number.isNaN(end) || end < start) return '';
+  return Math.round(((end - start) / (365.25 * 24 * 3600 * 1000)) * 10) / 10;
+}
+
+module.exports = { MASTERS, yearsBetween };

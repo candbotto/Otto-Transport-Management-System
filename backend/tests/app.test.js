@@ -163,3 +163,42 @@ test('auth config tells the login page whether Google sign-in is on', { skip }, 
     assert.equal((await g.json()).error.code, 'GOOGLE_LOGIN_DISABLED');
   });
 });
+
+test('master data: permissions, create, update with version, soft delete', { skip }, async () => {
+  await withServer(async ({ login, f, call }) => {
+    await f.addUser({ username: 'test.manager', role: 'MANAGER', password: PW });
+    await f.addUser({ username: 'test.op', role: 'OPERATOR', password: PW });
+    const mgr = await login('test.manager');
+    const op = await login('test.op');
+
+    assert.equal((await call('/api/v1/vehicles')).status, 401);
+    assert.equal((await call('/api/v1/vehicles', { token: op.token })).status, 200);
+    const opCreate = await call('/api/v1/vehicles', { method: 'POST', token: op.token, body: { Vehicle_No: 'TEST 0001' } });
+    assert.equal(opCreate.status, 403);
+
+    const created = await call('/api/v1/vehicles', { method: 'POST', token: mgr.token, body: { Vehicle_No: 'test 0001', Capacity: 10 } });
+    assert.equal(created.status, 201);
+    const v = (await created.json()).data;
+    assert.equal(v.Vehicle_ID, 'VEH-0001');
+    assert.equal(v.Vehicle_No, 'TEST 0001');
+
+    const bad = await call('/api/v1/vehicles', { method: 'POST', token: mgr.token, body: { Vehicle_No: 'TEST 0001' } });
+    assert.equal(bad.status, 400);
+    assert.match((await bad.json()).error.details.fields.Vehicle_No, /already used/);
+
+    const noVersion = await call(`/api/v1/vehicles/${v.Vehicle_ID}`, { method: 'PATCH', token: mgr.token, body: { Notes: 'x' } });
+    assert.equal(noVersion.status, 400);
+    const upd = await call(`/api/v1/vehicles/${v.Vehicle_ID}`, { method: 'PATCH', token: mgr.token, body: { expectedVersion: 1, Notes: 'Test note' } });
+    assert.equal(upd.status, 200);
+    assert.equal((await upd.json()).data.Version, 2);
+
+    assert.equal((await call(`/api/v1/vehicles/${v.Vehicle_ID}?expectedVersion=2`, { method: 'DELETE', token: op.token })).status, 403);
+    assert.equal((await call(`/api/v1/vehicles/${v.Vehicle_ID}`, { method: 'DELETE', token: mgr.token })).status, 400);
+    assert.equal((await call(`/api/v1/vehicles/${v.Vehicle_ID}?expectedVersion=2`, { method: 'DELETE', token: mgr.token })).status, 204);
+    assert.equal((await call(`/api/v1/vehicles/${v.Vehicle_ID}`, { token: mgr.token })).status, 404);
+
+    for (const path of ['drivers', 'routes', 'vendors', 'fuel-cards']) {
+      assert.equal((await call(`/api/v1/${path}`, { token: op.token })).status, 200, path);
+    }
+  });
+});

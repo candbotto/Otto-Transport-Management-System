@@ -15,6 +15,9 @@ const { usersRoutes } = require('./modules/users/users.routes');
 const { createAuthService } = require('./services/auth.service');
 const { createUsersService } = require('./modules/users/users.service');
 const { createGoogleVerifier } = require('./auth/google');
+const { MASTERS } = require('./modules/masters/masters.config');
+const { createMasterService } = require('./modules/masters/masters.service');
+const { masterRoutes } = require('./modules/masters/masters.routes');
 const { logger: defaultLogger } = require('./utils/logger');
 
 /**
@@ -68,7 +71,12 @@ function createApp({
   app.use('/api/v1/auth', authRoutes({ authService, config }));
   app.use('/api/v1/roles', requireUser, rolesRoutes());
   app.use('/api/v1/users', requireUser, usersRoutes({ usersService, authService }));
-  // Business modules (vehicles, trips, …) are mounted here from Phase 3 onwards,
+  // Master data (Phase 3): /api/v1/vehicles, /drivers, /routes, /vendors, /fuel-cards.
+  for (const key of Object.keys(MASTERS)) {
+    const service = createMasterService({ db, key, clock });
+    app.use(`/api/v1/${service.def.path}`, requireUser, masterRoutes(service));
+  }
+  // Transactions (trips, fuel, …) are mounted here from Phase 4,
   // each behind requireUser + authorize('<module>:<action>').
 
   app.use(notFound());
