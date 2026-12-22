@@ -176,7 +176,7 @@ test('master data: permissions, create, update with version, soft delete', { ski
     const opCreate = await call('/api/v1/vehicles', { method: 'POST', token: op.token, body: { Vehicle_No: 'TEST 0001' } });
     assert.equal(opCreate.status, 403);
 
-    const created = await call('/api/v1/vehicles', { method: 'POST', token: mgr.token, body: { Vehicle_No: 'test 0001', Capacity: 10 } });
+    const created = await call('/api/v1/vehicles', { method: 'POST', token: mgr.token, body: { Vehicle_No: 'test 0001', Capacity: '10+1' } });
     assert.equal(created.status, 201);
     const v = (await created.json()).data;
     assert.equal(v.Vehicle_ID, 'VEH-0001');

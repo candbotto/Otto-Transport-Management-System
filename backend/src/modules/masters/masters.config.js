@@ -25,7 +25,8 @@ const MASTERS = Object.freeze({
       Vehicle_No: { type: 'upper', required: true, max: 20, unique: true, pattern: /^[A-Z0-9][A-Z0-9 -]{2,19}$/, patternMessage: 'letters, numbers, spaces and hyphens only' },
       Vehicle_Type: { type: 'text', max: 50 },
       Fuel_Type: { type: 'text', max: 30 },
-      Capacity: { type: 'int', min: 0, max: 200 },
+      // Seats, optionally + crew, as written in the sheet: "55" or "55+1".
+      Capacity: { type: 'text', max: 10, pattern: /^\d{1,3}( ?\+ ?\d{1,2})?$/, patternMessage: 'seats, e.g. 55 or 55+1' },
       Make_Model: { type: 'text', max: 100 },
       Registration_Date: { type: 'date', notFuture: true },
       Status: STATUS,

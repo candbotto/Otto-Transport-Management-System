@@ -27,10 +27,10 @@ function setup(extra = {}) {
 
 test('vehicle: create normalises values, computes age, gives next ID', async () => {
   const { svc, sheets } = setup();
-  const v = await svc('vehicles').create({ Vehicle_No: ' tn 01  test 0001 ', Capacity: '12', Registration_Date: '22/12/2020', Fuel_Type: 'TestFuel' }, ctx);
+  const v = await svc('vehicles').create({ Vehicle_No: ' tn 01  test 0001 ', Capacity: '12+1', Registration_Date: '22/12/2020', Fuel_Type: 'TestFuel' }, ctx);
   assert.equal(v.Vehicle_ID, 'VEH-0001');
   assert.equal(v.Vehicle_No, 'TN 01 TEST 0001');
-  assert.equal(v.Capacity, 12);
+  assert.equal(v.Capacity, '12+1');
   assert.equal(v.Registration_Date, '2020-12-22');
   assert.equal(v.Vehicle_Ageing, 6);
   assert.equal(v.Status, 'Active');
@@ -53,7 +53,7 @@ test('vehicle: rules – required, pattern, future registration, unknown fields'
   await assert.rejects(s.create({ Vehicle_No: 'TN@01' }, ctx), (e) => /letters, numbers/.test(e.details.fields.Vehicle_No));
   await assert.rejects(s.create({ Vehicle_No: 'TEST 1', Registration_Date: '2027-01-01' }, ctx), (e) => /future/.test(e.details.fields.Registration_Date));
   await assert.rejects(s.create({ Vehicle_No: 'TEST 1', Vehicle_Ageing: 3 }, ctx), (e) => e.details.fields.Vehicle_Ageing === 'is not allowed');
-  await assert.rejects(s.create({ Vehicle_No: 'TEST 1', Capacity: 2.5 }, ctx), (e) => /whole number/.test(e.details.fields.Capacity));
+  await assert.rejects(s.create({ Vehicle_No: 'TEST 1', Capacity: '2.5' }, ctx), (e) => /55\+1/.test(e.details.fields.Capacity));
   await assert.rejects(s.create({ Vehicle_No: 'TEST 1', Status: 'Gone' }, ctx), (e) => /one of/.test(e.details.fields.Status));
 });
 
@@ -116,6 +116,9 @@ test('legacy rows: dates in other formats are shown as YYYY-MM-DD; IDs continue'
   const { svc } = setup({ Driver_Master: [header, row] });
   const [legacy] = await svc('drivers').list();
   assert.equal(legacy.License_Expiry, '2027-03-05');
+  const { normalizeDate } = require('../src/utils/dates');
+  assert.equal(normalizeDate('19-May-16'), '2016-05-19');
+  assert.equal(normalizeDate('4-May-23'), '2023-05-04');
   const next = await svc('drivers').create({ Driver_Name: 'Test New' }, ctx);
   assert.equal(next.Driver_ID, 'DRV-0055');
 });
