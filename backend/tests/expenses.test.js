@@ -155,3 +155,20 @@ test('fuel: only correct rows are imported; the rest go to the review tab', asyn
   assert.equal(strictDmy('29/02/2025'), null);
   assert.equal(productOf('NAGPUR').product, 'DIESEL');
 });
+
+test('fuel: product cards, every month (vehicle master) and bunk-wise totals', async () => {
+  const sheets = createFakeSheets({
+    Counters: [getTab('counters').columns], Audit_Log: [getTab('auditLog').columns],
+    Vehicle_Master: [W('vehicles'), row('vehicles', { Vehicle_ID: 'VEH-9001', Vehicle_No: 'TEST 09 AB 0001' })],
+    Fuel_Transactions: [W('fuel'),
+      row('fuel', { Fuel_ID: 'FUL-1', Transaction_Date: '2026-10-05', Vehicle_ID: 'VEH-9001', Vehicle_No: 'TEST 09 AB 0001', Bunk_Vendor_Name: 'BUNK A', Product_Type: 'DIESEL', Quantity: 10, Total_Amount: 1000 }),
+      row('fuel', { Fuel_ID: 'FUL-2', Transaction_Date: '2026-11-05', Vehicle_ID: 'VEH-9001', Vehicle_No: 'TEST 09 AB 0001', Bunk_Vendor_Name: 'BUNK A', Product_Type: 'ADBLUE', Quantity: 5, Total_Amount: 300 }),
+      row('fuel', { Fuel_ID: 'FUL-3', Transaction_Date: '2026-11-06', Vehicle_ID: 'VEH-9001', Vehicle_No: 'TEST 09 AB 0001', Bunk_Vendor_Name: 'BUNK B', Product_Type: 'OIL', Quantity: 1, Total_Amount: 250 }),
+      row('fuel', { Fuel_ID: 'FUL-4', Transaction_Date: '2026-11-07', Vehicle_ID: '', Vehicle_No: 'GENERATOR', Bunk_Vendor_Name: 'BUNK B', Product_Type: 'DIESEL', Quantity: 20, Total_Amount: 2000 })],
+  });
+  const fuel = createFuelService({ db: createDb({ client: sheets, clock: () => NOW }), clock: () => NOW });
+  const nov = await fuel.list({ from: '2026-11-01', to: '2026-11-30', scope: 'all' });
+  assert.deepEqual([nov.byProduct.ADBLUE.litres, nov.byProduct.ADBLUE.amount, nov.byProduct.DIESEL.amount, nov.byProduct.OTHER.amount, nov.byProduct.OTHER.products], [5, 300, 2000, 250, ['OIL']]);
+  assert.deepEqual(nov.byBunk.map((b) => [b.bunk, b.amount]), [['BUNK B', 2250], ['BUNK A', 300]]);
+  assert.deepEqual(nov.byMonth.map((m) => [m.month, m.amount, m.vehicles]), [['2026-11', 550, 1], ['2026-10', 1000, 1]]); // master vehicles only, every month
+});

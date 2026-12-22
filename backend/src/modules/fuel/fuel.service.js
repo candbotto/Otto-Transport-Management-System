@@ -173,7 +173,44 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
         if (r.Vehicle_Type && !types.has(r.Vehicle_ID)) types.set(r.Vehicle_ID, r.Vehicle_Type);
       }
       const list = vehicles.list.map((v) => ({ ...v, Vehicle_Type: types.get(v.Vehicle_ID) || '', litres: round2(litres.get(v.Vehicle_ID) || 0) }));
-      return { ...paginate(rows, query), summary, byVehicle: list, outside: vehicles.outside, latestDate };
+
+      // Product cards (filtered period): Petrol, Diesel, AdBlue, Coolant, everything else.
+      const group = (p) => (['PETROL', 'DIESEL', 'ADBLUE', 'COOLANT'].includes(p) ? p : 'OTHER');
+      const byProduct = {};
+      for (const g of ['PETROL', 'DIESEL', 'ADBLUE', 'COOLANT', 'OTHER']) byProduct[g] = { fills: 0, litres: 0, amount: 0, products: new Set() };
+      for (const r of rows) {
+        const g = byProduct[group(r.Product_Type)];
+        g.fills += 1; g.litres += toNum(r.Quantity) || 0; g.amount += amount(r);
+        if (r.Product_Type) g.products.add(r.Product_Type);
+      }
+      for (const g of Object.values(byProduct)) { g.litres = round2(g.litres); g.amount = round2(g.amount); g.products = [...g.products].sort(); }
+
+      // Every month, vehicle-master vehicles only (all dates; vehicle and product filters still apply).
+      const monthMap = new Map();
+      for (const r of all) {
+        if (!r.Vehicle_ID || !/^\d{4}-\d{2}/.test(r.Transaction_Date)) continue;
+        if (query.vehicle && r.Vehicle_ID !== query.vehicle) continue;
+        if (query.product && r.Product_Type !== query.product) continue;
+        const m = r.Transaction_Date.slice(0, 7);
+        if (!monthMap.has(m)) monthMap.set(m, { month: m, fills: 0, litres: 0, dieselLitres: 0, amount: 0, vehicles: new Set() });
+        const g = monthMap.get(m);
+        g.fills += 1; g.litres += toNum(r.Quantity) || 0; g.amount += amount(r); g.vehicles.add(r.Vehicle_ID);
+        if (r.Product_Type === 'DIESEL') g.dieselLitres += toNum(r.Quantity) || 0;
+      }
+      const byMonth = [...monthMap.values()].sort((a, b) => b.month.localeCompare(a.month))
+        .map((g) => ({ ...g, litres: round2(g.litres), dieselLitres: round2(g.dieselLitres), amount: round2(g.amount), vehicles: g.vehicles.size }));
+
+      // Bunk-wise (filtered period).
+      const bunkMap = new Map();
+      for (const r of rows) {
+        const name = collapse(r.Bunk_Vendor_Name) || '(No bunk name)';
+        if (!bunkMap.has(name)) bunkMap.set(name, { bunk: name, Vendor_ID: r.Vendor_ID || '', fills: 0, litres: 0, amount: 0 });
+        const g = bunkMap.get(name);
+        g.fills += 1; g.litres += toNum(r.Quantity) || 0; g.amount += amount(r);
+      }
+      const byBunk = [...bunkMap.values()].map((g) => ({ ...g, litres: round2(g.litres), amount: round2(g.amount) })).sort((a, b) => b.amount - a.amount);
+
+      return { ...paginate(rows, query), summary, byVehicle: list, outside: vehicles.outside, byProduct, byMonth, byBunk, latestDate };
     },
 
     async remove(id, { expectedVersion, ...ctx }) {

@@ -26,6 +26,11 @@ export async function render(outlet) {
     h('input', { type: 'search', placeholder: 'Search bill no, bunk, remarks…', 'aria-label': 'Search', oninput: (e) => { clearTimeout(t); t = setTimeout(() => change('q')(e), 400); } }));
 
   const tileBox = h('div', { class: 'tiles' });
+  const productBox = h('div', { class: 'product-cards' });
+  const monthBox = h('div', { class: 'card' });
+  const bunkBox = h('div', { class: 'card' });
+  const monthName = (ym) => { const [y, m] = ym.split('-').map(Number); return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]} ${y}`; };
+  const L = (n) => `${formatNumber(n)} L`;
   const vehBox = h('div');
   const tbody = h('tbody');
   const pagerBox = h('div', { class: 'pager' });
@@ -56,10 +61,49 @@ export async function render(outlet) {
     if (productSel.options.length === 1) s.products.forEach((p) => productSel.appendChild(h('option', { value: p }, p)));
     tiles(tileBox, [
       ['Fuel expense', money(s.amount), `${formatNumber(s.fills)} fills`],
-      ['Diesel', `${formatNumber(s.dieselLitres)} L`],
+      ['Total litres', L(Math.round(Object.values(res.byProduct).reduce((a, g) => a + g.litres, 0) * 100) / 100), 'all products'],
       ['Vehicles', formatNumber(s.vehicles)],
       ['Average per fill', s.fills ? money(Math.round((s.amount / s.fills) * 100) / 100) : '—'],
     ]);
+    const P = res.byProduct;
+    mount(productBox, [
+      ['Petrol', P.PETROL, 'petrol'], ['Diesel', P.DIESEL, 'diesel'], ['AdBlue', P.ADBLUE, 'adblue'], ['Coolant', P.COOLANT, 'coolant'],
+      ['Other products', P.OTHER, 'other'],
+    ].map(([name, g, cls]) => h('div', { class: `tile product ${cls}` },
+      h('div', { class: 'k' }, name),
+      h('div', { class: 'v' }, money(g.amount)),
+      h('div', { class: 'pq' }, h('span', {}, L(g.litres)), h('span', { class: 's' }, `${formatNumber(g.fills)} fills`)),
+      cls === 'other' && g.products.length ? h('div', { class: 's' }, g.products.join(', ')) : null)));
+
+    const mTot = res.byMonth.reduce((a, m) => ({ fills: a.fills + m.fills, litres: a.litres + m.litres, diesel: a.diesel + m.dieselLitres, amount: a.amount + m.amount }), { fills: 0, litres: 0, diesel: 0, amount: 0 });
+    mount(monthBox,
+      h('h2', {}, 'Every month – vehicle master vehicles', h('small', {}, ' all dates')),
+      h('div', { class: 'tbl-wrap scroll' }, h('table', {},
+        h('thead', {}, h('tr', {}, h('th', {}, 'Month'), ['Vehicles', 'Fills', 'Diesel (L)', 'All litres', 'Amount'].map((x) => h('th', { class: 'num' }, x)))),
+        h('tbody', {},
+          res.byMonth.length ? null : h('tr', {}, h('td', { colspan: 6, class: 'empty' }, 'No fills for vehicles in the master.')),
+          res.byMonth.map((m) => h('tr', {},
+            h('td', {}, h('button', { class: 'link', title: 'Show this month', onclick: () => { const [y, mo] = m.month.split('-').map(Number); setRange(`${m.month}-01`, new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10)); } }, monthName(m.month))),
+            h('td', { class: 'num' }, formatNumber(m.vehicles)), h('td', { class: 'num' }, formatNumber(m.fills)),
+            h('td', { class: 'num' }, formatNumber(m.dieselLitres)), h('td', { class: 'num' }, formatNumber(m.litres)),
+            h('td', { class: 'num' }, money(m.amount)))),
+          res.byMonth.length ? h('tr', { class: 'total' }, h('td', {}, 'Overall'), h('td', {}),
+            h('td', { class: 'num' }, formatNumber(mTot.fills)), h('td', { class: 'num' }, formatNumber(Math.round(mTot.diesel * 100) / 100)),
+            h('td', { class: 'num' }, formatNumber(Math.round(mTot.litres * 100) / 100)), h('td', { class: 'num' }, money(Math.round(mTot.amount * 100) / 100))) : null))));
+
+    const bTot = res.byBunk.reduce((a, b) => a + b.amount, 0);
+    mount(bunkBox,
+      h('h2', {}, 'Bunk-wise expense', h('small', {}, ` ${state.from ? `${formatDate(state.from)} – ${formatDate(state.to || todayIst())}` : 'all dates'}`)),
+      h('div', { class: 'tbl-wrap scroll' }, h('table', {},
+        h('thead', {}, h('tr', {}, h('th', {}, 'Bunk'), ['Fills', 'Litres', 'Amount', 'Share'].map((x) => h('th', { class: 'num' }, x)))),
+        h('tbody', {},
+          res.byBunk.length ? null : h('tr', {}, h('td', { colspan: 5, class: 'empty' }, 'No fills in this period.')),
+          res.byBunk.map((b) => h('tr', {},
+            h('td', {}, h('b', {}, b.bunk)), h('td', { class: 'num' }, formatNumber(b.fills)), h('td', { class: 'num' }, formatNumber(b.litres)),
+            h('td', { class: 'num' }, money(b.amount)), h('td', { class: 'num' }, bTot ? `${((b.amount / bTot) * 100).toFixed(1)}%` : '—'))),
+          res.byBunk.length ? h('tr', { class: 'total' }, h('td', {}, 'Total'), h('td', { class: 'num' }, formatNumber(res.byBunk.reduce((a, b) => a + b.fills, 0))),
+            h('td', { class: 'num' }, formatNumber(Math.round(res.byBunk.reduce((a, b) => a + b.litres, 0) * 100) / 100)), h('td', { class: 'num' }, money(Math.round(bTot * 100) / 100)), h('td', {})) : null))));
+
     vehicleTable(vehBox, {
       list: res.byVehicle, outside: res.outside, countLabel: 'Fills', extra: { label: 'Litres', key: 'litres' }, showType: true, showOutside: state.scope !== 'master',
       onPick: (id) => { state.vehicle = id; document.getElementById('f-vehicle').value = id; state.page = 1; load(); },
@@ -114,6 +158,9 @@ export async function render(outlet) {
   mount(outlet,
     h('header', {}, filters, periodButtons(setRange)),
     tileBox,
+    h('h2', { class: 'sec-title' }, 'By product'),
+    productBox,
+    h('div', { class: 'two-cards' }, monthBox, bunkBox),
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Fuel by vehicle'),
       can.manage ? h('button', { class: 'btn', onclick: runImport }, 'Import old fuel fills') : null, exportBtn),
     busy, vehBox,
