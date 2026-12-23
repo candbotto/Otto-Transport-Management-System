@@ -300,3 +300,16 @@ test('overtime, approvals and audit log: permissions over HTTP', { skip }, async
     assert.ok(audit.total >= 2);
   });
 });
+
+test('refresh: signed-in users can drop the sheet cache, at most once every 15 seconds', { skip }, async () => {
+  await withServer(async ({ login, f, call }) => {
+    await f.addUser({ username: 'test.operator2', role: 'OPERATOR', password: PW });
+    const opr = await login('test.operator2');
+    assert.equal((await call('/api/v1/refresh', { method: 'POST' })).status, 401);
+    const first = await (await call('/api/v1/refresh', { method: 'POST', token: opr.token })).json();
+    assert.equal(first.data.refreshed, true);
+    const second = await (await call('/api/v1/refresh', { method: 'POST', token: opr.token })).json();
+    assert.equal(second.data.refreshed, false);
+  });
+});
+

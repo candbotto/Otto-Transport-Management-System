@@ -1,4 +1,4 @@
-import { h, mount, icon } from './core/dom.js';
+import { h, mount, icon, toast } from './core/dom.js';
 import { auth } from './core/auth.js';
 import { createRouter } from './core/router.js';
 import { renderLogin } from './views/login.view.js';
@@ -101,6 +101,19 @@ $('toggle').addEventListener('click', () => {
   $('toggle').setAttribute('aria-expanded', String(!sb.classList.contains('collapsed')));
 });
 $('toggle').prepend(icon('menu'));
+// Refresh (every screen): ask the server to re-read the sheet, then reload the current screen.
+$('btn-refresh').prepend(icon('refresh'));
+$('btn-refresh').addEventListener('click', async () => {
+  const btn = $('btn-refresh');
+  if (btn.disabled || !router) return;
+  btn.disabled = true; btn.classList.add('spinning');
+  try {
+    await api.post('/api/v1/refresh', {}).catch(() => null);
+    badgeAt = 0;
+    await router.render();
+    toast('Refreshed with the latest data');
+  } finally { btn.disabled = false; btn.classList.remove('spinning'); }
+});
 $('btn-password').prepend(icon('key'));
 $('btn-password').addEventListener('click', () => { window.location.hash = '#/account/password'; });
 $('btn-logout').prepend(icon('logout'));

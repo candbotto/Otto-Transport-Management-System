@@ -329,3 +329,12 @@ Expenses › FASTag › **Import statement** (anyone with fastag:create): upload
 until Import. Skipped: rows already imported (same Unique Transaction ID) and rows already typed in daily (same
 vehicle, date, type and amount; each daily entry matches one statement row) – the daily matches are listed in the
 preview. Old binary .xls (Excel 97) must be saved as .xlsx first. Data Entry sees counts only, no expense total.
+
+## Delete, report downloads and Refresh (23 Dec 2026)
+- **Delete**: Super Admin (all), Admin and Transport Manager only. Data Entry Operator, Supervisor and Viewer
+  never see Delete on any screen, and the server refuses it. Data Entry can view, add, edit and download (CSV).
+- **Reports**: every report tab has **PDF** (a clean page with the company header, report name, period, every table
+  and "printed by"; the browser saves it with "Save as PDF") and **Download (Excel / CSV)** (every table and summary
+  box on the tab in one file; amounts as plain numbers). The per-table "Export CSV" buttons stay.
+- **Refresh** (top bar, every screen): `POST /api/v1/refresh` drops the server's 30-second copy of the sheet tabs
+  (at most once every 15 seconds) and the screen reloads – use it after typing into the Google Sheet directly.

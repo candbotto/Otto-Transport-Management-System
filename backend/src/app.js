@@ -112,6 +112,17 @@ function createApp({
   app.use('/api/v1/fastag', requireUser, fastagRoutes({ service: fastagService }));
   app.use('/api/v1/food', requireUser, foodRoutes({ service: foodService }));
   app.use('/api/v1/cleaning', requireUser, cleaningRoutes({ service: cleaningService }));
+  // Refresh button (every screen): drop the server's short-lived copies of the sheet tabs so the next reads
+  // come straight from Google Sheets – e.g. after someone typed into the sheet directly. At most once every
+  // 15 seconds, to stay inside Google's read quota.
+  let lastRefresh = 0;
+  app.post('/api/v1/refresh', requireUser, (req, res) => {
+    const now = Date.now();
+    const done = now - lastRefresh >= 15000;
+    if (done) { lastRefresh = now; if (db.cache && db.cache.clear) db.cache.clear(); }
+    res.json({ data: { refreshed: done, nextInSeconds: done ? 15 : Math.ceil((15000 - (now - lastRefresh)) / 1000) } });
+  });
+
   const overtimeService = createOvertimeService({ db, clock });
   app.locals.overtimeService = overtimeService;
   app.use('/api/v1/overtime', requireUser, overtimeRoutes({ service: overtimeService }));
