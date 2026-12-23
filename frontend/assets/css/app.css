@@ -278,3 +278,15 @@ td.good { color: var(--good); font-weight: 700; }
 td.bad { color: var(--bad); font-weight: 700; white-space: normal; max-width: 260px; }
 .field input[readonly] { background: var(--band); color: var(--ink); }
 .sync-line .bad { color: var(--bad); font-weight: 700; }
+
+/* ===== Overtime, Approvals, Audit log (Phase 5–7, 23 Dec 2026) ===== */
+.ot-rule-info { background: var(--band); border-radius: 6px; padding: 8px 10px; display: grid; gap: 3px; }
+.bad-text { color: var(--bad); }
+.nav-btn { position: relative; }
+.nav-badge { margin-left: auto; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--bad); color: #fff;
+  font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.nav-badge[hidden] { display: none; }
+.audit-changes div { overflow-wrap: anywhere; }
+.audit-changes .was { text-decoration: line-through; color: var(--muted); }
+td input[type=checkbox], th input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--brand-deep); }
+.form-grid .field[hidden] { display: none; }

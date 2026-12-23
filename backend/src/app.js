@@ -32,6 +32,10 @@ const { createDocumentSync } = require('./modules/reports/documentSync.service')
 const { createFuelService } = require('./modules/fuel/fuel.service');
 const { createMaintenanceService } = require('./modules/maintenance/maintenance.service');
 const { fastagRoutes, foodRoutes, fuelRoutes, maintenanceRoutes } = require('./modules/expenses/expense.routes');
+const { createOvertimeService } = require('./modules/overtime/overtime.service');
+const { createApprovalsService } = require('./modules/approvals/approvals.service');
+const { createAuditViewer } = require('./modules/audit/audit.viewer');
+const { overtimeRoutes, approvalsRoutes, auditRoutes } = require('./modules/overtime/overtime.routes');
 const { logger: defaultLogger } = require('./utils/logger');
 
 /**
@@ -108,6 +112,11 @@ function createApp({
   app.use('/api/v1/fastag', requireUser, fastagRoutes({ service: fastagService }));
   app.use('/api/v1/food', requireUser, foodRoutes({ service: foodService }));
   app.use('/api/v1/cleaning', requireUser, cleaningRoutes({ service: cleaningService }));
+  const overtimeService = createOvertimeService({ db, clock });
+  app.locals.overtimeService = overtimeService;
+  app.use('/api/v1/overtime', requireUser, overtimeRoutes({ service: overtimeService }));
+  app.use('/api/v1/approvals', requireUser, approvalsRoutes({ service: createApprovalsService({ db, clock, logger }) }));
+  app.use('/api/v1/audit', requireUser, auditRoutes({ service: createAuditViewer({ db }) }));
   const services = { trips: tripsService, fuel: fuelService, maintenance: maintenanceService, fastag: fastagService, food: foodService };
   app.use('/api/v1/reports', requireUser, reportsRoutes({ service: createReportsService({ db, services, clock }) }));
   app.use('/api/v1/dashboard', requireUser, dashboardRoutes({ service: createDashboardService({ db, services, clock }) }));

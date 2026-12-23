@@ -78,7 +78,7 @@ Password hashes and sessions are **not** stored in this workbook. They live in a
 | 3 trips with negative `Total_KM` | Review by the transport team |
 | `Trip_Transactions` grid has ~280,000 empty rows (~7.8M of 10M cells used) | Delete empty rows below the data |
 | `Cleaning_Transactions` / `Cleaning_Monthly_Summary` pre-filled formula rows | Backend calculates these; formula rows to be removed after approval |
-| `OT_Slab_Master`: `To_Hours`, `Effective_To` empty | Review by the owner of OT rates before OT goes live |
+| `OT_Slab_Master`: `To_Hours`, `Effective_To` empty | Not needed: rules are per trip / load / meal; an empty Effective_To means still in force |
 | START_HERE mentions GitHub Pages | Hosting is now Render (static site + web service) |
 
 ## Trips (Phase 4)
@@ -274,3 +274,38 @@ Vehicles tab (FC / INS / PERMIT / PCC / TAX DUE DATE) and DL Renewal tab (EMP CO
 only the dates that differ into Vehicle_Master / Driver_Master (Updated_By = DOC-SYNC, audit entry). The reminder
 sheet is the master copy for these dates; blank or unreadable cells never clear a date. Read-only: the sheet must be
 shared as Viewer with the service account otto-worker@otto-transport.iam.gserviceaccount.com.
+
+## Overtime, Approvals, Audit log (Phases 5–7, 23 Dec 2026)
+
+### Overtime (Daily entry › Overtime)
+Rules come from `OT_Slab_Master`, read from their own wording (no slab is hard-coded): rate from `OT_Rate`;
+"Up to / Above N KM" in the category = KM band; `From_Hours` = earliest start time (times before 06:00 count as the
+same night); "Beyond N" = only loads above N are paid; Rate_Type "One Day Salary" = the day salary typed on the entry;
+"Maximum Cap" = the daily cap; Remarks "Max OT cap" = the rule counts towards the cap; "No OT if vehicle reaches
+factory before 8.30 PM" = a back-at-factory time of 20:30 or later is required. The server works out
+`Applied_Rate` and `Calculated_OT_Amount`; nobody types an amount. Duplicate = same driver, vehicle, rule, date and
+start time.
+
+`OT_Transactions` gained these columns after the system columns (test sheet updated 23 Dec 2026; add the same to
+the live sheet): `Quantity, Trip_KM, Start_Time, Back_Time, Day_Salary, Approval_Status, Approved_By, Approved_At,
+Approval_Comment`. `Duty_Start/End_DateTime` and the `*_Hours` columns are not used (OT is per trip / load / meal).
+Clock times are stored as text ("21:30").
+
+Owner's decisions (23 Dec 2026): the day salary is typed on the OT entry (no salary in the Driver master); the cap
+is per driver per day: all capped rules together ≤ max(cap in OT-014, highest day salary typed that day); outstation
+night OT, tea and food are outside the cap; every OT entry needs approval.
+
+### Approvals
+New and edited OT is **Pending**. Approvers (Super Admin, Admin, Manager, Supervisor) approve or reject (reason
+required) on the Approvals screen; approved entries are locked; Reopen sends one back to Pending. Nobody approves
+their own entry except a Super Admin. The decision is on the OT row (Approval_* columns) and every decision is appended
+to the `Approvals` tab (system columns added to its row 1 on the test sheet; add them on the live sheet too). The menu
+shows how many entries wait.
+
+### Reports › Overtime (Super Admin / Admin)
+Approved OT per driver for the period: before cap, cut by the cap, payable, pending and rejected; totals by rule;
+the driver-days cut by the cap. CSV and print.
+
+### Admin › Audit log (Super Admin, Admin, Manager)
+Read-only view of `Audit_Log`: filters by date, module, user and action; changed fields shown as before → after;
+Details shows the full record before and after.

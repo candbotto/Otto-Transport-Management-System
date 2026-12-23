@@ -17,6 +17,8 @@ const FORMULA_START = /^[=+\-@\t\r]/;
 // as text so Sheets never reformats them by locale; they read back unchanged.
 // ISO dates, timestamps and months ("2026-11") stay text, so Sheets does not turn them into dates.
 const ISO_DATETIME = /^\d{4}-\d{2}(-\d{2}(T\d{2}:\d{2}.*)?)?$/;
+// Clock times ("21:30") too, so they read back as typed instead of a locale time like "9:30:00 PM".
+const CLOCK_TIME = /^\d{1,2}:\d{2}(:\d{2})?$/;
 
 function sanitizeCell(value) {
   if (value === null || value === undefined) return '';
@@ -28,7 +30,7 @@ function sanitizeCell(value) {
   if (value instanceof Date) throw new TypeError('Convert dates to strings before writing');
   if (typeof value === 'object') throw new TypeError('Cannot write an object to a cell');
   const text = String(value);
-  return FORMULA_START.test(text) || ISO_DATETIME.test(text) ? `'${text}` : text;
+  return FORMULA_START.test(text) || ISO_DATETIME.test(text) || CLOCK_TIME.test(text) ? `'${text}` : text;
 }
 
 module.exports = { sanitizeCell };

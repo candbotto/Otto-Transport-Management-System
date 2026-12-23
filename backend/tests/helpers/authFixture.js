@@ -28,6 +28,12 @@ function createAuthFixture() {
     Trip_Transactions: [header('trips')],
     Cleaning_Transactions: [header('cleaning')],
     Cleaning_Working_Days: [header('cleaningMonths')],
+    OT_Slab_Master: [header('otSlabs'), header('otSlabs').map((h) => ({
+      Slab_ID: 'OT-001', OT_Category: 'Test OT - Up to 50 KM', Rate_Type: 'Per Trip', OT_Rate: '75', Currency: 'INR',
+      Effective_From: '2023-06-01', Status: 'Active', Remarks: 'Max OT cap (test)', Is_Deleted: 'FALSE', Version: 1,
+    })[h] ?? '')],
+    OT_Transactions: [header('overtime')],
+    Approvals: [header('approvals')],
     Counters: [getTab('counters').columns],
     Audit_Log: [getTab('auditLog').columns],
   });

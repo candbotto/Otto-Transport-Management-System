@@ -1,4 +1,4 @@
-import { h, mount, formatNumber, todayIst } from '../core/dom.js';
+import { h, mount, formatNumber, formatDate, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
 import {
   money, monthStart, monthRange, tiles, vehicleTable, downloadCsv, toast, filterBar,
@@ -213,6 +213,45 @@ export async function renderFood(outlet) {
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Driver-wise food expense'),
           h('button', { class: 'btn', onclick: () => downloadCsv('otms-food-by-driver.csv', ['Driver_Name', 'entries', 'amount', 'share'], r.byDriver) }, 'Export CSV')),
         drivers, h('div', { class: 'card' }, h('h2', {}, 'Every month', h('small', {}, ' all dates')), months)];
+    },
+  });
+}
+
+// ---------------------------------------------------------------- Overtime
+export async function renderOvertime(outlet) {
+  await periodScreen(outlet, {
+    note: 'Approved overtime only. Daily cap: on each day, a driver\'s OT under the capped rules (S.No 1–7 of the OT sheet) is limited to the cap in OT_Slab_Master or the day salary typed on that day\'s entries, whichever is higher. Outstation night OT, tea and food are paid in full. Pending entries are shown separately and are not in the payable.',
+    draw: async (state, ctx) => {
+      const r = await api.get(`/api/v1/overtime/report?${qs(state)}`);
+      if (ctx.latest(r.latestDate)) return null;
+      const t = r.totals;
+      const tileBox = h('div', { class: 'tiles' });
+      tiles(tileBox, [
+        ['OT payable', money(t.payable), `${formatNumber(t.drivers)} drivers`],
+        ['Before the daily cap', money(t.gross), 'approved entries'],
+        ['Cut by the daily cap', money(t.capCut), `cap ${money(r.cap)} or one day salary`],
+        ['Waiting for approval', money(t.pendingAmount), `${formatNumber(t.pendingCount)} entries – not in the payable`],
+      ]);
+      const drivers = table([['Driver'], ['Emp no'], ['Days', 1], ['Entries', 1], ['Before cap', 1], ['Cap cut', 1], ['Payable', 1], ['Pending', 1], ['Rejected', 1]],
+        r.drivers.map((d) => h('tr', {}, td(h('b', {}, d.Driver_Name)), td(d.Employee_ID || dash()), td(num(d.days), true), td(num(d.entries), true),
+          td(money(d.gross), true), td(d.capCut ? money(d.capCut) : dash(), true), td(h('b', {}, money(d.payable)), true),
+          td(d.pendingCount ? `${formatNumber(d.pendingCount)} · ${money(d.pendingAmount)}` : dash(), true), td(num(d.rejectedCount), true))),
+        r.drivers.length ? h('tr', { class: 'total' }, td(`Total – ${formatNumber(r.drivers.length)} drivers`), td(''), td(''), td(''), td(money(t.gross), true), td(money(t.capCut), true),
+          td(money(t.payable), true), td(t.pendingCount ? `${formatNumber(t.pendingCount)} · ${money(t.pendingAmount)}` : '', true), td('')) : null);
+      const rules = table([['OT rule'], ['Entries', 1], ['Trips / loads / meals', 1], ['Amount', 1]],
+        r.byRule.map((g) => h('tr', {}, td(h('span', {}, h('b', {}, g.Slab_ID), ' ', h('span', { class: 's' }, g.OT_Category))), td(formatNumber(g.entries), true), td(formatNumber(g.quantity), true), td(money(g.amount), true))));
+      const capped = r.days.filter((d) => d.capCut > 0);
+      const days = table([['Date'], ['Driver'], ['Entries', 1], ['Capped rules', 1], ['Cap', 1], ['Cut', 1], ['Other OT', 1], ['Payable', 1]],
+        capped.map((d) => h('tr', {}, td(formatDate(d.OT_Date)), td(d.Driver_Name), td(formatNumber(d.entries), true), td(money(d.capped), true), td(money(d.cap), true),
+          td(money(d.capCut), true), td(d.other ? money(d.other) : dash(), true), td(money(d.payable), true))));
+      const csvRows = r.drivers.map((d) => ({ ...d, from: r.from, to: r.to }));
+      return [tileBox,
+        h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Overtime payable by driver', h('small', {}, ` ${formatDate(r.from)} – ${formatDate(r.to)}`)),
+          h('button', { class: 'btn', onclick: () => downloadCsv(`otms-overtime-${r.from}-to-${r.to}.csv`, ['from', 'to', 'Driver_ID', 'Employee_ID', 'Driver_Name', 'days', 'entries', 'gross', 'capCut', 'payable', 'pendingCount', 'pendingAmount', 'rejectedCount'], csvRows) }, 'Export CSV'),
+          h('button', { class: 'btn', onclick: () => window.print() }, 'Print')),
+        drivers,
+        h('h2', { class: 'sec-title' }, 'By OT rule', h('small', {}, ' approved, before the cap')), rules,
+        h('h2', { class: 'sec-title' }, 'Days cut by the cap', h('small', {}, capped.length ? ` ${formatNumber(capped.length)} driver-days` : ' none')), days];
     },
   });
 }

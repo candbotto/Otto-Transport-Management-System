@@ -79,6 +79,7 @@ test('sanitize: blocks formulas, keeps numbers and booleans', () => {
   assert.equal(sanitizeCell('-cmd'), "'-cmd");
   assert.equal(sanitizeCell('@user'), "'@user");
   assert.equal(sanitizeCell('Normal text'), 'Normal text');
+  assert.equal(sanitizeCell('21:30'), "'21:30"); // clock times stay text
   assert.equal(sanitizeCell(-12.5), -12.5);
   assert.equal(sanitizeCell(true), 'TRUE');
   assert.equal(sanitizeCell(null), '');

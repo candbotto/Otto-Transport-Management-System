@@ -4,7 +4,7 @@ import { createRouter } from './core/router.js';
 import { renderLogin } from './views/login.view.js';
 import { NAV, buildRoutes } from './nav.js';
 import { API_BASE, COMPANY } from './config.js';
-import { lastConnectionError } from './core/api.js';
+import { lastConnectionError, api } from './core/api.js';
 
 /**
  * App start-up: try to continue the session; show the sign-in screen or the
@@ -28,12 +28,30 @@ function buildSidebar() {
       icon(item.icon), h('span', {}, item.label)));
   }
   mount(nav, items);
+  refreshApprovalBadge();
+}
+
+/** Approvers see how many overtime entries wait for them next to "Approvals" in the menu. */
+let badgeAt = 0;
+window.addEventListener('otms:approvals-changed', () => refreshApprovalBadge(true));
+async function refreshApprovalBadge(force = false) {
+  if (!auth.can('approvals:approve') || (!force && Date.now() - badgeAt < 20000)) return;
+  badgeAt = Date.now();
+  const link = document.querySelector('#nav .nav-btn[data-name="approvals"]');
+  if (!link) return;
+  const counts = await api.get('/api/v1/approvals/count').catch(() => null);
+  const n = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : 0;
+  let badge = link.querySelector('.nav-badge');
+  if (!badge) { badge = h('span', { class: 'nav-badge', 'aria-label': 'waiting for approval' }); link.appendChild(badge); }
+  badge.textContent = n ? String(n) : '';
+  badge.hidden = !n;
 }
 
 function setActive({ name, title }) {
   $('page-title').textContent = title;
   document.title = `${title} · OTMS`;
   const top = String(name || '').split('/')[0];
+  refreshApprovalBadge();
   // The Otto logo, company name and C&B logo show on the Dashboard only.
   $('app-masthead').hidden = top !== 'dashboard';
   document.querySelectorAll('#nav .nav-btn').forEach((a) => {

@@ -6,7 +6,6 @@
  *   Reports     – every cost figure; reports:read = Super Admin and Admin only
  *   Admin       – Users · Audit log
  */
-const pending = (title, phase) => async () => async (outlet) => (await import('./views/pending.view.js')).render(outlet, { route: { title, pending: phase } });
 const view = (file, fn = 'render') => () => import(`./views/${file}`).then((m) => m[fn]);
 
 export const GROUPS = {
@@ -15,7 +14,7 @@ export const GROUPS = {
     tabs: [
       { key: 'trips', label: 'Trips', perm: 'trips:read', load: view('trips.view.js') },
       { key: 'cleaning', label: 'Cleaning checks', perm: 'cleaning:read', load: view('cleaning.view.js') },
-      { key: 'overtime', label: 'Overtime', perm: 'overtime:read', load: pending('Overtime', 'Phase 5') },
+      { key: 'overtime', label: 'Overtime', perm: 'overtime:read', load: view('overtime.view.js') },
     ],
   },
   expenses: {
@@ -36,13 +35,14 @@ export const GROUPS = {
       { key: 'fastag', label: 'FASTag', perm: 'reports:read', load: view('reports.view.js', 'renderFastag') },
       { key: 'food', label: 'Food allowance', perm: 'reports:read', load: view('reports.view.js', 'renderFood') },
       { key: 'cleaning', label: 'Cleaning amount', perm: 'reports:read', load: view('cleaning.report.js', 'renderCleaningAmount') },
+      { key: 'overtime', label: 'Overtime', perm: 'reports:read', load: view('reports.view.js', 'renderOvertime') },
     ],
   },
   admin: {
     title: 'Admin',
     tabs: [
       { key: 'users', label: 'Users', perm: 'users:read', load: view('users.view.js') },
-      { key: 'audit', label: 'Audit log', perm: 'audit:read', load: pending('Audit log', 'Phase 7') },
+      { key: 'audit', label: 'Audit log', perm: 'audit:read', load: view('audit.view.js') },
     ],
   },
 };
@@ -54,7 +54,7 @@ export const NAV = [
   { name: 'daily', label: 'Daily entry', icon: 'trip', perms: anyTab('daily') },
   { name: 'expenses', label: 'Expenses', icon: 'fuel', perms: anyTab('expenses') },
   { name: 'masters', label: 'Masters', icon: 'database', perm: 'vehicles:read' },
-  { name: 'approvals', label: 'Approvals', icon: 'check', perm: 'approvals:read', pending: 'Phase 4' },
+  { name: 'approvals', label: 'Approvals', icon: 'check', perm: 'approvals:read' },
   { name: 'reports', label: 'Reports', icon: 'chart', perm: 'reports:read' },
   { name: 'admin', label: 'Admin', icon: 'users', perms: anyTab('admin') },
 ];
@@ -72,7 +72,7 @@ export function buildRoutes() {
     dashboard: { title: 'Dashboard', perm: 'dashboard:read', view: () => import('./views/dashboard.view.js') },
     'account/password': { title: 'Change password', view: () => import('./views/password.view.js') },
     masters: { title: 'Masters', perm: 'vehicles:read', view: () => import('./views/masters.view.js') },
-    approvals: { title: 'Approvals', perm: 'approvals:read', pending: 'Phase 4', view: () => import('./views/pending.view.js') },
+    approvals: { title: 'Approvals', perm: 'approvals:read', view: () => import('./views/approvals.view.js') },
   };
   for (const [g, def] of Object.entries(GROUPS)) {
     const perm = def.tabs.map((t) => t.perm);
