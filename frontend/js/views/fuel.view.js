@@ -61,14 +61,15 @@ export async function render(outlet) {
     if (productSel.options.length === 1) s.products.forEach((p) => productSel.appendChild(h('option', { value: p }, p)));
     if (typeSel.options.length === 1) (s.vehicleTypes || []).forEach((t) => typeSel.appendChild(h('option', { value: t }, t)));
     clear(tbody);
-    if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 11, class: 'empty' }, 'No fuel fills match these filters.')));
+    if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 12, class: 'empty' }, 'No fuel fills match these filters.')));
     for (const r of res.data) {
       tbody.appendChild(h('tr', {},
         h('td', {}, r.Fuel_ID),
         h('td', { class: 'nowrap' }, formatDate(r.Transaction_Date)),
+        h('td', { class: 'nowrap' }, r.Fuel_Card_ID ? cardRef(r.Fuel_Card_ID) : h('span', { class: 's' }, '—')),
         h('td', { class: 'nowrap' }, h('b', {}, r.Vehicle_No)),
         h('td', {}, r.Vehicle_Type || h('span', { class: 's' }, '—')),
-        h('td', {}, r.Bunk_Vendor_Name, r.Fuel_Card_ID ? h('div', { class: 's' }, `Card ${cardRef(r.Fuel_Card_ID)}`) : null),
+        h('td', {}, r.Bunk_Vendor_Name),
         h('td', {}, r.Product_Type),
         h('td', { class: 'num' }, r.Quantity === '' ? '' : formatNumber(r.Quantity)),
         h('td', { class: 'num' }, r.Rate_Per_Unit === '' ? '' : formatNumber(r.Rate_Per_Unit)),
@@ -101,6 +102,8 @@ export async function render(outlet) {
       sticky: ['Transaction_Date', 'Vendor_ID', 'Bunk_Vendor_Name', 'Product_Type', 'Rate_Per_Unit'],
       fields: [
         { key: 'Transaction_Date', label: 'Date', type: 'date', required: true, value: todayIst() },
+        // Pool cards, GVs only (outstation trips). The vehicle printed on a card does not matter.
+        { key: 'Fuel_Card_ID', label: 'Card number', type: 'select', options: cards.filter((c) => c.Status !== 'Inactive').map((c) => [c.Card_ID, c.Card_Reference || c.Card_ID]), emptyLabel: '— No card (cash / credit) —', missingLabel: (r) => cardRef(r.Fuel_Card_ID), hint: 'GV outstation trips only' },
         { key: 'Vehicle_ID', label: 'Vehicle no', type: 'select', required: true, options: vehicles.filter((v) => v.Status !== 'Inactive').map((v) => [v.Vehicle_ID, `${v.Vehicle_No}${v.Vehicle_Type ? ` · ${v.Vehicle_Type}` : ''}`]), missingLabel: (r) => r.Vehicle_No },
         { key: 'Product_Type', label: 'Product', type: 'select', required: true, options: PRODUCTS, value: 'DIESEL' },
         { key: 'Quantity', label: 'Litres', type: 'number', step: '0.01', required: true },
@@ -112,8 +115,6 @@ export async function render(outlet) {
         { key: 'Driver_ID', label: 'Driver', type: 'select', options: drivers.map((d) => [d.Driver_ID, d.Driver_Name]), missingLabel: (r) => r.Driver_Name },
         { key: 'Odometer_KM', label: 'Odometer KM', type: 'number', step: '1', required: !record, hint: '' },
         { key: 'Invoice_Receipt_No', label: 'Bill no', max: 40 },
-        // Pool cards, GVs only (outstation trips). The vehicle printed on a card does not matter.
-        { key: 'Fuel_Card_ID', label: 'Fuel card (GV outstation trips)', type: 'select', options: cards.filter((c) => c.Status !== 'Inactive').map((c) => [c.Card_ID, c.Card_Reference || c.Card_ID]), emptyLabel: '— No card —', missingLabel: (r) => cardRef(r.Fuel_Card_ID) },
         { key: 'Remarks', label: 'Remarks', type: 'textarea', wide: true },
       ],
       extra: (els) => {
@@ -126,13 +127,24 @@ export async function render(outlet) {
         };
         els.Quantity.addEventListener('input', calc); els.Rate_Per_Unit.addEventListener('input', calc); calc();
         // The card field shows only for GVs; buses and other vehicles fill without a card.
-        const cardField = els.Fuel_Card_ID.closest('.field');
+        // Card number box: always shown next to the date. A bus or other non-GV vehicle greys it out
+        // (they fill without a card); picking a card when a non-GV vehicle is chosen clears that vehicle.
+        const cardHint = els.Fuel_Card_ID.closest('.field').querySelector(':scope > .s') || h('div', { class: 's' });
+        if (!cardHint.parentNode) els.Fuel_Card_ID.closest('.field').appendChild(cardHint);
+        const typeOf = (id) => (vehicles.find((v) => v.Vehicle_ID === id) || {}).Vehicle_Type;
         const syncCard = () => {
-          const gv = isGv((vehicles.find((v) => v.Vehicle_ID === els.Vehicle_ID.value) || {}).Vehicle_Type);
-          cardField.hidden = !gv;
-          if (!gv && els.Fuel_Card_ID.value) { els.Fuel_Card_ID.value = ''; els.Fuel_Card_ID.dispatchEvent(new Event('change')); }
+          const chosen = els.Vehicle_ID.value;
+          const blocked = Boolean(chosen) && !isGv(typeOf(chosen));
+          if (blocked && els.Fuel_Card_ID.value) { els.Fuel_Card_ID.value = ''; els.Fuel_Card_ID.dispatchEvent(new Event('change')); }
+          els.Fuel_Card_ID.disabled = blocked;
+          cardHint.textContent = blocked ? `No card for a ${typeOf(chosen) || 'vehicle without a type'} – cards are for GV outstation trips only` : 'GV outstation trips only';
         };
         els.Vehicle_ID.addEventListener('change', syncCard);
+        els.Fuel_Card_ID.addEventListener('change', () => {
+          if (els.Fuel_Card_ID.value && els.Vehicle_ID.value && !isGv(typeOf(els.Vehicle_ID.value))) {
+            els.Vehicle_ID.value = ''; els.Vehicle_ID.dispatchEvent(new Event('change'));
+          }
+        });
         setTimeout(syncCard, 0);
         if (record) return out;
         // Fill from past fills: vehicle → usual bunk, driver, last KM; bunk + product → latest rate.
@@ -178,8 +190,8 @@ export async function render(outlet) {
     btn.disabled = true;
     try {
       const res = await api.get(`/api/v1/fuel?${qs({ export: '1', pageSize: 50000, page: 1 })}`, { full: true });
-      downloadCsv(`otms-fuel-${state.from || 'all'}-to-${state.to || todayIst()}.csv`, ['Fuel_ID', 'Transaction_Date', 'Vehicle_ID', 'Vehicle_No', 'Vehicle_Type', 'Vendor_ID', 'Bunk_Vendor_Name',
-        'Product_Type', 'Quantity', 'Rate_Per_Unit', 'Total_Amount', 'Odometer_KM', 'Invoice_Receipt_No', 'Fuel_Card', 'Remarks'], res.data.map((r) => ({ ...r, Fuel_Card: r.Fuel_Card_ID ? cardRef(r.Fuel_Card_ID) : '' })));
+      downloadCsv(`otms-fuel-${state.from || 'all'}-to-${state.to || todayIst()}.csv`, ['Fuel_ID', 'Transaction_Date', 'Fuel_Card', 'Vehicle_ID', 'Vehicle_No', 'Vehicle_Type', 'Vendor_ID', 'Bunk_Vendor_Name',
+        'Product_Type', 'Quantity', 'Rate_Per_Unit', 'Total_Amount', 'Odometer_KM', 'Invoice_Receipt_No', 'Remarks'], res.data.map((r) => ({ ...r, Fuel_Card: r.Fuel_Card_ID ? cardRef(r.Fuel_Card_ID) : '' })));
     } catch (err) { toast(err.message, 'bad'); } finally { btn.disabled = false; }
   }
 
@@ -193,7 +205,7 @@ export async function render(outlet) {
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['ID', 'Date', 'Vehicle', 'Vehicle type', 'Bunk', 'Product'].map((x) => h('th', {}, x)),
+      h('thead', {}, h('tr', {}, ['ID', 'Date', 'Card No', 'Vehicle', 'Vehicle type', 'Bunk', 'Product'].map((x) => h('th', {}, x)),
         ['Litres', 'Rate', 'Amount', 'KM'].map((x) => h('th', { class: 'num' }, x)), h('th', {}, 'Bill no'), can.update || can.delete ? h('th', {}, '') : null)),
       tbody)),
     pagerBox,

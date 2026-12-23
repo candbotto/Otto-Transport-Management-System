@@ -320,3 +320,5 @@ Reports › Fuel lists card fills per card with the GVs that used it.
 The 15 cards typed into `Fuel_Card_Master` on 23 Dec 2026 were completed so OTMS can read them: Card_ID
 FCD-0001…0015, Vehicle_ID matched from the vehicle number, system columns (Created/Updated by CARD-SETUP,
 Is_Deleted FALSE, Version 1). New cards should be added from Masters › Fuel cards, which fills these itself.
+Fuel entry (23 Dec 2026): a "Card number" box sits next to the date (type to search the card number); it is greyed
+out once a bus or other non-GV vehicle is picked. The fuel list and CSV show "Card No" right after the date.
