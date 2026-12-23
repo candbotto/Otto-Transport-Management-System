@@ -8,7 +8,7 @@ import {
 
 const PILL = { Pending: 'warn', Approved: 'good', Rejected: 'bad' };
 // Same order on screen and in the CSV download.
-const COLS = ['OT Date', 'Emp Id', 'Driver Name', 'Vehicle No', 'From Place', 'To Place', 'Purpose', 'In Time', 'Out Time', 'Amount'];
+const COLS = ['OT No', 'OT Date', 'Emp Id', 'Driver Name', 'Vehicle No', 'From Place', 'To Place', 'Purpose', 'In Time', 'Out Time', 'OT Rule', 'Amount'];
 const UNIT = { trips: 'Trips', loads: 'Total loads that day', meals: 'Meals (BF / LU / DI)', 'night trips': 'Night trips' };
 
 /**
@@ -83,10 +83,11 @@ export async function render(outlet) {
   function draw(res) {
     countsLine.textContent = ` latest entered first · ${res.counts.Pending} pending · ${res.counts.Approved} approved · ${res.counts.Rejected} rejected`;
     clear(tbody);
-    if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 13, class: 'empty' }, 'No overtime matches these filters.')));
+    if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 15, class: 'empty' }, 'No overtime matches these filters.')));
     for (const r of res.data) {
       const editable = r.Approval_Status !== 'Approved';
-      tbody.appendChild(h('tr', { title: `${r.OT_ID} · ${r.Applied_Slab_ID} ${r.OT_Category}${detailOf(r) ? ` · ${detailOf(r)}` : ''}` },
+      tbody.appendChild(h('tr', {},
+        h('td', { class: 'nowrap' }, r.OT_ID),
         h('td', { class: 'nowrap' }, formatDate(r.OT_Date)),
         h('td', {}, r.Employee_ID || h('span', { class: 's' }, '—')),
         h('td', {}, h('b', {}, r.Driver_Name)),
@@ -96,6 +97,7 @@ export async function render(outlet) {
         h('td', {}, r.Purpose_Conference_Name || '—'),
         h('td', { class: 'nowrap' }, r.Start_Time || '—'),
         h('td', { class: 'nowrap' }, r.Back_Time || '—'),
+        h('td', { title: `${r.OT_Category}${detailOf(r) ? ` · ${detailOf(r)}` : ''}` }, h('b', {}, r.Applied_Slab_ID), h('div', { class: 's' }, r.OT_Category)),
         h('td', { class: 'num' }, money(r.Calculated_OT_Amount)),
         h('td', {}, h('span', { class: `pill ${PILL[r.Approval_Status]}` }, r.Approval_Status),
           r.Approval_Status === 'Rejected' && r.Approval_Comment ? h('div', { class: 's bad-text' }, r.Approval_Comment) : null),
@@ -207,9 +209,9 @@ export async function render(outlet) {
     try {
       const res = await api.get(`/api/v1/overtime?${qs({ export: '1', pageSize: 50000, page: 1 })}`, { full: true });
       const rows = res.data.map((r) => ({
-        'OT Date': formatDate(r.OT_Date), 'Emp Id': r.Employee_ID, 'Driver Name': r.Driver_Name, 'Vehicle No': r.Vehicle_No,
+        'OT No': r.OT_ID, 'OT Date': formatDate(r.OT_Date), 'Emp Id': r.Employee_ID, 'Driver Name': r.Driver_Name, 'Vehicle No': r.Vehicle_No,
         'From Place': r.From_Location, 'To Place': r.To_Location, Purpose: r.Purpose_Conference_Name,
-        'In Time': r.Start_Time, 'Out Time': r.Back_Time, Amount: r.Calculated_OT_Amount,
+        'In Time': r.Start_Time, 'Out Time': r.Back_Time, 'OT Rule': `${r.Applied_Slab_ID} – ${r.OT_Category}`, Amount: r.Calculated_OT_Amount,
       }));
       downloadCsv(`otms-overtime-${state.from || 'all'}-to-${state.to || 'all'}.csv`, COLS, rows);
     } catch (err) { toast(err.message, 'bad'); } finally { btn.disabled = false; }
