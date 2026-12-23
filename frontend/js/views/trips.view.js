@@ -19,9 +19,22 @@ const DEADLINE = { Morning: '09:10', Evening: '17:50' };
 /** "17:50" → "5:50 PM" */
 const to12 = (t) => { const m = /^(\d{2}):(\d{2})$/.exec(t || ''); if (!m) return ''; const hr = Number(m[1]); return `${hr % 12 || 12}:${m[2]} ${hr < 12 ? 'AM' : 'PM'}`; };
 const seatsOf = (cap) => { const m = /^\s*(\d{1,3})/.exec(String(cap ?? '')); return m ? Number(m[1]) : null; };
-/** Morning routes start at the factory ("OTTO FACTORY TO …"); every other route is an evening route. Same rule as the server. */
-const startsAtFactory = (r) => /^\s*OTTO\b/i.test(String((r && r.Route_Name) || ''));
-const routeShift = (r) => (startsAtFactory(r) ? 'Morning' : 'Evening');
+/**
+ * Same rule as the server (corrected 23 Dec 2026): Morning routes END at the factory ("ANAGAPUTHUR TO OTTO FACTORY"),
+ * Evening routes START there ("OTTO FACTORY TO ANAGAPUTHUR"). A route that does neither (e.g. "NEW SITE TO BUS SITE")
+ * is offered in both shifts.
+ */
+const FACTORY = /\b(OTTO|FACTORY)\b/i;
+function routeShift(r) {
+  const parts = String((r && r.Route_Name) || '').toUpperCase().split(/\s+TO\s+/);
+  if (parts.length < 2) return '';
+  const f = FACTORY.test(parts[0]);
+  const t = FACTORY.test(parts[parts.length - 1]);
+  if (t && !f) return 'Morning';
+  if (f && !t) return 'Evening';
+  return '';
+}
+const inShift = (r, sh) => { const s = routeShift(r); return !s || s === sh; };
 /**
  * Type-to-search route box: shows routes whose name starts with, has a word starting with,
  * or contains what is typed (in that order). A name not in the list is kept as typed.
@@ -101,6 +114,7 @@ function routeSearch({ id, routeId, routeName }) {
       input.placeholder = shift ? `Type to search ${shift.toLowerCase()} routes…` : 'Choose the shift first';
       if (picked && !list.some((r) => r.Route_ID === picked.Route_ID)) { picked = null; input.value = ''; }
       showHint();
+      if (!box.hidden) open(); // shift changed while the list was open: show the new shift's routes
     },
     value() {
       if (!picked) exactMatch();
@@ -315,10 +329,10 @@ export async function render(outlet) {
     const reachInfo = h('div', { class: 'trip-total', 'aria-live': 'polite' });
     const loadInfo = h('div', { class: 'trip-total', 'aria-live': 'polite' });
     const shiftNow = () => shiftSel.value;
-    // Route search follows the shift: Morning → routes starting at OTTO FACTORY; Evening → the others.
+    // Route search follows the shift: Morning → routes ending at OTTO FACTORY; Evening → routes starting there.
     function fillRoutes() {
       const sh = shiftSel.value;
-      const list = sh ? routes.filter((r) => routeShift(r) === sh) : [];
+      const list = sh ? routes.filter((r) => inShift(r, sh)) : [];
       if (src.Route_ID && !list.some((r) => r.Route_ID === src.Route_ID) && sh === (src.Shift || '')) {
         list.unshift({ Route_ID: src.Route_ID, Route_Name: `${src.Route_Name}${routes.some((r) => r.Route_ID === src.Route_ID) ? '' : ' (inactive)'}` });
       }
@@ -476,7 +490,7 @@ export async function render(outlet) {
       mount(list, h('p', { class: 's' }, 'Loading…'));
       try {
         const plan = await api.get(`/api/v1/trips/day-plan?date=${dateIn.value}&shift=${shiftIn.value}`);
-        const shiftRoutes = routes.filter((r) => routeShift(r) === shiftIn.value);
+        const shiftRoutes = routes.filter((r) => inShift(r, shiftIn.value));
         lines = plan.lines.map((l) => {
           const drvSel = h('select', { 'aria-label': `Driver for ${l.Vehicle_No}` }, h('option', { value: '' }, '— Driver —'),
             drivers.map((d) => h('option', { value: d.Driver_ID, selected: d.Driver_ID === l.Driver_ID }, d.Driver_Name)),

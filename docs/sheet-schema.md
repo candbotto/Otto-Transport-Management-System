@@ -146,7 +146,7 @@ Vehicle-wise reports count vehicles in the vehicle master only; entries without 
 
 | Column | Rule |
 |---|---|
-| Shift | Chosen on the trip form. When blank (old trips): route name starting with **OTTO FACTORY** → Morning; any other route → Evening (rule from 22 Dec 2026; the name is read before From/To) |
+| Shift | Chosen on the trip form. When blank (old trips): route name ending at **OTTO FACTORY** ("ANAGAPUTHUR TO OTTO FACTORY") → Morning; starting at OTTO FACTORY → Evening; neither → no shift. Corrected 23 Dec 2026 (the 22 Dec rule was the wrong way round); the name is read before From/To. The trip form offers Morning: routes ending at the factory, Evening: routes starting there; routes that do neither appear in both |
 | Factory_Reach_Time | 24-hour `HH:MM`, typed on the form (Start/End time are no longer entered; for old trips: Morning = End time, Evening = Start time) |
 | Arrival_Status | Morning: **On time** if reached by 09:10, else **Late**. Evening: **On time** if by 17:50, else **Late** |
 | Seating_Capacity | Seats of the vehicle from the vehicle master (`55+1` → 55) |
