@@ -366,3 +366,4 @@ preview. Old binary .xls (Excel 97) must be saved as .xlsx first. Data Entry see
   open as Others with their text. Stored in `Allocation_Type` as before.
 - **Menu**: the module you are in is shown with an orange fill, bold dark text and a darker bar on the left.
 - **Copy last entry** button removed from Fuel, Maintenance, FASTag, Food allowance and Overtime (23 Dec 2026).
+- **Short dropdowns as buttons** (23 Dec 2026): any dropdown with 3 choices or fewer is shown as a row of buttons on every screen and form (core/segselect.js). The hidden <select> keeps the value and events; a list that grows past 3 turns back into a dropdown. Not applied inside tables, to type-to-search boxes, or to a select marked data-no-seg (e.g. the cleaning sheet "+ Add a vehicle not in trips").

@@ -340,3 +340,9 @@ th.tick-col .tick-box { flex-direction: column; gap: 2px; }
 .seg-btn:hover { background: var(--brand-soft); }
 .seg-btn.on { background: var(--brand); font-weight: 700; }
 .seg-btn:focus-visible { outline: 2px solid var(--brand-deep); outline-offset: -2px; }
+/* Dropdowns with 3 choices or fewer shown as buttons (core/segselect.js) */
+.seg.seg-auto { flex-wrap: wrap; max-width: 100%; background: #fff; }
+.seg.seg-auto .seg-btn { padding: 6px 14px; font-size: 12.5px; }
+.seg.seg-auto.disabled { opacity: .55; }
+.seg.seg-auto .seg-btn:disabled { cursor: not-allowed; }
+.filters .seg.seg-auto, .filter-bar .seg.seg-auto { align-self: center; }

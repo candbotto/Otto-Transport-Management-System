@@ -5,6 +5,7 @@ import { renderLogin } from './views/login.view.js';
 import { NAV, buildRoutes } from './nav.js';
 import { API_BASE, COMPANY } from './config.js';
 import { lastConnectionError, api } from './core/api.js';
+import { watchSelects } from './core/segselect.js';
 
 /**
  * App start-up: try to continue the session; show the sign-in screen or the
@@ -102,6 +103,8 @@ $('toggle').addEventListener('click', () => {
 });
 $('toggle').prepend(icon('menu'));
 // Refresh (every screen): ask the server to re-read the sheet, then reload the current screen.
+// Dropdowns with 3 choices or fewer become buttons, on every screen and in every form.
+watchSelects(document.body);
 $('btn-refresh').prepend(icon('refresh'));
 $('btn-refresh').addEventListener('click', async () => {
   const btn = $('btn-refresh');

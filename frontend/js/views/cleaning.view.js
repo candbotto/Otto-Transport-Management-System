@@ -197,7 +197,7 @@ export async function render(outlet) {
     const list = h('div', { class: 'tbl-wrap scroll day-sheet' });
     const info = h('div', { class: 's' });
     let lines = [];
-    const addVeh = h('select', { 'aria-label': 'Add vehicle' }, h('option', { value: '' }, '+ Add a vehicle not in trips'),
+    const addVeh = h('select', { 'aria-label': 'Add vehicle', 'data-no-seg': '' }, h('option', { value: '' }, '+ Add a vehicle not in trips'),
       activeVehicles.map((v) => h('option', { value: v.Vehicle_ID }, v.Vehicle_No)));
     async function loadDay() {
       mount(list, h('p', { class: 's' }, 'Loading…'));
