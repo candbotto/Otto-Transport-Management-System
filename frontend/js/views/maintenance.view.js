@@ -4,7 +4,7 @@ import { searchable } from '../core/searchselect.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
 import {
-  money, monthStart, pager, downloadCsv, toast, autoLatestMonth, entryForm, filterBar, latestEntry,
+  money, monthStart, pager, downloadCsv, toast, autoLatestMonth, entryForm, filterBar,
 } from './expense.parts.js';
 
 const WORK_CATEGORIES = ['Service', 'Spares', 'Tyres', 'Battery', 'Body work', 'Electrical', 'Hydraulic', 'Engine', 'Brakes', 'AC', 'Other'];
@@ -81,12 +81,6 @@ export async function render(outlet) {
           can.delete ? h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete') : null) : null));
     }
     pager(pagerBox, { page: res.page, pages: res.pages, total: res.total, noun: 'bills', go: (p) => { state.page = p; load(); } });
-  }
-
-  async function copyLast() {
-    const last = await latestEntry('/api/v1/maintenance').catch(() => null);
-    if (!last) { toast('No bill entered yet', 'warn'); return; }
-    openForm(null, { Vehicle_ID: last.Vehicle_ID, Vendor_ID: last.Vendor_ID, Work_Category: last.Work_Category, Driver_ID: last.Driver_ID, Bill_Date: last.Bill_Date });
   }
 
   function openForm(record, prefill) {
@@ -188,7 +182,6 @@ export async function render(outlet) {
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Bills', h('small', {}, ' latest entered first')),
       can.manage ? h('button', { class: 'btn', onclick: relink, title: 'Match unlinked bills to the vendor master again' }, 'Link vendors again') : null,
       exportBtn,
-      can.create ? h('button', { class: 'btn', onclick: copyLast, title: 'Open a new bill with the vehicle and vendor of the last one entered' }, 'Copy last entry') : null,
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},

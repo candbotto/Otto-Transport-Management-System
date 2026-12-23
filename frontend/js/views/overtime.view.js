@@ -3,7 +3,7 @@ import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
 import {
-  money, monthStart, pager, downloadCsv, toast, autoLatestMonth, entryForm, filterBar, latestEntry,
+  money, monthStart, pager, downloadCsv, toast, autoLatestMonth, entryForm, filterBar,
 } from './expense.parts.js';
 
 const PILL = { Pending: 'warn', Approved: 'good', Rejected: 'bad' };
@@ -148,12 +148,6 @@ export async function render(outlet) {
     pager(pagerBox, { page: res.page, pages: res.pages, total: res.total, noun: 'entries', go: (p) => { state.page = p; load(); } });
   }
 
-  async function copyLast() {
-    const last = await latestEntry('/api/v1/overtime').catch(() => null);
-    if (!last) { toast('No overtime entered yet', 'warn'); return; }
-    openForm(null, { OT_Date: last.OT_Date, Driver_ID: last.Driver_ID, Vehicle_ID: last.Vehicle_ID, Applied_Slab_ID: last.Applied_Slab_ID, Day_Salary: last.Day_Salary });
-  }
-
   function openForm(record, prefill) {
     const { els } = entryForm({
       title: record ? record.OT_ID : 'overtime',
@@ -293,7 +287,6 @@ export async function render(outlet) {
     h('header', { class: 'filter-bar' }, filterBar(filters, setRange)),
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Overtime', countsLine),
       exportBtn,
-      can.create ? h('button', { class: 'btn', onclick: copyLast, title: 'Open a new entry with the driver, vehicle and rule of the last one entered' }, 'Copy last entry') : null,
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},

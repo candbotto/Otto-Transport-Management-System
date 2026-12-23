@@ -4,7 +4,7 @@ import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
 import { readTableFile } from '../core/fileread.js';
 import {
-  money, monthStart, pager, downloadCsv, toast, autoLatestMonth, entryForm, filterBar, latestEntry,
+  money, monthStart, pager, downloadCsv, toast, autoLatestMonth, entryForm, filterBar,
 } from './expense.parts.js';
 
 const STATUSES = ['Toll', 'Toll correction', 'Tag fee', 'Recharge', 'Balance transfer'];
@@ -77,13 +77,6 @@ export async function render(outlet) {
     pager(pagerBox, { page: res.page, pages: res.pages, total: res.total, noun: 'transactions', go: (p) => { state.page = p; load(); } });
   }
 
-  async function copyLast() {
-    const last = await latestEntry('/api/v1/fastag').catch(() => null);
-    if (!last) { toast('No transaction entered yet', 'warn'); return; }
-    const type = ['Toll', 'Tag fee', 'Toll correction', 'Recharge'].includes(last.Transaction_Status) ? last.Transaction_Status : 'Toll';
-    openForm(null, { Vehicle_ID: last.Vehicle_ID, Transaction_Status: type, Plaza_Name: last.Plaza_Name, Plaza_Location: last.Plaza_Location, Amount: Math.abs(Number(last.Toll_Amount) || 0) || '', FASTag_Card_ID: last.FASTag_Card_ID });
-  }
-
   function openForm(record, prefill) {
     const when = record ? String(record.Transaction_Date || '') : '';
     const rec = record ? {
@@ -141,7 +134,6 @@ export async function render(outlet) {
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Transactions', h('small', {}, ' latest entered first')),
       exportBtn,
       can.create ? h('button', { class: 'btn', onclick: () => importStatements(load), title: 'Upload the monthly FASTag statement from the bank instead of typing every toll' }, 'Import statement') : null,
-      can.create ? h('button', { class: 'btn', onclick: copyLast, title: 'Open a new transaction with the vehicle, plaza and amount of the last one entered' }, 'Copy last entry') : null,
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},

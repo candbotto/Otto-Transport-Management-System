@@ -241,8 +241,3 @@ export function filterBar(filters, setRange) {
   return bar;
 }
 
-/** "Copy last entry": the latest entered row of a list, to open the form pre-filled. */
-export async function latestEntry(path) {
-  const res = await api.get(`${path}?sort=entered&pageSize=1&page=1&scope=all`, { full: true });
-  return res.data[0] || null;
-}

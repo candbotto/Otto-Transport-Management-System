@@ -4,7 +4,7 @@ import { searchable } from '../core/searchselect.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
 import {
-  money, monthStart, pager, downloadCsv, toast, autoLatestMonth, entryForm, filterBar, latestEntry,
+  money, monthStart, pager, downloadCsv, toast, autoLatestMonth, entryForm, filterBar,
 } from './expense.parts.js';
 
 /** Fuel: fills list with add / edit. Cost totals are in Reports (Super Admin / Admin). */
@@ -85,15 +85,6 @@ export async function render(outlet) {
   }
 
   const PRODUCTS = [['DIESEL', 'Diesel'], ['PETROL', 'Petrol'], ['ADBLUE', 'AdBlue'], ['COOLANT', 'Coolant'], ['OIL', 'Oil'], ['DISTILLED WATER', 'Distilled water'], ['LPG', 'LPG']];
-  async function copyLast() {
-    const last = await latestEntry('/api/v1/fuel').catch(() => null);
-    if (!last) { toast('No fill entered yet', 'warn'); return; }
-    openForm(null, {
-      Vehicle_ID: last.Vehicle_ID, Product_Type: last.Product_Type, Rate_Per_Unit: last.Rate_Per_Unit,
-      Vendor_ID: last.Vendor_ID, Driver_ID: last.Driver_ID, Fuel_Card_ID: last.Fuel_Card_ID,
-    });
-  }
-
   function openForm(record, prefill) {
     const rec = record ? { ...record, Driver_Name: record.Driver_ID ? '' : record.Driver_Name } : null;
     entryForm({
@@ -220,7 +211,6 @@ export async function render(outlet) {
     h('header', { class: 'filter-bar' }, filterBar(filters, setRange)),
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Fills', h('small', {}, ' latest entered first')),
       exportBtn,
-      can.create ? h('button', { class: 'btn', onclick: copyLast, title: 'Open a new fill with the details of the last one entered' }, 'Copy last entry') : null,
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},

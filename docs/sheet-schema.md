@@ -365,3 +365,4 @@ preview. Old binary .xls (Excel 97) must be saved as .xlsx first. Data Entry see
   entries start on Food). Others shows an optional box for what it was; blank is saved as "Others". Older typed types
   open as Others with their text. Stored in `Allocation_Type` as before.
 - **Menu**: the module you are in is shown with an orange fill, bold dark text and a darker bar on the left.
+- **Copy last entry** button removed from Fuel, Maintenance, FASTag, Food allowance and Overtime (23 Dec 2026).
