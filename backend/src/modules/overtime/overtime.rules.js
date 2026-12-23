@@ -93,12 +93,12 @@ function priceEntry(slab, e) {
     else if (slab.kmAbove !== null && e.km <= slab.kmAbove) errors.Trip_KM = `must be above ${slab.kmAbove} KM for this rule – pick the "Up to ${slab.kmAbove} KM" rule`;
   }
   if (slab.from) {
-    if (!e.start) errors.Start_Time = `is needed – this rule is for vehicles starting at ${slab.from} or later`;
-    else if (nightMinutes(e.start) < nightMinutes(slab.from)) errors.Start_Time = `must be ${slab.from} or later for this rule`;
+    if (!e.start) errors.Start_Time = `(in time) is needed – this rule is for duty starting at ${slab.from} or later`;
+    else if (nightMinutes(e.start) < nightMinutes(slab.from)) errors.Start_Time = `In time must be ${slab.from} or later for this rule`;
   }
   if (slab.backAfter) {
-    if (!e.back) errors.Back_Time = 'is needed for this rule (time the vehicle reached the factory)';
-    else if (nightMinutes(e.back) < nightMinutes(slab.backAfter)) errors.Back_Time = `No OT: the vehicle reached the factory before ${slab.backAfter}`;
+    if (!e.back) errors.Back_Time = '(out time) is needed for this rule – the time the vehicle reached the factory';
+    else if (nightMinutes(e.back) < nightMinutes(slab.backAfter)) errors.Back_Time = `No OT: out time is before ${slab.backAfter} (vehicle reached the factory too early)`;
   }
   let quantity = e.quantity === null || e.quantity === undefined ? 1 : e.quantity;
   if (slab.salary) quantity = 1;

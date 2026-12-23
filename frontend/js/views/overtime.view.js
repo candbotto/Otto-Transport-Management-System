@@ -7,6 +7,8 @@ import {
 } from './expense.parts.js';
 
 const PILL = { Pending: 'warn', Approved: 'good', Rejected: 'bad' };
+// Same order on screen and in the CSV download.
+const COLS = ['OT Date', 'Emp Id', 'Driver Name', 'Vehicle No', 'From Place', 'To Place', 'Purpose', 'In Time', 'Out Time', 'Amount'];
 const UNIT = { trips: 'Trips', loads: 'Total loads that day', meals: 'Meals (BF / LU / DI)', 'night trips': 'Night trips' };
 
 /**
@@ -75,23 +77,25 @@ export async function render(outlet) {
     return [
       r.Quantity && !(rule && rule.salary) ? `${r.Quantity} ${unit}${rule && rule.beyond !== null && r.Quantity > rule.beyond ? ` (${r.Quantity - rule.beyond} paid)` : ''}` : '',
       r.Trip_KM !== null && r.Trip_KM !== undefined && r.Trip_KM !== '' ? `${r.Trip_KM} KM` : '',
-      r.Start_Time ? `start ${r.Start_Time}` : '', r.Back_Time ? `back ${r.Back_Time}` : '',
-      r.From_Location || r.To_Location ? `${r.From_Location || '…'} → ${r.To_Location || '…'}` : '',
     ].filter(Boolean).join(' · ');
   };
 
   function draw(res) {
     countsLine.textContent = ` latest entered first · ${res.counts.Pending} pending · ${res.counts.Approved} approved · ${res.counts.Rejected} rejected`;
     clear(tbody);
-    if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 8, class: 'empty' }, 'No overtime matches these filters.')));
+    if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 13, class: 'empty' }, 'No overtime matches these filters.')));
     for (const r of res.data) {
       const editable = r.Approval_Status !== 'Approved';
       tbody.appendChild(h('tr', {},
         h('td', { class: 'nowrap' }, formatDate(r.OT_Date), h('div', { class: 's' }, r.OT_ID)),
+        h('td', {}, r.Employee_ID || h('span', { class: 's' }, '—')),
         h('td', {}, h('b', {}, r.Driver_Name)),
         h('td', { class: 'nowrap' }, r.Vehicle_No),
-        h('td', {}, h('b', {}, r.Applied_Slab_ID), h('div', { class: 's' }, r.OT_Category)),
-        h('td', { class: 's' }, detailOf(r) || '—', r.Remarks ? h('div', {}, r.Remarks) : null),
+        h('td', {}, r.From_Location || '—'),
+        h('td', {}, r.To_Location || '—'),
+        h('td', {}, r.Purpose_Conference_Name || '', h('div', { class: 's', title: r.OT_Category }, `${r.Applied_Slab_ID}${detailOf(r) ? ` · ${detailOf(r)}` : ''}`), r.Remarks ? h('div', { class: 's' }, r.Remarks) : null),
+        h('td', { class: 'nowrap' }, r.Start_Time || '—'),
+        h('td', { class: 'nowrap' }, r.Back_Time || '—'),
         h('td', { class: 'num' }, money(r.Calculated_OT_Amount)),
         h('td', {}, h('span', { class: `pill ${PILL[r.Approval_Status]}` }, r.Approval_Status),
           r.Approval_Status === 'Rejected' && r.Approval_Comment ? h('div', { class: 's bad-text' }, r.Approval_Comment) : null),
@@ -119,15 +123,15 @@ export async function render(outlet) {
         { key: 'OT_Date', label: 'OT date', type: 'date', required: true, value: todayIst() },
         { key: 'Driver_ID', label: 'Driver', type: 'select', required: true, options: drivers.filter((d) => d.Status !== 'Inactive').map((d) => [d.Driver_ID, d.Employee_ID ? `${d.Driver_Name} (${d.Employee_ID})` : d.Driver_Name]), missingLabel: (r) => r.Driver_Name },
         { key: 'Vehicle_ID', label: 'Vehicle no', type: 'select', required: true, options: vehicles.filter((v) => v.Status !== 'Inactive').map((v) => [v.Vehicle_ID, v.Vehicle_No]), missingLabel: (r) => r.Vehicle_No },
+        { key: 'From_Location', label: 'From place', max: 120 },
+        { key: 'To_Location', label: 'To place', max: 120 },
+        { key: 'Purpose_Conference_Name', label: 'Purpose', max: 120, wide: true },
+        { key: 'Start_Time', label: 'In time', type: 'time' },
+        { key: 'Back_Time', label: 'Out time', type: 'time' },
         { key: 'Applied_Slab_ID', label: 'OT rule', type: 'select', required: true, wide: true, options: rules.map((r) => [r.id, `${short(r)} – ${rateText(r)}`]) },
         { key: 'Trip_KM', label: 'Trip KM', type: 'number', step: '0.1', min: 0 },
-        { key: 'Start_Time', label: 'Vehicle start time', type: 'time' },
-        { key: 'Back_Time', label: 'Reached factory at', type: 'time' },
         { key: 'Quantity', label: 'Trips', type: 'number', step: '1', min: 1, placeholder: '1' },
         { key: 'Day_Salary', label: 'Day salary (₹)', type: 'number', step: '1', min: 0 },
-        { key: 'From_Location', label: 'From', max: 120 },
-        { key: 'To_Location', label: 'To', max: 120 },
-        { key: 'Purpose_Conference_Name', label: 'Purpose', max: 120 },
         { key: 'Remarks', label: 'Remarks', type: 'textarea', wide: true },
       ],
       extra: (fieldEls) => {
@@ -142,13 +146,12 @@ export async function render(outlet) {
         const refresh = (userChange) => {
           const r = ruleOf(fieldEls.Applied_Slab_ID.value);
           clear(info);
-          if (!r) { ['Trip_KM', 'Back_Time', 'Quantity', 'Day_Salary'].forEach((k) => show(k, false, false)); return; }
+          if (!r) { ['Trip_KM', 'Quantity', 'Day_Salary'].forEach((k) => show(k, false, false)); setLabel('Start_Time', 'In time', false); setLabel('Back_Time', 'Out time', false); return; }
           const banded = r.kmMax !== null || r.kmAbove !== null;
           show('Trip_KM', banded, userChange);
           setLabel('Trip_KM', r.kmMax !== null ? `Trip KM (up to ${r.kmMax})` : r.kmAbove !== null ? `Trip KM (above ${r.kmAbove})` : 'Trip KM', banded);
-          setLabel('Start_Time', r.from ? `Vehicle start time (${r.from} or later)` : 'Vehicle start time', Boolean(r.from));
-          show('Back_Time', Boolean(r.backAfter), userChange);
-          if (r.backAfter) setLabel('Back_Time', `Reached factory at (OT only if ${r.backAfter} or later)`, true);
+          setLabel('Start_Time', r.from ? `In time (${r.from} or later)` : 'In time', Boolean(r.from));
+          setLabel('Back_Time', r.backAfter ? `Out time – back at factory (OT only if ${r.backAfter} or later)` : 'Out time', Boolean(r.backAfter));
           show('Quantity', !r.salary, userChange);
           setLabel('Quantity', r.beyond !== null ? `${UNIT.loads} (OT only beyond ${r.beyond})` : UNIT[r.unit] || 'Trips', r.beyond !== null);
           show('Day_Salary', r.salary || r.capped, userChange);
@@ -203,9 +206,12 @@ export async function render(outlet) {
     btn.disabled = true;
     try {
       const res = await api.get(`/api/v1/overtime?${qs({ export: '1', pageSize: 50000, page: 1 })}`, { full: true });
-      downloadCsv(`otms-overtime-${state.from}-to-${state.to}.csv`, ['OT_ID', 'OT_Date', 'Driver_ID', 'Driver_Name', 'Vehicle_No', 'Applied_Slab_ID', 'OT_Category',
-        'Quantity', 'Trip_KM', 'Start_Time', 'Back_Time', 'Day_Salary', 'Applied_Rate', 'Calculated_OT_Amount', 'Approval_Status', 'Approval_Comment',
-        'From_Location', 'To_Location', 'Purpose_Conference_Name', 'Remarks'], res.data);
+      const rows = res.data.map((r) => ({
+        'OT Date': formatDate(r.OT_Date), 'Emp Id': r.Employee_ID, 'Driver Name': r.Driver_Name, 'Vehicle No': r.Vehicle_No,
+        'From Place': r.From_Location, 'To Place': r.To_Location, Purpose: r.Purpose_Conference_Name,
+        'In Time': r.Start_Time, 'Out Time': r.Back_Time, Amount: r.Calculated_OT_Amount,
+      }));
+      downloadCsv(`otms-overtime-${state.from || 'all'}-to-${state.to || 'all'}.csv`, COLS, rows);
     } catch (err) { toast(err.message, 'bad'); } finally { btn.disabled = false; }
   }
 
@@ -219,7 +225,7 @@ export async function render(outlet) {
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['Date', 'Driver', 'Vehicle', 'OT rule', 'Details'].map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'), h('th', {}, 'Approval'), can.update || can.delete ? h('th', {}, '') : null)),
+      h('thead', {}, h('tr', {}, COLS.slice(0, -1).map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'), h('th', {}, 'Approval'), can.update || can.delete ? h('th', {}, '') : null)),
       tbody)),
     pagerBox,
     rules.length ? null : h('div', { class: 'status error' }, 'No active OT rules found in OT_Slab_Master.'),

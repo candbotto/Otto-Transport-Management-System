@@ -148,7 +148,11 @@ function createOvertimeService({ db, clock = () => new Date() }) {
       else rows.sort((a, b) => String(b.OT_Date).localeCompare(String(a.OT_Date)) || enteredFirst('OT_ID')(a, b));
       const counts = { Pending: 0, Approved: 0, Rejected: 0 };
       rows.forEach((r) => { counts[r.Approval_Status] += 1; });
-      return { ...paginate(rows, query), counts, latestDate };
+      // Emp Id comes from the Driver master (not stored on the OT row).
+      const empOf = new Map((await db.repo('drivers').findAll()).map((d) => [d.Driver_ID, d.Employee_ID || '']));
+      const page = paginate(rows, query);
+      page.data = page.data.map((r) => ({ ...r, Employee_ID: empOf.get(r.Driver_ID) || '' }));
+      return { ...page, counts, latestDate };
     },
 
     async get(id) {

@@ -161,6 +161,7 @@ test('overtime report: approved only, daily cap applied, pending shown apart', a
   await assert.rejects(ot.report({ month: '2026-13' }), /month/);
   const list = await ot.list({ status: 'Pending' });
   assert.equal(list.total, 1);
+  assert.equal(list.data[0].Employee_ID, '9001');
   const hints = await ot.hints({ driver: 'DRV-9001' });
   assert.equal(hints.Vehicle_ID, 'VEH-9001');
 });

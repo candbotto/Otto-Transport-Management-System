@@ -289,7 +289,7 @@ start time.
 `OT_Transactions` gained these columns after the system columns (test sheet updated 23 Dec 2026; add the same to
 the live sheet): `Quantity, Trip_KM, Start_Time, Back_Time, Day_Salary, Approval_Status, Approved_By, Approved_At,
 Approval_Comment`. `Duty_Start/End_DateTime` and the `*_Hours` columns are not used (OT is per trip / load / meal).
-Clock times are stored as text ("21:30").
+Clock times are stored as text ("21:30"). On screen and in the CSV: OT Date, Emp Id (from the Driver master), Driver Name, Vehicle No, From Place, To Place, Purpose, In Time (Start_Time), Out Time (Back_Time), Amount.
 
 Owner's decisions (23 Dec 2026): the day salary is typed on the OT entry (no salary in the Driver master); the cap
 is per driver per day: all capped rules together ≤ max(cap in OT-014, highest day salary typed that day); outstation
