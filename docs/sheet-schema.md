@@ -356,3 +356,8 @@ preview. Old binary .xls (Excel 97) must be saved as .xlsx first. Data Entry see
   Tractor → tractor rule), the in time (the latest rule start time already passed; times before 06:00 count as the
   same night) and the distance (KM bands); a rule the user picks themselves is kept. Screen and CSV show Start KM /
   End KM in place of From / To place.
+- **Fuel › Add entry** (23 Dec 2026, late): no "Bunk name (if not in the list)" box. Typing a bunk that is not in the
+  list offers "+ Add … as a new bunk"; `POST /api/v1/fuel/vendors` (fuel:create) adds it to `Vendor_Master` in
+  capitals, category **Fuel**, Active. A name already there as a Fuel vendor is picked; a name already there with
+  another category is refused with a message to change its category in Masters › Vendors. The Bunk and the
+  maintenance Vendor boxes are always typeable. Both use the shared `expense.vendors.js` helper.

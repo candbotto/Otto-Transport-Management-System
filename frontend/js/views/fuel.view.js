@@ -1,5 +1,6 @@
 import { h, mount, clear, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
+import { searchable } from '../core/searchselect.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
 import {
@@ -89,17 +90,17 @@ export async function render(outlet) {
     if (!last) { toast('No fill entered yet', 'warn'); return; }
     openForm(null, {
       Vehicle_ID: last.Vehicle_ID, Product_Type: last.Product_Type, Rate_Per_Unit: last.Rate_Per_Unit,
-      Vendor_ID: last.Vendor_ID, Bunk_Vendor_Name: last.Vendor_ID ? '' : last.Bunk_Vendor_Name, Driver_ID: last.Driver_ID, Fuel_Card_ID: last.Fuel_Card_ID,
+      Vendor_ID: last.Vendor_ID, Driver_ID: last.Driver_ID, Fuel_Card_ID: last.Fuel_Card_ID,
     });
   }
 
   function openForm(record, prefill) {
-    const rec = record ? { ...record, Driver_Name: record.Driver_ID ? '' : record.Driver_Name, Bunk_Vendor_Name: record.Vendor_ID ? '' : record.Bunk_Vendor_Name } : null;
+    const rec = record ? { ...record, Driver_Name: record.Driver_ID ? '' : record.Driver_Name } : null;
     entryForm({
       title: record ? record.Fuel_ID : 'fuel fill',
       record: rec,
       prefill,
-      sticky: ['Transaction_Date', 'Vendor_ID', 'Bunk_Vendor_Name', 'Product_Type', 'Rate_Per_Unit'],
+      sticky: ['Transaction_Date', 'Vendor_ID', 'Product_Type', 'Rate_Per_Unit'],
       fields: [
         { key: 'Transaction_Date', label: 'Date', type: 'date', required: true, value: todayIst() },
         // Pool cards, GVs only (outstation trips). The vehicle printed on a card does not matter.
@@ -110,8 +111,7 @@ export async function render(outlet) {
         { key: 'Rate_Per_Unit', label: 'Rate per litre (₹)', type: 'number', step: '0.01', required: true },
         { key: 'Total_Amount', label: 'Amount (₹)', type: 'number', step: '0.01', hint: 'Filled in as litres × rate – change it to match the bill if needed' },
         // Only vendors whose category is Fuel in the Vendor master.
-        { key: 'Vendor_ID', label: 'Bunk', type: 'select', options: vendors.filter((v) => /fuel/i.test(v.Vendor_Category || '') && v.Status !== 'Inactive').map((v) => [v.Vendor_ID, v.Vendor_Name]), emptyLabel: '— Not in vendor master —', missingLabel: (r) => r.Bunk_Vendor_Name, hint: 'Fuel vendors from the Vendor master' },
-        { key: 'Bunk_Vendor_Name', label: 'Bunk name (if not in the list)', upper: true, max: 100 },
+        { key: 'Vendor_ID', label: 'Bunk', type: 'select', options: vendors.filter((v) => /fuel/i.test(v.Vendor_Category || '') && v.Status !== 'Inactive').map((v) => [v.Vendor_ID, v.Vendor_Name]), emptyLabel: '— Pick or type a bunk —', missingLabel: (r) => r.Bunk_Vendor_Name, hint: 'Fuel vendors from the Vendor master – type a new name to add it' },
         { key: 'Driver_ID', label: 'Driver', type: 'select', options: drivers.map((d) => [d.Driver_ID, d.Driver_Name]), missingLabel: (r) => r.Driver_Name },
         { key: 'Odometer_KM', label: 'Odometer KM', type: 'number', step: '1', required: !record, hint: '' },
         { key: 'Invoice_Receipt_No', label: 'Bill no', max: 40 },
@@ -155,16 +155,26 @@ export async function render(outlet) {
           }
         });
         setTimeout(syncCard, 0);
+        // A bunk not in the list: typing its name offers "+ Add …"; the server adds it to Vendor_Master (category Fuel).
+        els.Vendor_ID.dataset.createLabel = 'as a new bunk';
+        searchable(els.Vendor_ID); // always typeable, even with only a few vendors in the list
+        els.Vendor_ID.onCreate = async (name) => {
+          try {
+            const v = await api.post('/api/v1/fuel/vendors', { name });
+            toast(v.existed ? `${v.Vendor_Name} is already in the vendor master – picked it` : `Added ${v.Vendor_Name} to the vendor master as a Fuel vendor (${v.Vendor_ID})`);
+            return { value: v.Vendor_ID, label: v.Vendor_Name };
+          } catch (err) { toast((err.details && err.details.fields && err.details.fields.Vendor_Name) || err.message, 'bad'); return null; }
+        };
         if (record) return out;
         // Fill from past fills: vehicle → usual bunk, driver, last KM; bunk + product → latest rate.
         let rateTouched = Boolean(els.Rate_Per_Unit.value);
         els.Rate_Per_Unit.addEventListener('input', () => { rateTouched = true; });
         const hint = async (fromVehicle) => {
-          const q = new URLSearchParams({ vehicle: els.Vehicle_ID.value, vendor: els.Vendor_ID.value, bunk: els.Bunk_Vendor_Name.value, product: els.Product_Type.value });
+          const q = new URLSearchParams({ vehicle: els.Vehicle_ID.value, vendor: els.Vendor_ID.value, product: els.Product_Type.value });
           const x = await api.get(`/api/v1/fuel/hints?${q}`).catch(() => null);
           if (!x) return;
           if (fromVehicle) {
-            if (!els.Vendor_ID.value && !els.Bunk_Vendor_Name.value && x.Vendor_ID) els.Vendor_ID.value = x.Vendor_ID;
+            if (!els.Vendor_ID.value && x.Vendor_ID) els.Vendor_ID.value = x.Vendor_ID;
             if (!els.Driver_ID.value && x.Driver_ID) els.Driver_ID.value = x.Driver_ID;
             kmHint.textContent = x.lastKm ? `Last odometer ${formatNumber(x.lastKm)} KM on ${formatDate(x.lastKmDate)}` : 'No earlier odometer for this vehicle.';
             if (!els.Vendor_ID.value || x.Vendor_ID === els.Vendor_ID.value) return hint(false);

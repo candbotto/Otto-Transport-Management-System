@@ -133,3 +133,15 @@ test('maintenance: highest KM from trips or fuel; a typed vendor is added to the
   await assert.rejects(mnt.addVendor('x', ctx), (e) => Boolean(fields(e).Vendor_Name));
 });
 
+
+test('fuel: a typed bunk is added to the vendor master as a Fuel vendor; a non-fuel vendor of that name is refused', async () => {
+  const { fuel } = setup();
+  const v = await fuel.addVendor(' test new bunk ', ctx);
+  assert.equal(v.Vendor_Name, 'TEST NEW BUNK'); assert.equal(v.Vendor_Category, 'Fuel'); assert.equal(v.existed, false);
+  assert.equal((await fuel.addVendor('Test New Bunk', ctx)).Vendor_ID, v.Vendor_ID);
+  assert.equal((await fuel.addVendor('test bunk', ctx)).Vendor_ID, 'VEN-9001');
+  await assert.rejects(fuel.addVendor('test garage', ctx), (e) => /category Maintenance.*Fuel/.test(fields(e).Vendor_Name || ''));
+  // the new bunk can be used straight away
+  const f = await fuel.create({ Transaction_Date: '2026-12-20', Vehicle_ID: 'VEH-9001', Vendor_ID: v.Vendor_ID, Product_Type: 'Diesel', Quantity: 10, Rate_Per_Unit: 90, Odometer_KM: 12000, Invoice_Receipt_No: 'nb1' }, ctx);
+  assert.equal(f.Bunk_Vendor_Name, 'TEST NEW BUNK');
+});

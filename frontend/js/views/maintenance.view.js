@@ -1,5 +1,6 @@
 import { h, mount, clear, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
+import { searchable } from '../core/searchselect.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
 import {
@@ -119,12 +120,13 @@ export async function render(outlet) {
         };
         // A vendor not in the list: typing its name offers "+ Add …"; the server adds it to Vendor_Master.
         els.Vendor_ID.dataset.createLabel = 'as a new vendor';
+        searchable(els.Vendor_ID); // always typeable, even with only a few vendors in the list
         els.Vendor_ID.onCreate = async (name) => {
           try {
             const v = await api.post('/api/v1/maintenance/vendors', { name });
             toast(v.existed ? `${v.Vendor_Name} is already in the vendor master – picked it` : `Added ${v.Vendor_Name} to the vendor master (${v.Vendor_ID})`);
             return { value: v.Vendor_ID, label: v.Vendor_Name };
-          } catch (err) { toast(err.message, 'bad'); return null; }
+          } catch (err) { toast((err.details && err.details.fields && err.details.fields.Vendor_Name) || err.message, 'bad'); return null; }
         };
         ['Spare_Amount', 'Labour_Amount', 'Other_Amount'].forEach((k) => els[k].addEventListener('input', calc)); calc();
         // Under the odometer box: the highest KM entered for the vehicle in trips or fuel fills.

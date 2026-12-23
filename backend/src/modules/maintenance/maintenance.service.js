@@ -10,6 +10,7 @@ const {
 } = require('../expenses/expense.common');
 const { createVendorMatcher } = require('./vendorMatch');
 const { buildEntry, DuplicateEntryError, fieldError } = require('../expenses/expense.entry');
+const { addVendor } = require('../expenses/expense.vendors');
 
 const WORK_CATEGORIES = ['Service', 'Spares', 'Tyres', 'Battery', 'Body work', 'Electrical', 'Hydraulic', 'Engine', 'Brakes', 'AC', 'Other'];
 /** Fields of the Add entry / Edit form. Maintenance_Date is the entry date; Bill_Date is the date on the bill. */
@@ -220,21 +221,7 @@ function createMaintenanceService({ db, clock = () => new Date(), logger }) {
      * A name already in the master (same letters, ignoring case, spaces and dots) returns that vendor instead.
      */
     async addVendor(name, ctx = {}) {
-      const clean = collapse(name).toUpperCase();
-      if (clean.length < 2) throw fieldError('Vendor_Name', 'must be at least 2 letters');
-      if (clean.length > 150) throw fieldError('Vendor_Name', 'is too long (150 letters at most)');
-      const key = (x) => collapse(x).toUpperCase().replace(/[\s.]+/g, '');
-      const vendors = db.repo('vendors');
-      const same = (await vendors.findAll()).find((x) => key(x.Vendor_Name) === key(clean));
-      if (same) return { ...same, existed: true };
-      const row = await vendors.insert({ Vendor_Name: clean, Vendor_Category: 'Maintenance', Status: 'Active' }, {
-        ...ctx,
-        guard: async (others) => {
-          const dup = others.find((x) => key(x.Vendor_Name) === key(clean));
-          if (dup) throw fieldError('Vendor_Name', `is already in the vendor master as ${dup.Vendor_ID}`);
-        },
-      });
-      return { ...row, existed: false };
+      return addVendor(db, name, { category: 'Maintenance' }, ctx);
     },
 
     async create(input, ctx = {}) {

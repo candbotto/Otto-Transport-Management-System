@@ -8,6 +8,7 @@ const {
   collapse, letters, toNum, round2, anyDate, vehicleLookup, paginate, byVehicle,
   enteredFirst,
 } = require('../expenses/expense.common');
+const { addVendor } = require('../expenses/expense.vendors');
 const { buildEntry, DuplicateEntryError, fieldError } = require('../expenses/expense.entry');
 
 /**
@@ -343,6 +344,11 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
      * Values to fill the form from past fills: the vehicle's usual bunk and driver and last odometer,
      * and the latest rate for that bunk and product.
      */
+    /** A bunk typed on the fuel form → Vendor_Master with category Fuel (an existing Fuel vendor is picked instead). */
+    async addVendor(name, ctx = {}) {
+      return addVendor(db, name, { category: 'Fuel', needCategory: true }, ctx);
+    },
+
     async hints({ vehicle, vendor, bunk, product } = {}) {
       const all = (await repo.findAll()).map(present).sort((a, b) => b.Transaction_Date.localeCompare(a.Transaction_Date) || String(b.Fuel_ID).localeCompare(String(a.Fuel_ID)));
       const out = {};
