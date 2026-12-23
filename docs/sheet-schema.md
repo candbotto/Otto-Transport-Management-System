@@ -322,3 +322,10 @@ FCD-0001…0015, Vehicle_ID matched from the vehicle number, system columns (Cre
 Is_Deleted FALSE, Version 1). New cards should be added from Masters › Fuel cards, which fills these itself.
 Fuel entry (23 Dec 2026): a "Card number" box sits next to the date (type to search the card number); it is greyed
 out once a bus or other non-GV vehicle is picked. The fuel list and CSV show "Card No" right after the date.
+
+## FASTag monthly statement import (23 Dec 2026)
+Expenses › FASTag › **Import statement** (anyone with fastag:create): upload the bank's monthly FASTag statement
+(.xls as downloaded – an HTML table –, .xlsx or .csv; several months at once). Preview first; nothing is saved
+until Import. Skipped: rows already imported (same Unique Transaction ID) and rows already typed in daily (same
+vehicle, date, type and amount; each daily entry matches one statement row) – the daily matches are listed in the
+preview. Old binary .xls (Excel 97) must be saved as .xlsx first. Data Entry sees counts only, no expense total.

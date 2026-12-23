@@ -189,9 +189,22 @@ function createFastagService({ db, clock = () => new Date() }) {
       if (!Array.isArray(rows) || !rows.length) throw new ValidationError('No rows found in the file');
       if (rows.length > 50000) throw new ValidationError('Send at most 50,000 rows at a time');
       const findVehicle = await vehicleLookup(db);
-      const counts = { rows: rows.length, toImport: 0, alreadyIn: 0, repeatedInFile: 0, totals: 0, unreadable: 0, outsideMaster: 0, expense: 0, firstDate: '', lastDate: '' };
+      const counts = { rows: rows.length, toImport: 0, alreadyIn: 0, enteredDaily: 0, repeatedInFile: 0, totals: 0, unreadable: 0, outsideMaster: 0, expense: 0, firstDate: '', lastDate: '' };
+      const daily = []; // statement rows that were already typed in by data entry (shown in the preview)
       const result = await repo.bulkInsert(async (existing) => {
         const seen = new Set(existing.map((r) => collapse(r.Transaction_Reference)));
+        // Daily entries typed by data entry have no bank transaction ID (MANUAL-…). A statement row with the same
+        // vehicle, date, type and amount is that entry: skipped and listed, so the toll is not counted twice.
+        // Each daily entry matches at most one statement row (two equal tolls on a day need two daily entries).
+        const dailyKey = (r) => [r.Vehicle_ID || collapse(r.Vehicle_No_Snapshot).replace(/[^A-Z0-9]/gi, '').toUpperCase(),
+          String(r.Transaction_Date || '').slice(0, 10), r.Transaction_Status, round2(toNum(r.Toll_Amount) || 0)].join('|');
+        const manual = new Map();
+        for (const r of existing) {
+          if (!String(r.Transaction_Reference || '').startsWith('MANUAL-')) continue;
+          const k = dailyKey(r);
+          if (!manual.has(k)) manual.set(k, []);
+          manual.get(k).push(r);
+        }
         const fresh = new Set();
         const records = [];
         for (const raw of rows) {
@@ -203,6 +216,18 @@ function createFastagService({ db, clock = () => new Date() }) {
           if (seen.has(ref)) { counts.alreadyIn += 1; continue; }
           if (fresh.has(ref)) { counts.repeatedInFile += 1; continue; }
           fresh.add(ref);
+          const twins = manual.get(dailyKey(m.record));
+          if (twins && twins.length) {
+            const twin = twins.shift();
+            counts.enteredDaily += 1;
+            if (daily.length < 500) {
+              daily.push({
+                date: m.record.Transaction_Date, vehicle: m.record.Vehicle_No_Snapshot, status: m.record.Transaction_Status,
+                amount: m.record.Toll_Amount, plaza: m.record.Plaza_Name, reference: ref, dailyId: twin.FASTag_Transaction_ID,
+              });
+            }
+            continue;
+          }
           records.push(m.record);
           if (!m.record.Vehicle_ID) counts.outsideMaster += 1;
           if (EXPENSE.has(m.record.Transaction_Status) && m.record.Vehicle_ID) counts.expense += m.record.Toll_Amount;
@@ -213,7 +238,7 @@ function createFastagService({ db, clock = () => new Date() }) {
         counts.expense = round2(counts.expense);
         return { records };
       }, { ...ctx, dryRun, auditNote: { source: file || 'FASTag statement' } });
-      return { ...counts, imported: result.inserted.length, dryRun };
+      return { ...counts, imported: result.inserted.length, dryRun, daily };
     },
 
     ENTRY_TYPES: Object.keys(ENTRY_TYPES),
