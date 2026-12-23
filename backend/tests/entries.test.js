@@ -26,6 +26,7 @@ function setup() {
     Fuel_Card_Master: [W('fuelCards'), row('fuelCards', { Card_ID: 'FCD-9001', Card_Reference: 'TESTCARD01', Vehicle_ID: 'VEH-9001', Vehicle_No: 'TEST 09 AB 0001', Status: 'Active' }),
       row('fuelCards', { Card_ID: 'FCD-9002', Card_Reference: 'TESTCARD02', Status: 'Inactive' })],
     Fuel_Transactions: [W('fuel')], Maintenance_Transactions: [W('maintenance')], FASTag_Transactions: [W('fastag')],
+    Trip_Transactions: [W('trips'), row('trips', { Trip_ID: 'TRP-9001', Trip_Date: '2026-12-19', Vehicle_ID: 'VEH-9001', Start_KM: 12400, Closing_KM: 12480 })],
   });
   const db = createDb({ client: sheets, clock: () => NOW });
   return {
@@ -95,7 +96,7 @@ test('hints: fuel rate from the bunk, usual bunk and last KM; maintenance last v
   assert.deepEqual([h.Vendor_ID, h.Driver_ID, h.lastKm, h.rate, h.rateFrom], ['VEN-9001', 'DRV-9001', 15000, 91.25, 'bunk']);
   assert.equal((await fuel.hints({ vendor: 'VEN-9001', product: 'PETROL' })).rate, undefined);
   await mnt.create({ Maintenance_Date: '2026-12-11', Vehicle_ID: 'VEH-9001', Vendor_ID: 'VEN-9001', Work_Description: 'Test', Labour_Amount: 100, Odometer_KM: 15100 }, ctx);
-  assert.deepEqual(await mnt.hints({ vehicle: 'VEH-9001' }), { Vendor_ID: 'VEN-9001', Vendor_Name: 'TEST BUNK', lastKm: 15100, lastDate: '2026-12-11' });
+  assert.deepEqual(await mnt.hints({ vehicle: 'VEH-9001' }), { Vendor_ID: 'VEN-9001', Vendor_Name: 'TEST BUNK', lastKm: 15100, lastDate: '2026-12-11', maxKm: { km: 15000, date: '2026-12-10', source: 'fuel fill' } });
 });
 
 test('fuel cards: pool cards for GVs only, active cards only, totals per card', async () => {
@@ -114,3 +115,21 @@ test('fuel cards: pool cards for GVs only, active cards only, totals per card', 
   const res = await fuel.list({ from: '2026-12-01', to: '2026-12-31' });
   assert.deepEqual(res.byCard.map((c) => [c.card, c.fills, c.litres, c.amount, c.vehicles.join()]), [['TESTCARD01', 1, 40, 3600, 'TEST 09 AB 0002']]);
 });
+
+test('maintenance: highest KM from trips or fuel; a typed vendor is added to the vendor master once', async () => {
+  const { fuel, mnt } = setup();
+  await fuel.create({ Transaction_Date: '2026-12-20', Vehicle_ID: 'VEH-9001', Vendor_ID: 'VEN-9001', Product_Type: 'Diesel', Quantity: 10, Rate_Per_Unit: 90, Odometer_KM: 12300, Invoice_Receipt_No: 'k1' }, ctx);
+  let h = await mnt.hints({ vehicle: 'VEH-9001' });
+  assert.deepEqual(h.maxKm, { km: 12480, date: '2026-12-19', source: 'trip' });
+  await fuel.create({ Transaction_Date: '2026-12-21', Vehicle_ID: 'VEH-9001', Vendor_ID: 'VEN-9001', Product_Type: 'Diesel', Quantity: 10, Rate_Per_Unit: 90, Odometer_KM: 12600, Invoice_Receipt_No: 'k2' }, ctx);
+  h = await mnt.hints({ vehicle: 'VEH-9001' });
+  assert.deepEqual(h.maxKm, { km: 12600, date: '2026-12-21', source: 'fuel fill' });
+  const v = await mnt.addVendor('  test new  garage ', ctx);
+  assert.equal(v.Vendor_Name, 'TEST NEW GARAGE'); assert.equal(v.Vendor_Category, 'Maintenance'); assert.equal(v.existed, false);
+  assert.match(v.Vendor_ID, /^VEN-/);
+  const again = await mnt.addVendor('Test New Garage', ctx);
+  assert.equal(again.Vendor_ID, v.Vendor_ID); assert.equal(again.existed, true);
+  assert.equal((await mnt.addVendor('test garage', ctx)).Vendor_ID, 'VEN-9002');
+  await assert.rejects(mnt.addVendor('x', ctx), (e) => Boolean(fields(e).Vendor_Name));
+});
+

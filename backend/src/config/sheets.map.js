@@ -112,7 +112,9 @@ const TABS = Object.freeze({
       // Phase 5 (added after the system columns): what the rule needs, and the approval.
       // Duty_Start/End and the *_Hours columns are not used – OT here is per trip / load / meal, not per hour.
       'Quantity', 'Trip_KM', 'Start_Time', 'Back_Time', 'Day_Salary',
-      'Approval_Status', 'Approved_By', 'Approved_At', 'Approval_Comment'],
+      'Approval_Status', 'Approved_By', 'Approved_At', 'Approval_Comment',
+      // 23 Dec 2026: odometer at the start and end of the OT duty (Trip_KM = End − Start).
+      'Start_KM', 'End_KM'],
   },
 
   // ---------- Reports (read-only through the API) ----------

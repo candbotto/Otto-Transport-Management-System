@@ -183,3 +183,15 @@ test('audit viewer: newest first, filters and field-by-field changes', async () 
   assert.equal((await viewer.list({ action: 'CREATE', q: 'OT-001' })).total, 1);
   assert.deepEqual(changesOf('DELETE', {}, {}), [{ field: 'Is_Deleted', before: 'FALSE', after: 'TRUE' }]);
 });
+
+test('overtime: start and end KM give the trip KM used for the KM band', async () => {
+  const { ot } = setup();
+  const a = await ot.create({ ...base, Applied_Slab_ID: 'OT-002', Start_KM: 1000, End_KM: 1065 }, op);
+  assert.equal(a.Trip_KM, 65); assert.equal(a.Start_KM, 1000); assert.equal(a.End_KM, 1065);
+  assert.equal(a.Calculated_OT_Amount, 100);
+  await assert.rejects(ot.create({ ...base, Driver_ID: 'DRV-9002', Applied_Slab_ID: 'OT-002', Start_KM: 1000, End_KM: 1030 }, op), (e) => Boolean(e.details.fields.Trip_KM));
+  await assert.rejects(ot.create({ ...base, Driver_ID: 'DRV-9002', Applied_Slab_ID: 'OT-002', Start_KM: 1000, End_KM: 990 }, op), (e) => Boolean(e.details.fields.End_KM));
+  const b = await ot.update(a.OT_ID, { End_KM: 1080, expectedVersion: 1 }, op);
+  assert.equal(b.Trip_KM, 80);
+});
+

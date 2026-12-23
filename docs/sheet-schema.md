@@ -338,3 +338,21 @@ preview. Old binary .xls (Excel 97) must be saved as .xlsx first. Data Entry see
   box on the tab in one file; amounts as plain numbers). The per-table "Export CSV" buttons stay.
 - **Refresh** (top bar, every screen): `POST /api/v1/refresh` drops the server's 30-second copy of the sheet tabs
   (at most once every 15 seconds) and the screen reloads – use it after typing into the Google Sheet directly.
+
+## Form changes (23 Dec 2026, evening)
+- **Maintenance › Add entry**: no "Vendor name (if not in the list)" box. Typing a name that is not in the vendor list
+  offers "+ Add … as a new vendor"; `POST /api/v1/maintenance/vendors` (maintenance:create) adds it to `Vendor_Master`
+  in capitals, category Maintenance, Active (a name already there – ignoring case, spaces and dots – is picked instead).
+  Under Odometer KM: the vehicle's highest KM so far from trips (closing KM) or fuel fills (odometer), with date.
+  "Total bill amount" and the rules note are bold.
+- **Fuel › Add entry**: the amount box fills itself with litres × rate and stays editable (the server accepts an amount
+  within ₹2 or 1% of litres × rate).
+- **Cleaning checks**: the three checks are tick boxes on one line (ticked = OK, not ticked = Not OK); the daily sheet
+  has tick boxes and a "tick all" box per column. "+ Add a vehicle not in trips" no longer offers vehicles already on
+  the sheet, and an added line's driver list leaves out drivers already on the sheet.
+- **Overtime**: From / To place replaced by **Start KM / End KM** (new columns `Start_KM`, `End_KM` after
+  Approval_Comment; test sheet updated – add them on the live sheet). Distance = End − Start (server side too).
+  The OT rule is picked automatically from the vehicle type (Bus → bus rules; Gv / Car / Auto → Auto / Car / GV rules;
+  Tractor → tractor rule), the in time (the latest rule start time already passed; times before 06:00 count as the
+  same night) and the distance (KM bands); a rule the user picks themselves is kept. Screen and CSV show Start KM /
+  End KM in place of From / To place.

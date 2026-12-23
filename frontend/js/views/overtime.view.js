@@ -1,4 +1,4 @@
-import { h, mount, clear, formatDate, todayIst } from '../core/dom.js';
+import { h, mount, clear, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
@@ -8,7 +8,46 @@ import {
 
 const PILL = { Pending: 'warn', Approved: 'good', Rejected: 'bad' };
 // Same order on screen and in the CSV download.
-const COLS = ['OT No', 'OT Date', 'Emp Id', 'Driver Name', 'Vehicle No', 'From Place', 'To Place', 'Purpose', 'In Time', 'Out Time', 'OT Rule', 'Amount'];
+const COLS = ['OT No', 'OT Date', 'Emp Id', 'Driver Name', 'Vehicle No', 'Start KM', 'End KM', 'Purpose', 'In Time', 'Out Time', 'OT Rule', 'Amount'];
+const NIGHT_FROM = 6 * 60; // a time before 06:00 belongs to the night that started the evening before
+const nightMin = (t) => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(t || ''));
+  if (!m) return null;
+  const v = Number(m[1]) * 60 + Number(m[2]);
+  return v < NIGHT_FROM ? v + 1440 : v;
+};
+/** Which group of OT rules a vehicle type uses, from the rule wording in OT_Slab_Master. */
+const groupOfType = (type) => {
+  const t = String(type || '').trim().toLowerCase();
+  if (t === 'bus') return 'bus';
+  if (/^(g\.?\s*v|car|auto)$/.test(t)) return 'small';
+  if (t === 'tractor') return 'tractor';
+  return '';
+};
+const groupOfRule = (r) => (/^bus\b/i.test(r.category) ? 'bus' : /^auto\s*\/\s*car\s*\/\s*gv/i.test(r.category) ? 'small' : /^tractor/i.test(r.category) ? 'tractor' : '');
+/**
+ * The OT rule that fits the vehicle type, in time and distance:
+ *   the timed rules of the group whose start time has passed (the latest one wins: 10.30 PM trip over night OT),
+ *   else the group's untimed rule (bus replacement duty, tractor loads); KM bands decide up-to / above.
+ * Returns { rule } or { why } when it cannot be decided yet.
+ */
+export function suggestRule(rules, vehicleType, inTime, km) {
+  const group = groupOfType(vehicleType);
+  if (!group) return { why: vehicleType ? `No automatic OT rule for a ${vehicleType} – pick the rule.` : '' };
+  const needTime = group !== 'tractor';
+  if (needTime && !inTime) return { why: 'Type the in time (and start / end KM) to pick the OT rule automatically.' };
+  const fits = (r) => (r.kmMax === null && r.kmAbove === null) || (km !== null && (r.kmMax !== null ? km <= r.kmMax : km > r.kmAbove));
+  const cands = rules.filter((r) => groupOfRule(r) === group && fits(r));
+  const t = nightMin(inTime);
+  const timed = cands.filter((r) => r.from && t !== null && t >= nightMin(r.from)).sort((a, b) => nightMin(b.from) - nightMin(a.from));
+  if (timed.length) return { rule: timed[0] };
+  const untimed = cands.filter((r) => !r.from);
+  if (untimed.length === 1) return { rule: untimed[0] };
+  const banded = rules.some((r) => groupOfRule(r) === group && (r.kmMax !== null || r.kmAbove !== null));
+  if (km === null && banded) return { why: 'Type the start and end KM to pick the OT rule automatically.' };
+  return { why: 'No OT rule matches this in time – pick the rule if OT applies.' };
+}
+
 const UNIT = { trips: 'Trips', loads: 'Total loads that day', meals: 'Meals (BF / LU / DI)', 'night trips': 'Night trips' };
 
 /**
@@ -92,8 +131,8 @@ export async function render(outlet) {
         h('td', {}, r.Employee_ID || h('span', { class: 's' }, '—')),
         h('td', {}, h('b', {}, r.Driver_Name)),
         h('td', { class: 'nowrap' }, r.Vehicle_No),
-        h('td', {}, r.From_Location || '—'),
-        h('td', {}, r.To_Location || '—'),
+        h('td', { class: 'num' }, r.Start_KM !== null && r.Start_KM !== undefined ? formatNumber(r.Start_KM) : '—'),
+        h('td', { class: 'num' }, r.End_KM !== null && r.End_KM !== undefined ? formatNumber(r.End_KM) : '—'),
         h('td', {}, r.Purpose_Conference_Name || '—'),
         h('td', { class: 'nowrap' }, r.Start_Time || '—'),
         h('td', { class: 'nowrap' }, r.Back_Time || '—'),
@@ -112,7 +151,7 @@ export async function render(outlet) {
   async function copyLast() {
     const last = await latestEntry('/api/v1/overtime').catch(() => null);
     if (!last) { toast('No overtime entered yet', 'warn'); return; }
-    openForm(null, { OT_Date: last.OT_Date, Driver_ID: last.Driver_ID, Vehicle_ID: last.Vehicle_ID, Applied_Slab_ID: last.Applied_Slab_ID, Trip_KM: last.Trip_KM, Day_Salary: last.Day_Salary, From_Location: last.From_Location, To_Location: last.To_Location });
+    openForm(null, { OT_Date: last.OT_Date, Driver_ID: last.Driver_ID, Vehicle_ID: last.Vehicle_ID, Applied_Slab_ID: last.Applied_Slab_ID, Day_Salary: last.Day_Salary });
   }
 
   function openForm(record, prefill) {
@@ -125,13 +164,13 @@ export async function render(outlet) {
         { key: 'OT_Date', label: 'OT date', type: 'date', required: true, value: todayIst() },
         { key: 'Driver_ID', label: 'Driver', type: 'select', required: true, options: drivers.filter((d) => d.Status !== 'Inactive').map((d) => [d.Driver_ID, d.Employee_ID ? `${d.Driver_Name} (${d.Employee_ID})` : d.Driver_Name]), missingLabel: (r) => r.Driver_Name },
         { key: 'Vehicle_ID', label: 'Vehicle no', type: 'select', required: true, options: vehicles.filter((v) => v.Status !== 'Inactive').map((v) => [v.Vehicle_ID, v.Vehicle_No]), missingLabel: (r) => r.Vehicle_No },
-        { key: 'From_Location', label: 'From place', max: 120 },
-        { key: 'To_Location', label: 'To place', max: 120 },
+        { key: 'Start_KM', label: 'Start KM', type: 'number', step: '1', min: 0 },
+        { key: 'End_KM', label: 'End KM', type: 'number', step: '1', min: 0 },
         { key: 'Purpose_Conference_Name', label: 'Purpose', max: 120, wide: true },
         { key: 'Start_Time', label: 'In time', type: 'time' },
         { key: 'Back_Time', label: 'Out time', type: 'time' },
         { key: 'Applied_Slab_ID', label: 'OT rule', type: 'select', required: true, wide: true, options: rules.map((r) => [r.id, `${short(r)} – ${rateText(r)}`]) },
-        { key: 'Trip_KM', label: 'Trip KM', type: 'number', step: '0.1', min: 0 },
+        { key: 'Trip_KM', label: 'Distance KM', type: 'number', step: '0.1', min: 0 },
         { key: 'Quantity', label: 'Trips', type: 'number', step: '1', min: 1, placeholder: '1' },
         { key: 'Day_Salary', label: 'Day salary (₹)', type: 'number', step: '1', min: 0 },
         { key: 'Remarks', label: 'Remarks', type: 'textarea', wide: true },
@@ -148,10 +187,14 @@ export async function render(outlet) {
         const refresh = (userChange) => {
           const r = ruleOf(fieldEls.Applied_Slab_ID.value);
           clear(info);
-          if (!r) { ['Trip_KM', 'Quantity', 'Day_Salary'].forEach((k) => show(k, false, false)); setLabel('Start_Time', 'In time', false); setLabel('Back_Time', 'Out time', false); return; }
+          if (!r) {
+            ['Quantity', 'Day_Salary'].forEach((k) => show(k, false, false));
+            setLabel('Start_Time', 'In time', false); setLabel('Back_Time', 'Out time', false);
+            if (autoNote) info.append(autoNote);
+            return;
+          }
           const banded = r.kmMax !== null || r.kmAbove !== null;
-          show('Trip_KM', banded, userChange);
-          setLabel('Trip_KM', r.kmMax !== null ? `Trip KM (up to ${r.kmMax})` : r.kmAbove !== null ? `Trip KM (above ${r.kmAbove})` : 'Trip KM', banded);
+          setLabel('Trip_KM', `Distance KM${kmAuto() ? ' (end − start)' : ''}${r.kmMax !== null ? ` – up to ${r.kmMax} for this rule` : r.kmAbove !== null ? ` – above ${r.kmAbove} for this rule` : ''}`, banded);
           setLabel('Start_Time', r.from ? `In time (${r.from} or later)` : 'In time', Boolean(r.from));
           setLabel('Back_Time', r.backAfter ? `Out time – back at factory (OT only if ${r.backAfter} or later)` : 'Out time', Boolean(r.backAfter));
           show('Quantity', !r.salary, userChange);
@@ -162,13 +205,41 @@ export async function render(outlet) {
           const paid = r.beyond !== null ? Math.max(0, qty - r.beyond) : qty;
           const amount = r.salary ? Number(fieldEls.Day_Salary.value) || 0 : (r.rate || 0) * paid;
           info.append(
+            autoNote || '',
             h('div', {}, h('b', {}, 'Rule: '), r.category, ' – ', rateText(r)),
             r.remarks ? h('div', { class: 's' }, r.remarks) : null,
             h('div', {}, h('b', {}, 'OT amount: '), amount ? money(amount) : '—',
               r.capped ? h('span', { class: 's' }, ` · counts towards the daily cap (${money(ruleSet.cap)} or one day salary, whichever is higher)`) : null),
             h('div', { class: 's' }, 'Saved as Pending until an approver approves it.'));
         };
-        fieldEls.Applied_Slab_ID.addEventListener('change', () => refresh(true));
+        // Distance = End KM − Start KM when both are typed (the box is then read-only).
+        const kmAuto = () => fieldEls.Start_KM.value !== '' && fieldEls.End_KM.value !== '';
+        const syncKm = () => {
+          if (kmAuto()) {
+            const d = Number(fieldEls.End_KM.value) - Number(fieldEls.Start_KM.value);
+            fieldEls.Trip_KM.value = d >= 0 ? String(Math.round(d * 10) / 10) : '';
+          }
+          fieldEls.Trip_KM.readOnly = kmAuto();
+        };
+        // OT rule picked automatically from the vehicle type (Bus / Auto-Car-GV / Tractor), in time and distance,
+        // until the user picks a rule themselves.
+        let ruleTouched = Boolean(record);
+        let autoNote = null;
+        const autoPick = () => {
+          syncKm();
+          if (ruleTouched) { refresh(false); return; }
+          const veh = vehicles.find((v) => v.Vehicle_ID === fieldEls.Vehicle_ID.value);
+          const km = fieldEls.Trip_KM.value === '' ? null : Number(fieldEls.Trip_KM.value);
+          const pick = suggestRule(rules, veh && veh.Vehicle_Type, fieldEls.Start_Time.value, km);
+          autoNote = pick.rule
+            ? h('div', { class: 'auto-rule' }, h('b', {}, 'Picked automatically: '), `${veh.Vehicle_Type} · in time ${fieldEls.Start_Time.value || '—'} · ${km !== null ? `${km} KM` : 'no KM'} – change the OT rule if needed.`)
+            : (pick.why ? h('div', { class: 's' }, pick.why) : null);
+          if (pick.rule && fieldEls.Applied_Slab_ID.value !== pick.rule.id) fieldEls.Applied_Slab_ID.value = pick.rule.id;
+          refresh(true);
+        };
+        ['Vehicle_ID', 'Start_Time'].forEach((k) => fieldEls[k].addEventListener('change', autoPick));
+        ['Start_KM', 'End_KM', 'Trip_KM', 'Start_Time'].forEach((k) => fieldEls[k].addEventListener('input', autoPick));
+        fieldEls.Applied_Slab_ID.addEventListener('change', () => { ruleTouched = true; autoNote = null; refresh(true); });
         for (const k of ['Quantity', 'Day_Salary']) fieldEls[k].addEventListener('input', () => refresh(false));
         if (!record) {
           fieldEls.Driver_ID.addEventListener('change', async () => {
@@ -177,12 +248,11 @@ export async function render(outlet) {
             const hint = await api.get(`/api/v1/overtime/hints?driver=${encodeURIComponent(id)}`).catch(() => null);
             if (!hint) return;
             if (!fieldEls.Vehicle_ID.value && hint.Vehicle_ID) fieldEls.Vehicle_ID.value = hint.Vehicle_ID;
-            if (!fieldEls.Applied_Slab_ID.value && hint.Applied_Slab_ID && ruleOf(hint.Applied_Slab_ID)) fieldEls.Applied_Slab_ID.value = hint.Applied_Slab_ID;
             if (!fieldEls.Day_Salary.value && hint.Day_Salary) fieldEls.Day_Salary.value = hint.Day_Salary;
-            refresh(false);
+            autoPick();
           });
         }
-        setTimeout(() => refresh(false), 0);
+        setTimeout(() => { syncKm(); if (record) refresh(false); else autoPick(); }, 0);
         return info;
       },
       note: record && record.Approval_Status === 'Rejected' ? `Rejected: ${record.Approval_Comment || 'no reason given'}. Saving the fix sends it for approval again.` : null,
@@ -210,7 +280,7 @@ export async function render(outlet) {
       const res = await api.get(`/api/v1/overtime?${qs({ export: '1', pageSize: 50000, page: 1 })}`, { full: true });
       const rows = res.data.map((r) => ({
         'OT No': r.OT_ID, 'OT Date': formatDate(r.OT_Date), 'Emp Id': r.Employee_ID, 'Driver Name': r.Driver_Name, 'Vehicle No': r.Vehicle_No,
-        'From Place': r.From_Location, 'To Place': r.To_Location, Purpose: r.Purpose_Conference_Name,
+        'Start KM': r.Start_KM ?? '', 'End KM': r.End_KM ?? '', Purpose: r.Purpose_Conference_Name,
         'In Time': r.Start_Time, 'Out Time': r.Back_Time, 'OT Rule': `${r.Applied_Slab_ID} – ${r.OT_Category}`, Amount: r.Calculated_OT_Amount,
       }));
       downloadCsv(`otms-overtime-${state.from || 'all'}-to-${state.to || 'all'}.csv`, COLS, rows);

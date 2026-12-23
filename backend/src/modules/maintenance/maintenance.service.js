@@ -196,7 +196,45 @@ function createMaintenanceService({ db, clock = () => new Date(), logger }) {
         .sort((a, b) => b.Maintenance_Date.localeCompare(a.Maintenance_Date) || String(b.Maintenance_ID).localeCompare(String(a.Maintenance_ID)));
       const v = mine.find((r) => r.Vendor_ID);
       const km = mine.find((r) => toNum(r.Odometer_KM));
-      return { Vendor_ID: v ? v.Vendor_ID : '', Vendor_Name: v ? v.Vendor_Name : '', lastKm: km ? toNum(km.Odometer_KM) : null, lastDate: mine[0] ? mine[0].Maintenance_Date : null };
+      // Highest KM recorded for the vehicle in trips (closing KM) or fuel fills (odometer), shown under the
+      // odometer box so an odometer typed lower than that stands out.
+      const [trips, fills] = await Promise.all([
+        db.repo('trips').findAll().catch(() => []),
+        db.repo('fuel').findAll().catch(() => []),
+      ]);
+      let maxKm = null;
+      const consider = (km, date, source) => {
+        const n = toNum(km);
+        if (n && (!maxKm || n > maxKm.km)) maxKm = { km: n, date: String(date || '').slice(0, 10), source };
+      };
+      trips.filter((t) => t.Vehicle_ID === vehicle).forEach((t) => consider(t.Closing_KM, t.Trip_Date, 'trip'));
+      fills.filter((f) => f.Vehicle_ID === vehicle).forEach((f) => consider(f.Odometer_KM, f.Transaction_Date, 'fuel fill'));
+      return {
+        Vendor_ID: v ? v.Vendor_ID : '', Vendor_Name: v ? v.Vendor_Name : '', lastKm: km ? toNum(km.Odometer_KM) : null,
+        lastDate: mine[0] ? mine[0].Maintenance_Date : null, maxKm,
+      };
+    },
+
+    /**
+     * Adds a vendor typed on the maintenance form to Vendor_Master (category Maintenance, Active) and returns it.
+     * A name already in the master (same letters, ignoring case, spaces and dots) returns that vendor instead.
+     */
+    async addVendor(name, ctx = {}) {
+      const clean = collapse(name).toUpperCase();
+      if (clean.length < 2) throw fieldError('Vendor_Name', 'must be at least 2 letters');
+      if (clean.length > 150) throw fieldError('Vendor_Name', 'is too long (150 letters at most)');
+      const key = (x) => collapse(x).toUpperCase().replace(/[\s.]+/g, '');
+      const vendors = db.repo('vendors');
+      const same = (await vendors.findAll()).find((x) => key(x.Vendor_Name) === key(clean));
+      if (same) return { ...same, existed: true };
+      const row = await vendors.insert({ Vendor_Name: clean, Vendor_Category: 'Maintenance', Status: 'Active' }, {
+        ...ctx,
+        guard: async (others) => {
+          const dup = others.find((x) => key(x.Vendor_Name) === key(clean));
+          if (dup) throw fieldError('Vendor_Name', `is already in the vendor master as ${dup.Vendor_ID}`);
+        },
+      });
+      return { ...row, existed: false };
     },
 
     async create(input, ctx = {}) {

@@ -114,6 +114,10 @@ function maintenanceRoutes({ service }) {
     res.json({ data: await service.relinkVendors({ dryRun: !(req.body && req.body.dryRun === false), ...metaOf(req) }) });
   });
   r.get('/hints', authorize('maintenance:read'), async (req, res) => { res.json({ data: await service.hints(req.query) }); });
+  // New vendor typed on the maintenance form → Vendor_Master (category Maintenance).
+  r.post('/vendors', authorize('maintenance:create'), async (req, res) => {
+    res.status(201).json({ data: await service.addVendor((req.body || {}).name, { userId: req.user.id, requestId: req.id }) });
+  });
   r.post('/', authorize('maintenance:create'), async (req, res) => { res.status(201).json({ data: await service.create(req.body, metaOf(req)) }); });
   r.patch('/:id', authorize('maintenance:update'), async (req, res) => {
     const body = req.body || {};

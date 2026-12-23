@@ -308,3 +308,17 @@ table.kv td.tone-good { color: var(--good); font-weight: 700; } table.kv td.tone
   @page { margin: 12mm; }
 }
 @media print { .print-sheet .tbl-tools { display: flex !important; } }
+/* Maintenance form: total bill amount, highest-KM note; "+ Add new" in searchable boxes */
+.bill-total { font-weight: 700; font-size: 14px; }
+.bill-total .amt { font-size: 19px; color: var(--ink); }
+.km-note { color: var(--brand-deep); font-weight: 600; }
+.combo-list li.create { color: var(--good); font-weight: 700; border-top: 1px solid var(--line); }
+/* Cleaning checks: tick boxes (ticked = OK) */
+.tick-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.tick-cell { display: grid; gap: 4px; align-content: start; }
+.tick-cell > label:first-child { font-weight: 700; font-size: 12.5px; }
+.tick-box { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; cursor: pointer; }
+input.ok-tick { width: 18px; height: 18px; accent-color: var(--good); cursor: pointer; }
+th.tick-col, td.tick-col { text-align: center; }
+th.tick-col .tick-box { flex-direction: column; gap: 2px; }
+.auto-rule { color: var(--good); }

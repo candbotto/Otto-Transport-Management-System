@@ -108,7 +108,7 @@ export async function render(outlet) {
         { key: 'Product_Type', label: 'Product', type: 'select', required: true, options: PRODUCTS, value: 'DIESEL' },
         { key: 'Quantity', label: 'Litres', type: 'number', step: '0.01', required: true },
         { key: 'Rate_Per_Unit', label: 'Rate per litre (₹)', type: 'number', step: '0.01', required: true },
-        { key: 'Total_Amount', label: 'Amount (₹)', type: 'number', step: '0.01', hint: 'Leave blank – worked out as rate × litres' },
+        { key: 'Total_Amount', label: 'Amount (₹)', type: 'number', step: '0.01', hint: 'Filled in as litres × rate – change it to match the bill if needed' },
         // Only vendors whose category is Fuel in the Vendor master.
         { key: 'Vendor_ID', label: 'Bunk', type: 'select', options: vendors.filter((v) => /fuel/i.test(v.Vendor_Category || '') && v.Status !== 'Inactive').map((v) => [v.Vendor_ID, v.Vendor_Name]), emptyLabel: '— Not in vendor master —', missingLabel: (r) => r.Bunk_Vendor_Name, hint: 'Fuel vendors from the Vendor master' },
         { key: 'Bunk_Vendor_Name', label: 'Bunk name (if not in the list)', upper: true, max: 100 },
@@ -121,11 +121,20 @@ export async function render(outlet) {
         const out = h('div', { class: 's' });
         const kmHint = h('div', { class: 's' });
         els.Odometer_KM.after(kmHint);
+        // The amount box shows litres × rate as they are typed and stays editable: once someone types in it,
+        // their amount is kept (the server accepts it when it is within ₹2 or 1% of litres × rate).
+        let amountTouched = Boolean(record);
+        els.Total_Amount.addEventListener('input', () => { amountTouched = els.Total_Amount.value !== ''; calc(); });
         const calc = () => {
           const q = Number(els.Quantity.value); const r = Number(els.Rate_Per_Unit.value);
-          out.textContent = q > 0 && r > 0 ? `Rate × litres = ${money(Math.round(q * r * 100) / 100)}` : '';
+          const worked = q > 0 && r > 0 ? Math.round(q * r * 100) / 100 : null;
+          if (worked !== null && !amountTouched) els.Total_Amount.value = worked.toFixed(2);
+          const typed = Number(els.Total_Amount.value);
+          out.textContent = worked === null ? ''
+            : amountTouched && typed && Math.abs(typed - worked) > 0.005 ? `Litres × rate = ${money(worked)} · amount typed ${money(typed)}` : `Litres × rate = ${money(worked)}`;
         };
-        els.Quantity.addEventListener('input', calc); els.Rate_Per_Unit.addEventListener('input', calc); calc();
+        const recalc = () => { if (record) amountTouched = false; calc(); };
+        els.Quantity.addEventListener('input', recalc); els.Rate_Per_Unit.addEventListener('input', recalc); calc();
         // The card field shows only for GVs; buses and other vehicles fill without a card.
         // Card number box: always shown next to the date. A bus or other non-GV vehicle greys it out
         // (they fill without a card); picking a card when a non-GV vehicle is chosen clears that vehicle.

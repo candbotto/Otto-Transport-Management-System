@@ -56,17 +56,36 @@ export function searchable(select, { placeholder = 'Type to search…', minOptio
     const q = norm(input.value);
     const current = select.selectedOptions[0];
     shown = rank(current && current.value !== '' && norm(current.textContent) === q ? '' : q);
+    // A box that allows adding (select.onCreate set by the form) offers the typed text as a new entry
+    // when nothing matches it exactly.
+    const typed = input.value.trim();
+    if (typeof select.onCreate === 'function' && typed.length >= 2 && !opts().some((o) => o.value !== '' && norm(o.textContent) === q)) {
+      shown.push({ create: true, text: typed });
+    }
     clear(box);
     if (!shown.length) box.appendChild(h('li', { class: 'empty' }, 'No match'));
     shown.forEach((o, i) => box.appendChild(h('li', {
-      role: 'option', class: i === active ? 'active' : '', 'aria-selected': String(i === active),
+      role: 'option', class: `${i === active ? 'active' : ''}${o.create ? ' create' : ''}`, 'aria-selected': String(i === active),
       onmousedown: (e) => { e.preventDefault(); choose(o); },
-    }, mark(o.textContent.trim(), q))));
+    }, o.create ? `+ Add “${o.text.toUpperCase()}” ${select.dataset.createLabel || 'as new'}` : mark(o.textContent.trim(), q))));
     box.hidden = false;
     input.setAttribute('aria-expanded', 'true');
   }
   function close() { box.hidden = true; active = -1; input.setAttribute('aria-expanded', 'false'); }
-  function choose(o) {
+  async function choose(o) {
+    if (o.create) {
+      close();
+      input.disabled = true;
+      try {
+        const made = await select.onCreate(o.text); // → { value, label } or null
+        if (made && made.value) {
+          if (![...select.options].some((x) => x.value === made.value)) select.appendChild(h('option', { value: made.value }, made.label));
+          select.value = made.value;
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      } finally { input.disabled = select.disabled; sync(); }
+      return;
+    }
     select.value = o.value;
     sync(); close();
     select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -79,7 +98,7 @@ export function searchable(select, { placeholder = 'Type to search…', minOptio
     const q = norm(input.value);
     if (!q) { if (select.value !== '') { select.value = ''; select.dispatchEvent(new Event('change', { bubbles: true })); } sync(); return; }
     const exact = opts().find((o) => o.value !== '' && norm(o.textContent) === q);
-    if (exact && exact.value !== select.value) choose(exact); else sync();
+    if (exact && exact.value !== select.value) choose(exact); else if (!input.disabled) sync();
   });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

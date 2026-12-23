@@ -25,6 +25,10 @@ const ENTRY_FIELDS = {
   Applied_Slab_ID: { type: 'text', required: true, upper: true, max: 20, requiredMessage: 'is required – pick the OT rule' },
   Quantity: { type: 'number', min: 1, max: 40 },
   Trip_KM: { type: 'number', min: 0, max: 3000 },
+  // Odometer at the start and end of the OT duty (23 Dec 2026, in place of From / To place on the form).
+  // When both are given, Trip_KM = End_KM − Start_KM.
+  Start_KM: { type: 'number', min: 0, max: 9999999 },
+  End_KM: { type: 'number', min: 0, max: 9999999 },
   Start_Time: { type: 'text', max: 5 },
   Back_Time: { type: 'text', max: 5 },
   Day_Salary: { type: 'number', min: 0, max: 20000 },
@@ -51,6 +55,8 @@ function createOvertimeService({ db, clock = () => new Date() }) {
     ...r,
     Quantity: toNum(r.Quantity),
     Trip_KM: toNum(r.Trip_KM),
+    Start_KM: toNum(r.Start_KM),
+    End_KM: toNum(r.End_KM),
     Start_Time: toTime24(r.Start_Time) || collapse(r.Start_Time),
     Back_Time: toTime24(r.Back_Time) || collapse(r.Back_Time),
     Day_Salary: toNum(r.Day_Salary),
@@ -70,6 +76,13 @@ function createOvertimeService({ db, clock = () => new Date() }) {
       else res.data[k] = t;
     }
     const m = { ...res.merged, ...res.data };
+    const sKm = toNum(m.Start_KM);
+    const eKm = toNum(m.End_KM);
+    if (sKm !== null && eKm !== null && collapse(m.Start_KM) !== '' && collapse(m.End_KM) !== '') {
+      if (eKm < sKm) errors.End_KM = 'cannot be less than the start KM';
+      else if (eKm - sKm > 3000) errors.End_KM = 'is more than 3,000 KM after the start KM – please check';
+      else { m.Trip_KM = round2(eKm - sKm); res.data.Trip_KM = m.Trip_KM; }
+    }
     const { map } = await loadSlabs();
     const slab = map.get(collapse(m.Applied_Slab_ID).toUpperCase());
     if (!slab) errors.Applied_Slab_ID = 'does not match a rule in OT_Slab_Master';

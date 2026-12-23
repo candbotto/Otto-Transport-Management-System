@@ -85,23 +85,22 @@ export async function render(outlet) {
   async function copyLast() {
     const last = await latestEntry('/api/v1/maintenance').catch(() => null);
     if (!last) { toast('No bill entered yet', 'warn'); return; }
-    openForm(null, { Vehicle_ID: last.Vehicle_ID, Vendor_ID: last.Vendor_ID, Vendor_Name: last.Vendor_ID ? '' : last.Vendor_Name, Work_Category: last.Work_Category, Driver_ID: last.Driver_ID, Bill_Date: last.Bill_Date });
+    openForm(null, { Vehicle_ID: last.Vehicle_ID, Vendor_ID: last.Vendor_ID, Work_Category: last.Work_Category, Driver_ID: last.Driver_ID, Bill_Date: last.Bill_Date });
   }
 
   function openForm(record, prefill) {
-    const rec = record ? { ...record, Vendor_Name: record.Vendor_ID ? '' : record.Vendor_Name, Driver_Name: record.Driver_ID ? '' : record.Driver_Name } : null;
+    const rec = record ? { ...record, Driver_Name: record.Driver_ID ? '' : record.Driver_Name } : null;
     entryForm({
       title: record ? record.Maintenance_ID : 'maintenance bill',
       record: rec,
       prefill,
-      sticky: ['Maintenance_Date', 'Bill_Date', 'Bill_No', 'Vendor_ID', 'Vendor_Name', 'Vehicle_ID'],
+      sticky: ['Maintenance_Date', 'Bill_Date', 'Bill_No', 'Vendor_ID', 'Vehicle_ID'],
       fields: [
         { key: 'Maintenance_Date', label: 'Entry date', type: 'date', required: true, value: todayIst() },
         { key: 'Bill_Date', label: 'Bill date', type: 'date' },
         { key: 'Bill_No', label: 'Bill no', upper: true, max: 40 },
         { key: 'Vehicle_ID', label: 'Vehicle no', type: 'select', required: true, options: vehicles.filter((v) => v.Status !== 'Inactive').map((v) => [v.Vehicle_ID, `${v.Vehicle_No}${v.Vehicle_Type ? ` · ${v.Vehicle_Type}` : ''}`]), missingLabel: (r) => r.Vehicle_No },
-        { key: 'Vendor_ID', label: 'Vendor', type: 'select', options: vendors.filter((v) => v.Status !== 'Inactive').map((v) => [v.Vendor_ID, v.Vendor_Name]), emptyLabel: '— Not in vendor master —', missingLabel: (r) => r.Vendor_Name },
-        { key: 'Vendor_Name', label: 'Vendor name (if not in the list)', upper: true, max: 100 },
+        { key: 'Vendor_ID', label: 'Vendor (type a new name to add it)', type: 'select', options: vendors.filter((v) => v.Status !== 'Inactive').map((v) => [v.Vendor_ID, v.Vendor_Name]), emptyLabel: '— Pick or type a vendor —', missingLabel: (r) => r.Vendor_Name },
         { key: 'Work_Category', label: 'Work category', list: WORK_CATEGORIES, max: 60 },
         { key: 'Odometer_KM', label: 'Odometer KM', type: 'number', step: '1' },
         { key: 'Work_Description', label: 'Work done', type: 'textarea', required: true, wide: true },
@@ -112,28 +111,39 @@ export async function render(outlet) {
         { key: 'Remarks', label: 'Remarks', type: 'textarea', wide: true },
       ],
       extra: (els) => {
-        const out = h('div', { class: 's' });
+        const out = h('div', { class: 'bill-total' });
         const calc = () => {
           const t = ['Spare_Amount', 'Labour_Amount', 'Other_Amount'].reduce((a, k) => a + (Number(els[k].value) || 0), 0);
-          out.textContent = t > 0 ? `Total = ${money(Math.round(t * 100) / 100)}` : '';
+          clear(out);
+          out.append(h('span', {}, 'Total bill amount = '), h('span', { class: 'amt' }, money(Math.round(t * 100) / 100)));
+        };
+        // A vendor not in the list: typing its name offers "+ Add …"; the server adds it to Vendor_Master.
+        els.Vendor_ID.dataset.createLabel = 'as a new vendor';
+        els.Vendor_ID.onCreate = async (name) => {
+          try {
+            const v = await api.post('/api/v1/maintenance/vendors', { name });
+            toast(v.existed ? `${v.Vendor_Name} is already in the vendor master – picked it` : `Added ${v.Vendor_Name} to the vendor master (${v.Vendor_ID})`);
+            return { value: v.Vendor_ID, label: v.Vendor_Name };
+          } catch (err) { toast(err.message, 'bad'); return null; }
         };
         ['Spare_Amount', 'Labour_Amount', 'Other_Amount'].forEach((k) => els[k].addEventListener('input', calc)); calc();
-        if (record) return out;
-        // Fill from past bills: the vehicle's last vendor and odometer.
-        const kmHint = h('div', { class: 's' });
+        // Under the odometer box: the highest KM entered for the vehicle in trips or fuel fills.
+        const kmHint = h('div', { class: 's km-note' });
         els.Odometer_KM.after(kmHint);
         const hint = async () => {
           if (!els.Vehicle_ID.value) { kmHint.textContent = ''; return; }
           const x = await api.get(`/api/v1/maintenance/hints?vehicle=${encodeURIComponent(els.Vehicle_ID.value)}`).catch(() => null);
           if (!x) return;
-          if (!els.Vendor_ID.value && !els.Vendor_Name.value && x.Vendor_ID) els.Vendor_ID.value = x.Vendor_ID;
-          kmHint.textContent = x.lastKm ? `Last bill odometer ${formatNumber(x.lastKm)} KM` : '';
+          if (!record && !els.Vendor_ID.value && x.Vendor_ID) els.Vendor_ID.value = x.Vendor_ID;
+          kmHint.textContent = x.maxKm
+            ? `Last highest KM: ${formatNumber(x.maxKm.km)} (${x.maxKm.source}, ${formatDate(x.maxKm.date)})`
+            : (x.lastKm ? `Last bill odometer ${formatNumber(x.lastKm)} KM` : 'No KM entered yet for this vehicle');
         };
         els.Vehicle_ID.addEventListener('change', hint);
         if (els.Vehicle_ID.value) hint();
         return out;
       },
-      note: 'Total = spares + labour + other. The bill date cannot be after the entry date.',
+      note: h('b', {}, 'Total = spares + labour + other. The bill date cannot be after the entry date.'),
       save: async (payload) => {
         const saved = record
           ? await api.patch(`/api/v1/maintenance/${encodeURIComponent(record.Maintenance_ID)}`, { expectedVersion: record.Version, ...payload })
