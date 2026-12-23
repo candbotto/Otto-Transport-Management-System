@@ -367,3 +367,13 @@ preview. Old binary .xls (Excel 97) must be saved as .xlsx first. Data Entry see
 - **Menu**: the module you are in is shown with an orange fill, bold dark text and a darker bar on the left.
 - **Copy last entry** button removed from Fuel, Maintenance, FASTag, Food allowance and Overtime (23 Dec 2026).
 - **Short dropdowns as buttons** (23 Dec 2026): any dropdown with 3 choices or fewer is shown as a row of buttons on every screen and form (core/segselect.js). The hidden <select> keeps the value and events; a list that grows past 3 turns back into a dropdown. Not applied inside tables, to type-to-search boxes, or to a select marked data-no-seg (e.g. the cleaning sheet "+ Add a vehicle not in trips").
+
+## Layout on every screen size (23 Dec 2026)
+- **Menu in the top bar**: logo · Dashboard · Daily entry · Expenses · Masters · Approvals · Reports · Admin ·
+  Refresh · your name (opens Change password / Sign out). The page uses the full width. Under 1,240 px the menu shows
+  names only; under 1,100 px (tablets, phones) it moves behind ☰ and slides in from the left (closes on a pick, a tap
+  outside or Esc).
+- **Phones / tablets**: nothing scrolls sideways; module tabs are one swipeable row; filters stack (search full width);
+  list buttons share a row; tables scroll inside their box; forms open full-screen in one column with Save / Cancel
+  fixed at the bottom; text boxes use 16 px so phones do not zoom in.
+- Security review findings (S1–S10) were reported to the owner on 23 Dec 2026; none applied yet (owner to decide).

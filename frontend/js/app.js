@@ -96,12 +96,32 @@ auth.onChange((user) => {
   wasSignedIn = Boolean(user);
 });
 
-$('toggle').addEventListener('click', () => {
-  const sb = $('sidebar');
-  sb.classList.toggle('collapsed');
-  $('toggle').setAttribute('aria-expanded', String(!sb.classList.contains('collapsed')));
-});
+// Menu: in the top bar on wide screens; on phones / small tablets ☰ slides it in over the page.
+function setDrawer(open) {
+  document.body.classList.toggle('nav-open', open);
+  $('nav-backdrop').hidden = !open;
+  $('toggle').setAttribute('aria-expanded', String(open));
+  $('toggle').setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+  if (open) { const first = document.querySelector('#nav .nav-btn.active') || document.querySelector('#nav .nav-btn'); if (first) first.focus(); }
+}
 $('toggle').prepend(icon('menu'));
+$('toggle').addEventListener('click', () => setDrawer(!document.body.classList.contains('nav-open')));
+$('nav-close').addEventListener('click', () => { setDrawer(false); $('toggle').focus(); });
+$('nav-backdrop').addEventListener('click', () => setDrawer(false));
+$('nav').addEventListener('click', (e) => { if (e.target.closest('.nav-btn')) setDrawer(false); });
+// Name button → Change password / Sign out.
+function setUserMenu(open) {
+  $('user-pop').hidden = !open;
+  $('user-btn').setAttribute('aria-expanded', String(open));
+}
+$('user-btn').addEventListener('click', (e) => { e.stopPropagation(); setUserMenu($('user-pop').hidden); });
+document.addEventListener('click', (e) => { if (!e.target.closest('.user-menu')) setUserMenu(false); });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (document.body.classList.contains('nav-open')) { setDrawer(false); $('toggle').focus(); }
+  if (!$('user-pop').hidden) { setUserMenu(false); $('user-btn').focus(); }
+});
+window.addEventListener('hashchange', () => { setDrawer(false); setUserMenu(false); });
 // Refresh (every screen): ask the server to re-read the sheet, then reload the current screen.
 // Dropdowns with 3 choices or fewer become buttons, on every screen and in every form.
 watchSelects(document.body);
@@ -118,9 +138,9 @@ $('btn-refresh').addEventListener('click', async () => {
   } finally { btn.disabled = false; btn.classList.remove('spinning'); }
 });
 $('btn-password').prepend(icon('key'));
-$('btn-password').addEventListener('click', () => { window.location.hash = '#/account/password'; });
+$('btn-password').addEventListener('click', () => { setUserMenu(false); window.location.hash = '#/account/password'; });
 $('btn-logout').prepend(icon('logout'));
-$('btn-logout').addEventListener('click', async () => { wasSignedIn = false; await auth.logout(); showLogin('You have signed out.'); });
+$('btn-logout').addEventListener('click', async () => { setUserMenu(false); wasSignedIn = false; await auth.logout(); showLogin('You have signed out.'); });
 
 /** Shown while the first request is in flight (a sleeping server can take a minute to wake). */
 function showConnecting() {

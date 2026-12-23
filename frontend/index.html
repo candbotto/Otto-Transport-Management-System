@@ -20,12 +20,29 @@
   <!-- Sign-in screen -->
   <div id="login-view"></div>
 
-  <!-- App shell -->
+  <!-- App shell: the menu sits in the top bar (desktop / laptop); on phones and small tablets it opens from ☰. -->
   <div id="shell" class="hidden">
-    <aside id="sidebar" aria-label="Main menu">
-      <button id="toggle" class="nav-btn" type="button" aria-label="Collapse or expand menu" aria-expanded="true" aria-controls="nav"><span>Menu</span></button>
-      <nav id="nav"></nav>
-    </aside>
+    <header id="topbar">
+      <button id="toggle" class="icon-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar"></button>
+      <a class="brand" href="#/dashboard" title="Dashboard"><img src="assets/img/otto-logo.png" alt=""><span>OTMS</span></a>
+      <aside id="sidebar" aria-label="Main menu">
+        <div class="drawer-head"><b>Menu</b><button id="nav-close" class="icon-btn" type="button" aria-label="Close menu">✕</button></div>
+        <nav id="nav"></nav>
+      </aside>
+      <div class="top-actions">
+        <button id="btn-refresh" class="btn small" type="button" title="Reload this screen with the latest data from the sheet"><span>Refresh</span></button>
+        <div class="user-menu">
+          <button id="user-btn" class="btn small" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="user-pop">
+            <span class="who"><b id="user-name"></b><small id="user-role"></small></span>
+          </button>
+          <div id="user-pop" class="user-pop" hidden>
+            <button id="btn-password" class="btn small" type="button"><span>Change password</span></button>
+            <button id="btn-logout" class="btn small" type="button"><span>Sign out</span></button>
+          </div>
+        </div>
+      </div>
+    </header>
+    <div id="nav-backdrop" hidden></div>
 
     <main>
       <div class="masthead" id="app-masthead">
@@ -34,15 +51,6 @@
         <img class="logo-r" src="assets/img/cb-logo.jpg" alt="C&amp;B Consulting &amp; Beyond">
       </div>
       <h1 class="report-title" id="page-title">Transport Management System</h1>
-
-      <header class="user-bar">
-        <span class="who">Signed in as <b id="user-name"></b> · <span id="user-role"></span></span>
-        <span class="grow"></span>
-        <button id="btn-refresh" class="btn small" type="button" title="Reload this screen with the latest data from the sheet"><span>Refresh</span></button>
-        <button id="btn-password" class="btn small" type="button"><span>Change password</span></button>
-        <button id="btn-logout" class="btn small" type="button"><span>Sign out</span></button>
-      </header>
-
       <section id="view" aria-live="polite"></section>
     </main>
   </div>
