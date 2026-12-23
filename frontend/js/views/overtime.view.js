@@ -86,14 +86,14 @@ export async function render(outlet) {
     if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 13, class: 'empty' }, 'No overtime matches these filters.')));
     for (const r of res.data) {
       const editable = r.Approval_Status !== 'Approved';
-      tbody.appendChild(h('tr', {},
-        h('td', { class: 'nowrap' }, formatDate(r.OT_Date), h('div', { class: 's' }, r.OT_ID)),
+      tbody.appendChild(h('tr', { title: `${r.OT_ID} · ${r.Applied_Slab_ID} ${r.OT_Category}${detailOf(r) ? ` · ${detailOf(r)}` : ''}` },
+        h('td', { class: 'nowrap' }, formatDate(r.OT_Date)),
         h('td', {}, r.Employee_ID || h('span', { class: 's' }, '—')),
         h('td', {}, h('b', {}, r.Driver_Name)),
         h('td', { class: 'nowrap' }, r.Vehicle_No),
         h('td', {}, r.From_Location || '—'),
         h('td', {}, r.To_Location || '—'),
-        h('td', {}, r.Purpose_Conference_Name || '', h('div', { class: 's', title: r.OT_Category }, `${r.Applied_Slab_ID}${detailOf(r) ? ` · ${detailOf(r)}` : ''}`), r.Remarks ? h('div', { class: 's' }, r.Remarks) : null),
+        h('td', {}, r.Purpose_Conference_Name || '—'),
         h('td', { class: 'nowrap' }, r.Start_Time || '—'),
         h('td', { class: 'nowrap' }, r.Back_Time || '—'),
         h('td', { class: 'num' }, money(r.Calculated_OT_Amount)),
