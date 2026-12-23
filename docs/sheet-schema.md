@@ -361,7 +361,7 @@ preview. Old binary .xls (Excel 97) must be saved as .xlsx first. Data Entry see
   capitals, category **Fuel**, Active. A name already there as a Fuel vendor is picked; a name already there with
   another category is refused with a message to change its category in Masters › Vendors. The Bunk and the
   maintenance Vendor boxes are always typeable. Both use the shared `expense.vendors.js` helper.
-- **Food allowance › Add entry** (23 Dec 2026): Allowance type is three buttons – **Food · Petrol · Others** (new
+- **Food allowance › Add entry** (23 Dec 2026): Allowance type is four buttons – **Food · Petrol · Sunday Halt · Others** (new
   entries start on Food). Others shows an optional box for what it was; blank is saved as "Others". Older typed types
   open as Others with their text. Stored in `Allocation_Type` as before.
 - **Menu**: the module you are in is shown with an orange fill, bold dark text and a darker bar on the left.

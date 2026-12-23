@@ -103,9 +103,9 @@ export async function render(outlet) {
       activeVehicles.map((v) => h('option', { value: v.Vehicle_ID, selected: src.Vehicle_ID === v.Vehicle_ID }, v.Vehicle_No)));
     if (src.Vehicle_ID && !activeVehicles.some((v) => v.Vehicle_ID === src.Vehicle_ID)) veh.appendChild(h('option', { value: src.Vehicle_ID, selected: true }, `${src.Vehicle_No} (inactive)`));
     const purpose = h('input', { id: 'f-purpose', maxlength: 120, value: src.Purpose_Of_Work || '', placeholder: 'Route or work, e.g. Avadi route, Kanchipuram OT' });
-    // Allowance type: buttons Food · Petrol · Others (new entries start on Food). "Others" opens a box for what it
+    // Allowance type: buttons Food · Petrol · Sunday Halt · Others (new entries start on Food). "Others" opens a box for what it
     // was; left blank it is saved as "Others". An older typed type (e.g. "Breakfast") opens as Others with its text.
-    const TYPES = ['Food', 'Petrol', 'Others'];
+    const TYPES = ['Food', 'Petrol', 'Sunday Halt', 'Others'];
     const startType = src.Allocation_Type === undefined || src.Allocation_Type === null || src.Allocation_Type === ''
       ? (editing ? '' : 'Food') : String(src.Allocation_Type);
     let chosen = TYPES.find((t) => t.toLowerCase() === startType.toLowerCase()) || (startType ? 'Others' : '');
