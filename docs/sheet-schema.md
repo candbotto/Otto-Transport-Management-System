@@ -309,3 +309,14 @@ the driver-days cut by the cap. CSV and print.
 ### Admin › Audit log (Super Admin, Admin, Manager)
 Read-only view of `Audit_Log`: filters by date, module, user and action; changed fields shown as before → after;
 Details shows the full record before and after.
+
+## Fuel cards (23 Dec 2026)
+Owner's rules: fuel cards are **pool cards for GV outstation trips**. Any active card can be used by any GV;
+buses and every other vehicle type fill without a card (the server refuses a card on a non-GV fill, and the
+form shows the card field only for GVs). The vehicle number in `Fuel_Card_Master` is just what is printed on the
+card (10 of the 15 cards carry bus numbers) and is not checked. The outstation trip is not checked either.
+Reports › Fuel lists card fills per card with the GVs that used it.
+
+The 15 cards typed into `Fuel_Card_Master` on 23 Dec 2026 were completed so OTMS can read them: Card_ID
+FCD-0001…0015, Vehicle_ID matched from the vehicle number, system columns (Created/Updated by CARD-SETUP,
+Is_Deleted FALSE, Version 1). New cards should be added from Masters › Fuel cards, which fills these itself.

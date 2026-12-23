@@ -139,7 +139,11 @@ export async function renderFuel(outlet) {
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Fuel by vehicle'),
           h('button', { class: 'btn', onclick: () => downloadCsv('otms-fuel-by-vehicle.csv', ['Vehicle_No', 'Vehicle_Type', 'Fuel_Type', 'fuelFills', 'fuelLitres', 'fuelAmount', 'amount', 'share'], list) }, 'Export CSV')),
         veh,
-        h('div', { class: 'two-cards' }, h('div', { class: 'card' }, h('h2', {}, 'Every month', h('small', {}, ' all dates')), months), h('div', { class: 'card' }, h('h2', {}, 'Bunk-wise expense'), bunks))];
+        h('div', { class: 'two-cards' }, h('div', { class: 'card' }, h('h2', {}, 'Every month', h('small', {}, ' all dates')), months), h('div', { class: 'card' }, h('h2', {}, 'Bunk-wise expense'), bunks)),
+        h('h2', { class: 'sec-title' }, 'Fuel card fills', h('small', {}, ' GV outstation trips – pool cards')),
+        table([['Card'], ['Fills', 1], ['Litres', 1], ['Amount', 1], ['GVs that used it']],
+          (r.byCard || []).map((c) => h('tr', {}, td(h('b', {}, c.card)), td(formatNumber(c.fills), true), td(formatNumber(c.litres), true), td(money(c.amount), true), td(c.vehicles.join(', ')))),
+          (r.byCard || []).length ? h('tr', { class: 'total' }, td('Total'), td(formatNumber(r.byCard.reduce((a, c) => a + c.fills, 0)), true), td(formatNumber(r2(r.byCard.reduce((a, c) => a + c.litres, 0))), true), td(money(r2(r.byCard.reduce((a, c) => a + c.amount, 0))), true), td('')) : null)];
     },
   });
 }

@@ -40,6 +40,8 @@ const MAX_LITRES = 500;
 const PRODUCT_TYPES = ['DIESEL', 'PETROL', 'ADBLUE', 'COOLANT', 'OIL', 'DISTILLED WATER', 'LPG'];
 
 /** Fields of the Add entry / Edit form. */
+const isGv = (type) => /^g\.?\s*v$|goods/i.test(collapse(type));
+
 const ENTRY_FIELDS = {
   Transaction_Date: { type: 'date', required: true },
   Vehicle_ID: { type: 'ref', entity: 'vehicles', required: true, snapshot: { Vehicle_No: 'Vehicle_No', Vehicle_Type: 'Vehicle_Type' } },
@@ -163,6 +165,16 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
       const v = await db.repo('vendors').findById(res.data.Vendor_ID);
       if (!v || !/fuel/i.test(v.Vendor_Category || '')) throw fieldError('Vendor_ID', 'must be a vendor with category Fuel');
     }
+    // Fuel cards are pool cards for GV outstation trips (owner, 23 Dec 2026): any active card, GVs only.
+    // The vehicle number in Fuel_Card_Master is only what is printed on the card. Checked when the card
+    // or the vehicle changes, so editing an old fill does not trip over it.
+    if (m.Fuel_Card_ID && (res.data.Fuel_Card_ID !== undefined || res.data.Vehicle_ID !== undefined)) {
+      const veh = await db.repo('vehicles').findById(m.Vehicle_ID);
+      const type = collapse(veh && veh.Vehicle_Type);
+      if (!isGv(type)) throw fieldError('Fuel_Card_ID', `is only for GVs (outstation trips) – ${type ? `this is a ${type}` : 'this vehicle has no type'}; fill without a card`);
+      const card = await db.repo('fuelCards').findById(m.Fuel_Card_ID);
+      if (!card || /inactive/i.test(card.Status || '')) throw fieldError('Fuel_Card_ID', 'is not an active fuel card');
+    }
     const rate = toNum(m.Rate_Per_Unit);
     const qty = toNum(m.Quantity);
     const sent = toNum(input.Total_Amount);
@@ -268,6 +280,19 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
       }
       const byBunk = [...bunkMap.values()].map((g) => ({ ...g, litres: round2(g.litres), amount: round2(g.amount) })).sort((a, b) => b.amount - a.amount);
 
+      // Fuel-card fills (filtered period): per card, with the GVs that used it.
+      const cardRefs = rows.some((r) => r.Fuel_Card_ID)
+        ? new Map((await db.repo('fuelCards').findAll().catch(() => [])).map((c) => [c.Card_ID, c.Card_Reference || c.Card_ID]))
+        : new Map();
+      const cardMap = new Map();
+      for (const r of rows) {
+        if (!r.Fuel_Card_ID) continue;
+        if (!cardMap.has(r.Fuel_Card_ID)) cardMap.set(r.Fuel_Card_ID, { Card_ID: r.Fuel_Card_ID, card: cardRefs.get(r.Fuel_Card_ID) || r.Fuel_Card_ID, fills: 0, litres: 0, amount: 0, vehicles: new Set() });
+        const g = cardMap.get(r.Fuel_Card_ID);
+        g.fills += 1; g.litres += toNum(r.Quantity) || 0; g.amount += amount(r); if (r.Vehicle_No) g.vehicles.add(r.Vehicle_No);
+      }
+      const byCard = [...cardMap.values()].map((g) => ({ ...g, litres: round2(g.litres), amount: round2(g.amount), vehicles: [...g.vehicles].sort() })).sort((a, b) => b.amount - a.amount);
+
       // Fuel by vehicle (vehicle-master vehicles): fuel type, fuel litres (diesel/petrol/LPG),
       // litres of AdBlue, coolant, oil and distilled water, overall expense of all products and its share.
       const fuelTypeOf = new Map(masterVehicles.map((v) => [v.Vehicle_ID, collapse(v.Fuel_Type).toUpperCase()]));
@@ -309,7 +334,7 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
         return out;
       }).sort((a, b) => b.amount - a.amount);
 
-      return { ...paginate(rows, query), summary: { ...summary, vehicleTypes }, byVehicle: list, fuelByVehicle, outside: vehicles.outside, byProduct, byMonth, byBunk, latestDate };
+      return { ...paginate(rows, query), summary: { ...summary, vehicleTypes }, byVehicle: list, fuelByVehicle, outside: vehicles.outside, byProduct, byMonth, byBunk, byCard, latestDate };
     },
 
     PRODUCT_TYPES,

@@ -14,6 +14,8 @@ export async function render(outlet) {
     api.get('/api/v1/vendors').catch(() => []), api.get('/api/v1/fuel-cards').catch(() => []),
   ]);
   const state = { from: monthStart(), to: todayIst(), vehicle: '', vtype: '', product: '', scope: 'all', q: '', page: 1 };
+  const cardRef = (id) => (cards.find((c) => c.Card_ID === id) || {}).Card_Reference || id;
+  const isGv = (type) => /^g\.?\s*v$|goods/i.test(String(type || '').trim());
 
   const change = (key) => (e) => { state[key] = e.target.value.trim(); state.page = 1; load(); };
   let t;
@@ -66,7 +68,7 @@ export async function render(outlet) {
         h('td', { class: 'nowrap' }, formatDate(r.Transaction_Date)),
         h('td', { class: 'nowrap' }, h('b', {}, r.Vehicle_No)),
         h('td', {}, r.Vehicle_Type || h('span', { class: 's' }, '—')),
-        h('td', {}, r.Bunk_Vendor_Name),
+        h('td', {}, r.Bunk_Vendor_Name, r.Fuel_Card_ID ? h('div', { class: 's' }, `Card ${cardRef(r.Fuel_Card_ID)}`) : null),
         h('td', {}, r.Product_Type),
         h('td', { class: 'num' }, r.Quantity === '' ? '' : formatNumber(r.Quantity)),
         h('td', { class: 'num' }, r.Rate_Per_Unit === '' ? '' : formatNumber(r.Rate_Per_Unit)),
@@ -110,7 +112,8 @@ export async function render(outlet) {
         { key: 'Driver_ID', label: 'Driver', type: 'select', options: drivers.map((d) => [d.Driver_ID, d.Driver_Name]), missingLabel: (r) => r.Driver_Name },
         { key: 'Odometer_KM', label: 'Odometer KM', type: 'number', step: '1', required: !record, hint: '' },
         { key: 'Invoice_Receipt_No', label: 'Bill no', max: 40 },
-        { key: 'Fuel_Card_ID', label: 'Fuel card', type: 'select', options: cards.map((c) => [c.Card_ID, `${c.Card_Reference || c.Card_ID}${c.Vehicle_No ? ` · ${c.Vehicle_No}` : ''}`]) },
+        // Pool cards, GVs only (outstation trips). The vehicle printed on a card does not matter.
+        { key: 'Fuel_Card_ID', label: 'Fuel card (GV outstation trips)', type: 'select', options: cards.filter((c) => c.Status !== 'Inactive').map((c) => [c.Card_ID, c.Card_Reference || c.Card_ID]), emptyLabel: '— No card —', missingLabel: (r) => cardRef(r.Fuel_Card_ID) },
         { key: 'Remarks', label: 'Remarks', type: 'textarea', wide: true },
       ],
       extra: (els) => {
@@ -122,6 +125,15 @@ export async function render(outlet) {
           out.textContent = q > 0 && r > 0 ? `Rate × litres = ${money(Math.round(q * r * 100) / 100)}` : '';
         };
         els.Quantity.addEventListener('input', calc); els.Rate_Per_Unit.addEventListener('input', calc); calc();
+        // The card field shows only for GVs; buses and other vehicles fill without a card.
+        const cardField = els.Fuel_Card_ID.closest('.field');
+        const syncCard = () => {
+          const gv = isGv((vehicles.find((v) => v.Vehicle_ID === els.Vehicle_ID.value) || {}).Vehicle_Type);
+          cardField.hidden = !gv;
+          if (!gv && els.Fuel_Card_ID.value) { els.Fuel_Card_ID.value = ''; els.Fuel_Card_ID.dispatchEvent(new Event('change')); }
+        };
+        els.Vehicle_ID.addEventListener('change', syncCard);
+        setTimeout(syncCard, 0);
         if (record) return out;
         // Fill from past fills: vehicle → usual bunk, driver, last KM; bunk + product → latest rate.
         let rateTouched = Boolean(els.Rate_Per_Unit.value);
@@ -167,7 +179,7 @@ export async function render(outlet) {
     try {
       const res = await api.get(`/api/v1/fuel?${qs({ export: '1', pageSize: 50000, page: 1 })}`, { full: true });
       downloadCsv(`otms-fuel-${state.from || 'all'}-to-${state.to || todayIst()}.csv`, ['Fuel_ID', 'Transaction_Date', 'Vehicle_ID', 'Vehicle_No', 'Vehicle_Type', 'Vendor_ID', 'Bunk_Vendor_Name',
-        'Product_Type', 'Quantity', 'Rate_Per_Unit', 'Total_Amount', 'Odometer_KM', 'Invoice_Receipt_No', 'Remarks'], res.data);
+        'Product_Type', 'Quantity', 'Rate_Per_Unit', 'Total_Amount', 'Odometer_KM', 'Invoice_Receipt_No', 'Fuel_Card', 'Remarks'], res.data.map((r) => ({ ...r, Fuel_Card: r.Fuel_Card_ID ? cardRef(r.Fuel_Card_ID) : '' })));
     } catch (err) { toast(err.message, 'bad'); } finally { btn.disabled = false; }
   }
 

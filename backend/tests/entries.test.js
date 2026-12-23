@@ -19,10 +19,12 @@ const fields = (e) => (e.details && e.details.fields) || {};
 function setup() {
   const sheets = createFakeSheets({
     Counters: [getTab('counters').columns], Audit_Log: [getTab('auditLog').columns],
-    Vehicle_Master: [W('vehicles'), row('vehicles', { Vehicle_ID: 'VEH-9001', Vehicle_No: 'TEST 09 AB 0001', Vehicle_Type: 'Bus' })],
+    Vehicle_Master: [W('vehicles'), row('vehicles', { Vehicle_ID: 'VEH-9001', Vehicle_No: 'TEST 09 AB 0001', Vehicle_Type: 'Bus' }),
+      row('vehicles', { Vehicle_ID: 'VEH-9002', Vehicle_No: 'TEST 09 AB 0002', Vehicle_Type: 'Gv' }), row('vehicles', { Vehicle_ID: 'VEH-9003', Vehicle_No: 'TEST 09 AB 0003', Vehicle_Type: 'Car' })],
     Driver_Master: [W('drivers'), row('drivers', { Driver_ID: 'DRV-9001', Driver_Name: 'TESTDRIVER ONE' })],
     Vendor_Master: [W('vendors'), row('vendors', { Vendor_ID: 'VEN-9001', Vendor_Name: 'TEST BUNK', Vendor_Category: 'Fuel' }), row('vendors', { Vendor_ID: 'VEN-9002', Vendor_Name: 'TEST GARAGE', Vendor_Category: 'Maintenance' })],
-    Fuel_Card_Master: [W('fuelCards')],
+    Fuel_Card_Master: [W('fuelCards'), row('fuelCards', { Card_ID: 'FCD-9001', Card_Reference: 'TESTCARD01', Vehicle_ID: 'VEH-9001', Vehicle_No: 'TEST 09 AB 0001', Status: 'Active' }),
+      row('fuelCards', { Card_ID: 'FCD-9002', Card_Reference: 'TESTCARD02', Status: 'Inactive' })],
     Fuel_Transactions: [W('fuel')], Maintenance_Transactions: [W('maintenance')], FASTag_Transactions: [W('fastag')],
   });
   const db = createDb({ client: sheets, clock: () => NOW });
@@ -94,4 +96,21 @@ test('hints: fuel rate from the bunk, usual bunk and last KM; maintenance last v
   assert.equal((await fuel.hints({ vendor: 'VEN-9001', product: 'PETROL' })).rate, undefined);
   await mnt.create({ Maintenance_Date: '2026-12-11', Vehicle_ID: 'VEH-9001', Vendor_ID: 'VEN-9001', Work_Description: 'Test', Labour_Amount: 100, Odometer_KM: 15100 }, ctx);
   assert.deepEqual(await mnt.hints({ vehicle: 'VEH-9001' }), { Vendor_ID: 'VEN-9001', Vendor_Name: 'TEST BUNK', lastKm: 15100, lastDate: '2026-12-11' });
+});
+
+test('fuel cards: pool cards for GVs only, active cards only, totals per card', async () => {
+  const { fuel } = setup();
+  const base = { Transaction_Date: '2026-12-20', Vendor_ID: 'VEN-9001', Product_Type: 'Diesel', Quantity: 40, Rate_Per_Unit: 90, Odometer_KM: 5000 };
+  // the card is printed with a bus number, but any GV may use it (pool card)
+  const f = await fuel.create({ ...base, Vehicle_ID: 'VEH-9002', Fuel_Card_ID: 'FCD-9001', Invoice_Receipt_No: 'c1' }, ctx);
+  assert.equal(f.Fuel_Card_ID, 'FCD-9001');
+  await assert.rejects(fuel.create({ ...base, Vehicle_ID: 'VEH-9001', Fuel_Card_ID: 'FCD-9001', Invoice_Receipt_No: 'c2' }, ctx), (e) => /only for GVs.*Bus/.test(fields(e).Fuel_Card_ID || ''));
+  await assert.rejects(fuel.create({ ...base, Vehicle_ID: 'VEH-9003', Fuel_Card_ID: 'FCD-9001', Invoice_Receipt_No: 'c3' }, ctx), (e) => /only for GVs.*Car/.test(fields(e).Fuel_Card_ID || ''));
+  await assert.rejects(fuel.create({ ...base, Vehicle_ID: 'VEH-9002', Fuel_Card_ID: 'FCD-9002', Invoice_Receipt_No: 'c4' }, ctx), (e) => /active/.test(fields(e).Fuel_Card_ID || ''));
+  // moving a card fill to a bus is refused too
+  await assert.rejects(fuel.update(f.Fuel_ID, { Vehicle_ID: 'VEH-9001', expectedVersion: 1 }, ctx), (e) => Boolean(fields(e).Fuel_Card_ID));
+  // buses still fill without a card
+  await fuel.create({ ...base, Vehicle_ID: 'VEH-9001', Invoice_Receipt_No: 'c5' }, ctx);
+  const res = await fuel.list({ from: '2026-12-01', to: '2026-12-31' });
+  assert.deepEqual(res.byCard.map((c) => [c.card, c.fills, c.litres, c.amount, c.vehicles.join()]), [['TESTCARD01', 1, 40, 3600, 'TEST 09 AB 0002']]);
 });
