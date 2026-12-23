@@ -103,7 +103,21 @@ export async function render(outlet) {
       activeVehicles.map((v) => h('option', { value: v.Vehicle_ID, selected: src.Vehicle_ID === v.Vehicle_ID }, v.Vehicle_No)));
     if (src.Vehicle_ID && !activeVehicles.some((v) => v.Vehicle_ID === src.Vehicle_ID)) veh.appendChild(h('option', { value: src.Vehicle_ID, selected: true }, `${src.Vehicle_No} (inactive)`));
     const purpose = h('input', { id: 'f-purpose', maxlength: 120, value: src.Purpose_Of_Work || '', placeholder: 'Route or work, e.g. Avadi route, Kanchipuram OT' });
-    const type = h('input', { id: 'f-type', maxlength: 40, value: src.Allocation_Type || '', placeholder: 'e.g. Breakfast, Lunch, OT' });
+    // Allowance type: buttons Food · Petrol · Others (new entries start on Food). "Others" opens a box for what it
+    // was; left blank it is saved as "Others". An older typed type (e.g. "Breakfast") opens as Others with its text.
+    const TYPES = ['Food', 'Petrol', 'Others'];
+    const startType = src.Allocation_Type === undefined || src.Allocation_Type === null || src.Allocation_Type === ''
+      ? (editing ? '' : 'Food') : String(src.Allocation_Type);
+    let chosen = TYPES.find((t) => t.toLowerCase() === startType.toLowerCase()) || (startType ? 'Others' : '');
+    const otherText = h('input', { id: 'f-type-other', maxlength: 40, placeholder: 'What was it? (optional)', value: chosen === 'Others' && startType.toLowerCase() !== 'others' ? startType : '' });
+    const typeBtns = TYPES.map((t) => h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': 'false', onclick: () => { chosen = t; syncType(); if (t === 'Others') otherText.focus(); } }, t));
+    function syncType() {
+      typeBtns.forEach((b, i) => { const on = TYPES[i] === chosen; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+      otherText.hidden = chosen !== 'Others';
+    }
+    const type = h('div', { id: 'f-type', class: 'seg-wrap' }, h('div', { class: 'seg', role: 'group', 'aria-label': 'Allowance type' }, typeBtns), otherText);
+    Object.defineProperty(type, 'value', { get() { return chosen === 'Others' ? (otherText.value.trim() || 'Others') : chosen; } });
+    syncType();
     const amount = h('input', { id: 'f-amt', type: 'number', min: 1, step: '0.01', inputmode: 'decimal', value: src.Allowance_Amount ?? '' });
     const remarks = h('textarea', { id: 'f-rem', rows: 2, maxlength: 500 }, src.Remarks || '');
     // Fill from what is already entered: driver → emp no; driver + date → vehicle and route from that day's trip; last amount.
@@ -139,7 +153,7 @@ export async function render(outlet) {
       field('Employee_No', 'Employee no', emp, false, h('div', { class: 's' }, 'Filled from the Driver master when you pick a driver; type it only for "Other".')),
       field('Vehicle_ID', 'Vehicle', veh, false, h('div', { class: 's' }, 'Needed for the vehicle-wise report.')),
       field('Purpose_Of_Work', 'Purpose / route', purpose),
-      field('Allocation_Type', 'Allowance type', type),
+      field('Allocation_Type', 'Allowance type', type, true),
       h('div', { class: 'wide' }, field('Remarks', 'Remarks', remarks)),
       h('div', { class: 'wide' }, hintLine),
       h('p', { class: 'note wide' }, 'No duplicates: the same driver, date, purpose and amount cannot be entered twice.')),
