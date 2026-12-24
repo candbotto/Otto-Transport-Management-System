@@ -11,6 +11,7 @@ const {
 const { createVendorMatcher } = require('./vendorMatch');
 const { buildEntry, DuplicateEntryError, fieldError } = require('../expenses/expense.entry');
 const { addVendor } = require('../expenses/expense.vendors');
+const { keepRows } = require('../../db/remember');
 
 const WORK_CATEGORIES = ['Service', 'Spares', 'Tyres', 'Battery', 'Body work', 'Electrical', 'Hydraulic', 'Engine', 'Brakes', 'AC', 'Other'];
 /** Fields of the Add entry / Edit form. Maintenance_Date is the entry date; Bill_Date is the date on the bill. */
@@ -123,7 +124,7 @@ function createMaintenanceService({ db, clock = () => new Date(), logger }) {
       const masterVehicles = await db.repo('vehicles').findAll();
       const typeOf = new Map(masterVehicles.map((v) => [v.Vehicle_ID, collapse(v.Vehicle_Type)]));
       const vehicleTypes = [...new Set(masterVehicles.map((v) => collapse(v.Vehicle_Type)).filter(Boolean))].sort();
-      const all = (await repo.findAll()).map(present).map((r) => ({ ...r, Vehicle_Type: typeOf.get(r.Vehicle_ID) || '' }));
+      const all = await keepRows(db, 'maintenance', async () => (await repo.findAll()).map(present).map((r) => ({ ...r, Vehicle_Type: typeOf.get(r.Vehicle_ID) || '' })));
       const latestDate = all.reduce((m, r) => (r.Maintenance_Date > m ? r.Maintenance_Date : m), '');
       const keep = (r, ignoreDates) => {
         if (!ignoreDates && from && r.Maintenance_Date < from) return false;

@@ -145,3 +145,97 @@ test('cache: least recently used copies are dropped first when memory is high', 
   assert.equal(c.get('d'), 4);
   assert.equal(c.get('a'), 1);
 });
+
+// ---- speed: compressed replies, kept results, shared read-only rows ----
+const zlib = require('zlib');
+const { compressReplies } = require('../src/middleware/compress');
+const { remember, keepRows } = require('../src/db/remember');
+
+function mockRes() {
+  const headers = {};
+  const res = {
+    statusCode: 200, sent: null,
+    getHeader: (k) => headers[k.toLowerCase()], setHeader: (k, v) => { headers[k.toLowerCase()] = v; },
+    type: (t) => { headers['content-type'] = t; return res; }, vary: (v) => { headers.vary = v; },
+    send: (b) => { res.sent = b; return res; }, headers,
+  };
+  return res;
+}
+const until = (f) => new Promise((resolve) => { const t = setInterval(() => { if (f()) { clearInterval(t); resolve(); } }, 2); });
+
+test('compression: big replies are gzipped and unpack to the same text; small ones and non-gzip browsers are untouched', async () => {
+  const mw = compressReplies();
+  const big = JSON.stringify({ data: Array.from({ length: 200 }, (_, i) => ({ id: i, text: 'same text again' })) });
+  const res = mockRes(); res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  mw({ headers: { 'accept-encoding': 'gzip, deflate, br' }, method: 'GET' }, res, () => {});
+  res.send(big);
+  await until(() => res.sent);
+  assert.equal(res.headers['content-encoding'], 'gzip');
+  assert.equal(res.headers.vary, 'Accept-Encoding');
+  assert.ok(res.sent.length < big.length / 3);
+  assert.equal(zlib.gunzipSync(res.sent).toString('utf8'), big);
+
+  const small = mockRes();
+  mw({ headers: { 'accept-encoding': 'gzip' }, method: 'GET' }, small, () => {});
+  small.send('{"ok":true}');
+  assert.equal(small.sent, '{"ok":true}');
+  assert.equal(small.headers['content-encoding'], undefined);
+
+  const plain = mockRes();
+  mw({ headers: {}, method: 'GET' }, plain, () => {});
+  plain.send(big);
+  assert.equal(plain.sent, big);
+});
+
+test('kept results: same answer reused until data changes, a new day, or Refresh; downloads never kept', async () => {
+  const cache = new TtlCache({ ttlMs: 60000 });
+  const results = new TtlCache({ ttlMs: 60000 });
+  let day = '2026-12-24T06:00:00Z';
+  let runs = 0;
+  const list = remember({ cache, results, clock: () => new Date(day) }, 'x.list', async (q) => { runs += 1; return { page: q.page, rows: [{ a: runs }] }; });
+  const a = await list({ page: '1' });
+  const b = await list({ page: '1' });
+  assert.equal(runs, 1);
+  assert.equal(a, b);
+  assert.throws(() => { a.rows[0].a = 9; }, TypeError); // shared answers can't be altered
+  await list({ page: '2' });
+  assert.equal(runs, 2); // other query, own answer
+  cache.bump(false); // a tab read again from the sheet
+  await list({ page: '1' });
+  assert.equal(runs, 3);
+  day = '2026-12-25T06:00:00Z'; // "today" moved on
+  await list({ page: '1' });
+  assert.equal(runs, 4);
+  cache.clear(); // Refresh
+  await list({ page: '1' });
+  assert.equal(runs, 5);
+  await list({ export: '1' }); await list({ export: '1' });
+  assert.equal(runs, 7);
+});
+
+test('kept results: an answer worked out while a save happened is not kept', async () => {
+  const cache = new TtlCache({ ttlMs: 60000 });
+  const results = new TtlCache({ ttlMs: 60000 });
+  let runs = 0;
+  const list = remember({ cache, results }, 'x.list', async () => { runs += 1; if (runs === 1) cache.bump(true); return { n: runs }; });
+  await list({});
+  const again = await list({});
+  assert.equal(again.n, 2);
+});
+
+test('keepRows: prepared rows are reused until data changes and are read-only', async () => {
+  const cache = new TtlCache({ ttlMs: 60000 });
+  const db = { cache, results: new TtlCache({ ttlMs: 60000 }) };
+  let runs = 0;
+  const make = async () => { runs += 1; return [{ v: runs }, { v: runs }]; };
+  const a = await keepRows(db, 't', make);
+  const b = await keepRows(db, 't', make);
+  assert.equal(runs, 1);
+  assert.notEqual(a, b); // own array each time (sorting it is safe)…
+  assert.equal(a[0], b[0]); // …same read-only rows
+  assert.throws(() => { a[0].v = 5; }, TypeError);
+  cache.bump(true);
+  await keepRows(db, 't', make);
+  assert.equal(runs, 2);
+  assert.equal((await keepRows({}, 't', make))[0].v, 3); // no store: just computes
+});

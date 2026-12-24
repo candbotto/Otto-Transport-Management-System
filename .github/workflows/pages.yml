@@ -35,7 +35,7 @@ jobs:
           # refresh always loads the new version.
           V="${GITHUB_SHA::7}"
           mv js "js-$V"
-          sed -i "s#src=\"js/app.js\"#src=\"js-$V/app.js\"#; s#\(href=\"assets/css/[a-z-]*\.css\)\"#\1?v=$V\"#g" index.html
+          sed -i "s#src=\"js/app.js\"#src=\"js-$V/app.js\"#; s#href=\"js/#href=\"js-$V/#g; s#\(href=\"assets/css/[a-z-]*\.css\)\"#\1?v=$V\"#g" index.html
           grep -q "js-$V/app.js" index.html
           git init -q -b gh-pages
           git config user.name "github-actions[bot]"

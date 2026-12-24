@@ -51,11 +51,15 @@ class Repository {
 
   // ---------------------------------------------------------------- reads
 
+  /**
+   * All rows as read-only records (frozen). They are shared with the kept copy instead of being copied on every
+   * request (copying 26,000 trips took most of the time of a list); callers build new objects to change anything.
+   */
   async findAll({ includeDeleted = false } = {}) {
     const table = await this._load();
-    return table.rows
-      .filter((r) => includeDeleted || !isTrue(r.record.Is_Deleted))
-      .map((r) => ({ ...r.record }));
+    if (includeDeleted) return table.rows.map((r) => r.record);
+    if (!table.active) table.active = table.rows.filter((r) => !isTrue(r.record.Is_Deleted)).map((r) => r.record);
+    return table.active.slice();
   }
 
   async findById(id, { fresh = false } = {}) {
@@ -96,7 +100,7 @@ class Repository {
       const row = firstRowOf(res && res.updatedRange);
       if (row !== undefined && row < 2) throw new ConfigError(`Append to ${this.def.tab} landed on the header row`);
       // Keep the copy current (no full re-read for the list that reloads next).
-      if (row !== undefined) this._keep(table, row, record); else this.cache.invalidate(this.def.tab);
+      if (row !== undefined) this._keep(table, row, record); else this._drop();
 
       await this._audit('CREATE', id, null, record, ctx);
       return record;
@@ -185,7 +189,7 @@ class Repository {
           if (ctx.onProgress) ctx.onProgress(Math.min(i + chunk, inserted.length), inserted.length);
         }
       } finally {
-        this.cache.invalidate(this.def.tab);
+        this._drop();
       }
       if (this.audit && this.def.audit !== false) {
         await this.audit.record({
@@ -219,7 +223,7 @@ class Repository {
       for (const r of table.rows) {
         const id = clean(r.record[this.def.idColumn]);
         if (!patches.has(id)) continue;
-        Object.assign(r.record, patches.get(id), { Updated_At: now, Updated_By: ctx.userId || '', Version: (Number(r.record.Version) || 1) + 1 });
+        r.record = { ...r.record, ...patches.get(id), Updated_At: now, Updated_By: ctx.userId || '', Version: (Number(r.record.Version) || 1) + 1 };
       }
       const last = Math.max(...table.rows.map((r) => r.rowNumber));
       try {
@@ -232,7 +236,7 @@ class Repository {
           await this.client.updateRange(`${quoteTab(this.def.tab)}!${columnLetter(c + 1)}2:${columnLetter(c + 1)}${last}`, column);
         }
       } finally {
-        this.cache.invalidate(this.def.tab);
+        this._drop();
       }
       if (this.audit && this.def.audit !== false) {
         await this.audit.record({
@@ -283,14 +287,36 @@ class Repository {
     this._assertHeader(header);
 
     const rows = [];
+    // Repeated short texts (dates, vehicle numbers, names, TRUE/FALSE…) are stored once instead of once per row,
+    // which roughly halves the memory a big tab needs. The values themselves are unchanged.
+    const seen = new Map();
+    const keep = (v) => {
+      if (typeof v !== 'string' || v.length > 64) return v;
+      const hit = seen.get(v);
+      if (hit !== undefined) return hit;
+      seen.set(v, v);
+      return v;
+    };
     for (let i = 1; i < values.length; i += 1) {
       const cells = values[i] || [];
       if (!cells.some((c) => c !== '' && c !== null && c !== undefined)) continue;
       const record = {};
-      header.forEach((h, c) => { if (h) record[h] = cells[c] === undefined ? '' : cells[c]; });
-      rows.push({ rowNumber: i + 1, record });
+      header.forEach((h, c) => { if (h) record[h] = cells[c] === undefined ? '' : keep(cells[c]); });
+      rows.push({ rowNumber: i + 1, record: Object.freeze(record) });
     }
+    values = null;
+    this._bump(false);
     return this.cache.set(this.def.tab, { header, rows });
+  }
+
+  /** Tells kept calculated results that this tab's data moved on (auth tabs don't affect them). */
+  _bump(write) {
+    if (this.def.store !== 'auth' && this.cache.bump) this.cache.bump(write);
+  }
+
+  _drop() {
+    this.cache.invalidate(this.def.tab);
+    this._bump(true);
   }
 
   /**
@@ -331,12 +357,15 @@ class Repository {
   /** Puts a just-written row into the kept copy (as the sheet will read it back), instead of dropping the copy. */
   _keep(table, rowNumber, record) {
     const cached = this.cache.get(this.def.tab);
-    if (!cached || cached !== table) { this.cache.invalidate(this.def.tab); return; }
+    if (!cached || cached !== table) { this._drop(); return; }
     const stored = {};
     table.header.forEach((h) => { if (h) stored[h] = readBack(record[h]); });
+    Object.freeze(stored);
     const at = table.rows.findIndex((r) => r.rowNumber === rowNumber);
     if (at >= 0) table.rows[at] = { rowNumber, record: stored };
     else table.rows.push({ rowNumber, record: stored });
+    table.active = null;
+    this._bump(true);
   }
 
   _project(header, source) {

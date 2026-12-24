@@ -493,3 +493,6 @@ table.view-kv th { background: var(--brand-soft); color: var(--ink); border-bott
 .slow-note { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 80; background: var(--ink); color: #fff;
   padding: 8px 16px; border-radius: 20px; font-size: 13px; box-shadow: 0 4px 14px rgba(0, 0, 0, .25); }
 .slow-note[hidden] { display: none; }
+
+/* Logos carry width/height (no jump while loading); the height rules decide the size, width follows the shape. */
+.masthead .logo-l, .masthead .logo-r { width: auto; }

@@ -3,6 +3,7 @@
 const { normalizeDate, toIstDate, toIstIso } = require('../../utils/dates');
 const { AppError, ValidationError, NotFoundError } = require('../../utils/errors');
 const { enteredFirst } = require('../expenses/expense.common');
+const { keepRows } = require('../../db/remember');
 const {
   MAX_TRIP_KM, buildIndex, checkClash, checkDateOrder, clashMessage, fmtDate, fmtKm, toNum, vehicleKey,
 } = require('./trips.rules');
@@ -268,8 +269,7 @@ function createTripsService({ db, clock = () => new Date() }) {
      * `byVehicle` gives trips, KM, overloaded, on-time and late counts per vehicle for the filtered set.
      */
     async list(query = {}) {
-      const seats = await seatsMap();
-      const all = (await repo.findAll()).map((r) => present(r, seats));
+      const all = await keepRows(db, 'trips', async () => { const seats = await seatsMap(); return (await repo.findAll()).map((r) => present(r, seats)); });
       const latestDate = all.reduce((m, r) => (r.Trip_Date > m ? r.Trip_Date : m), '');
       let vehKey = '';
       if (query.vehicle) {

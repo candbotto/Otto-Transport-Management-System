@@ -6,6 +6,7 @@ const cors = require('cors');
 const { rateLimit } = require('express-rate-limit');
 
 const { requestId } = require('./middleware/requestId');
+const { compressReplies } = require('./middleware/compress');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 const { authenticate } = require('./middleware/authenticate');
 const { healthRoutes } = require('./routes/health.routes');
@@ -37,6 +38,7 @@ const { createApprovalsService } = require('./modules/approvals/approvals.servic
 const { createAuditViewer } = require('./modules/audit/audit.viewer');
 const { overtimeRoutes, approvalsRoutes, auditRoutes } = require('./modules/overtime/overtime.routes');
 const { logger: defaultLogger } = require('./utils/logger');
+const { rememberMethods } = require('./db/remember');
 
 /**
  * Builds the Express app. Middleware order matters:
@@ -60,6 +62,7 @@ function createApp({
   app.locals.db = db;
 
   app.use(requestId());
+  app.use(compressReplies());
   app.use(helmet());
 
   const allowed = new Set(config.corsOrigins);
@@ -128,9 +131,22 @@ function createApp({
   app.use('/api/v1/overtime', requireUser, overtimeRoutes({ service: overtimeService }));
   app.use('/api/v1/approvals', requireUser, approvalsRoutes({ service: createApprovalsService({ db, clock, logger }) }));
   app.use('/api/v1/audit', requireUser, auditRoutes({ service: createAuditViewer({ db }) }));
+  // Speed: lists, the dashboard and reports reuse their last answer until the data changes (same answer, no
+  // recalculation over every row). Same figures as before – only kept, never altered.
+  const keepCtx = { cache: db.cache, results: db.results, clock: clock || (() => new Date()) };
+  rememberMethods(keepCtx, tripsService, 'trips', ['list']);
+  rememberMethods(keepCtx, fuelService, 'fuel', ['list']);
+  rememberMethods(keepCtx, maintenanceService, 'maintenance', ['list']);
+  rememberMethods(keepCtx, fastagService, 'fastag', ['list']);
+  rememberMethods(keepCtx, foodService, 'food', ['list']);
+  rememberMethods(keepCtx, cleaningService, 'cleaning', ['list', 'summary']);
+  rememberMethods(keepCtx, overtimeService, 'overtime', ['list', 'report']);
   const services = { trips: tripsService, fuel: fuelService, maintenance: maintenanceService, fastag: fastagService, food: foodService };
-  app.use('/api/v1/reports', requireUser, reportsRoutes({ service: createReportsService({ db, services, clock }) }));
-  app.use('/api/v1/dashboard', requireUser, dashboardRoutes({ service: createDashboardService({ db, services, clock }) }));
+  const reportsService = rememberMethods(keepCtx, createReportsService({ db, services, clock }), 'reports', ['vehicleCosts', 'moduleTotals']);
+  const dashboardService = rememberMethods(keepCtx, createDashboardService({ db, services, clock }), 'dashboard', ['summary']);
+  app.use('/api/v1/reports', requireUser, reportsRoutes({ service: reportsService }));
+  app.use('/api/v1/dashboard', requireUser, dashboardRoutes({ service: dashboardService }));
+  app.locals.dashboardService = dashboardService;
   const documentSync = createDocumentSync({ db, source: reminderClient, clock: clock || (() => new Date()), logger });
   app.locals.documentSync = documentSync;
   app.use('/api/v1/documents', requireUser, documentsRoutes({ service: documentSync }));

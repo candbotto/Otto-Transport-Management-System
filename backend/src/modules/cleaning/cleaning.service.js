@@ -5,6 +5,7 @@ const { quoteTab } = require('../../db/a1');
 const { sanitizeCell } = require('../../db/sanitize');
 const { AppError, ValidationError, NotFoundError } = require('../../utils/errors');
 const { collapse, letters, toNum, anyDate, paginate, enteredFirst } = require('../expenses/expense.common');
+const { keepRows } = require('../../db/remember');
 
 /**
  * Daily cleaning check of each vehicle and its driver.
@@ -211,7 +212,7 @@ function createCleaningService({ db, clock = () => new Date() }) {
       let to = String(query.to || '');
       if (query.month && MONTH_RE.test(query.month)) { from = `${query.month}-01`; to = `${query.month}-${String(daysInMonth(query.month)).padStart(2, '0')}`; }
       const text = collapse(query.q).toUpperCase();
-      const all = (await repo.findAll()).map(present);
+      const all = await keepRows(db, 'cleaning', async () => (await repo.findAll()).map(present));
       const latestDate = all.reduce((m, r) => (r.Cleaning_Date > m ? r.Cleaning_Date : m), '');
       const rows = all.filter((r) => {
         if (from && r.Cleaning_Date < from) return false;

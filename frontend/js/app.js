@@ -161,9 +161,9 @@ function showConnecting() {
   const slow = h('p', { class: 'compare hidden' }, 'The server is waking up. This can take up to a minute the first time.');
   mount(loginView, h('div', { class: 'login-wrap' }, h('div', { class: 'login-card', 'aria-busy': 'true' },
     h('div', { class: 'masthead' },
-      h('img', { class: 'logo-l', src: 'assets/img/otto-logo.png', alt: 'OTTO' }),
+      h('img', { class: 'logo-l', width: 56, height: 56, src: 'assets/img/otto-logo.png', alt: 'OTTO' }),
       h('p', { class: 'company' }, COMPANY),
-      h('img', { class: 'logo-r', src: 'assets/img/cb-logo.jpg', alt: 'C&B Consulting & Beyond' })),
+      h('img', { class: 'logo-r', width: 119, height: 38, src: 'assets/img/cb-logo.jpg', alt: 'C&B Consulting & Beyond' })),
     h('h1', { class: 'report-title' }, 'Connecting to OTMS…'),
     h('div', { class: 'progress', role: 'progressbar', 'aria-label': 'Connecting' }, h('i')),
     slow)));

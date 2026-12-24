@@ -15,6 +15,16 @@ class TtlCache {
     this.maxHeapBytes = maxHeapBytes;
     this.heapUsed = heapUsed;
     this.store = new Map(); // insertion order = least recently used first
+    // Change counters for kept calculated results (see db/remember.js): `version` moves whenever any kept
+    // tab is read again or changed, `writes` only when data is changed or dropped (saves, Refresh).
+    this.version = 0;
+    this.writes = 0;
+  }
+
+  /** Marks that kept data changed (write = a save or drop, not just a fresh read). */
+  bump(write = false) {
+    this.version += 1;
+    if (write) this.writes += 1;
   }
 
   get(key) {
@@ -48,10 +58,12 @@ class TtlCache {
 
   invalidate(key) {
     this.store.delete(key);
+    this.bump(true);
   }
 
   clear() {
     this.store.clear();
+    this.bump(true);
   }
 }
 

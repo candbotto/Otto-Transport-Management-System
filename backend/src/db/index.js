@@ -18,6 +18,10 @@ const { ConfigError } = require('../utils/errors');
 function createDb({ client, authClient, cacheTtlMs = 30000, clock } = {}) {
   const lock = new KeyedLock();
   const cache = new TtlCache({ ttlMs: cacheTtlMs });
+  // Calculated results (lists, dashboard, reports) kept until the data changes – see db/remember.js.
+  const results = new TtlCache({ ttlMs: cacheTtlMs });
+  const clearData = cache.clear.bind(cache);
+  cache.clear = () => { clearData(); results.clear(); };
   const idGenerator = new IdGenerator({ client, lock, clock });
   const audit = createAuditService({ client, clock });
   const repos = new Map();
@@ -32,6 +36,7 @@ function createDb({ client, authClient, cacheTtlMs = 30000, clock } = {}) {
     client,
     authClient,
     cache,
+    results,
     audit,
     repo(entity) {
       if (!repos.has(entity)) {

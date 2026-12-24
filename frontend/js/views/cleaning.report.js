@@ -124,8 +124,8 @@ export async function renderCleaningAmount(outlet) {
   function printReport() {
     const r = report;
     const sheet = h('div', { class: 'print-sheet' },
-      h('div', { class: 'masthead' }, h('img', { class: 'logo-l', src: 'assets/img/otto-logo.png', alt: 'OTTO' }),
-        h('div', { class: 'company' }, 'Otto Clothing Pvt Ltd'), h('img', { class: 'logo-r', src: 'assets/img/cb-logo.jpg', alt: 'C&B Consulting & Beyond' })),
+      h('div', { class: 'masthead' }, h('img', { class: 'logo-l', width: 56, height: 56, src: 'assets/img/otto-logo.png', alt: 'OTTO' }),
+        h('div', { class: 'company' }, 'Otto Clothing Pvt Ltd'), h('img', { class: 'logo-r', width: 119, height: 38, src: 'assets/img/cb-logo.jpg', alt: 'C&B Consulting & Beyond' })),
       h('div', { class: 'report-title' }, 'Driver Cleaning Amount Report'),
       h('div', { class: 'header' }, h('span', {}, h('b', {}, 'Month: '), longMonth(r.month)), h('span', {}, h('b', {}, 'Working days: '), r.workingDays ?? 'not entered'),
         h('span', {}, h('b', {}, 'Fixed amount: '), rupees(r.fixedAmount)), h('span', {}, h('b', {}, 'Daily rate: '), rupees(r.dailyRate))),

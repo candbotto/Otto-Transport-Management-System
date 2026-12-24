@@ -6,6 +6,7 @@ const { buildEntry, DuplicateEntryError } = require('../expenses/expense.entry')
 const { toIstDate } = require('../../utils/dates');
 const { slabInfo, priceEntry, dailyPayable, isTime } = require('./overtime.rules');
 const { toTime24 } = require('../trips/trips.insights');
+const { keepRows } = require('../../db/remember');
 
 /**
  * Overtime entries (OT_Transactions), priced from OT_Slab_Master.
@@ -154,7 +155,7 @@ function createOvertimeService({ db, clock = () => new Date() }) {
 
     /** Query: from, to, driver, vehicle, status, slab, q, page, pageSize, sort=entered. Counts only – no money totals. */
     async list(query = {}) {
-      const all = (await repo.findAll()).map(present);
+      const all = await keepRows(db, 'overtime', async () => (await repo.findAll()).map(present));
       const latestDate = all.reduce((m, r) => (r.OT_Date > m ? r.OT_Date : m), '');
       const rows = filterRows(all, query);
       if (query.sort === 'entered') rows.sort(enteredFirst('OT_ID'));

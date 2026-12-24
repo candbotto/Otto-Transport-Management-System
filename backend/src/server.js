@@ -7,6 +7,9 @@ const { createApp } = require('./app');
 const { logger } = require('./utils/logger');
 const { runStartupImport, createDriveReader } = require('./jobs/startupImport');
 
+// Big tabs are pre-loaded at start only while the server's memory use (heap) is below this.
+const WARMUP_HEAP_LIMIT_MB = 220;
+
 function main() {
   let config;
   try {
@@ -31,12 +34,20 @@ function main() {
     logger.info('server.started', { port: config.port, env: config.nodeEnv, serviceAccount: clientEmail });
     if (reminderClient) app.locals.documentSync.startSchedule();
     // Load the small lists every form needs right away, so the first screens after a wake-up do not wait.
-    // (The big transaction tabs are read when first opened, to keep memory low on the 512 MB server.)
+    // Then the big tabs (most used first) and the dashboard, one at a time and only while memory allows:
+    // repeated texts are stored once, so all of them normally fit in the 512 MB server.
     (async () => {
       for (const entity of ['vehicles', 'drivers', 'routes', 'vendors', 'fuelCards', 'otSlabs', 'users']) {
         try { await db.repo(entity).findAll(); } catch (err) { logger.warn('warmup.failed', { entity, message: err.message }); }
       }
-      logger.info('warmup.done');
+      const loaded = [];
+      const heapMb = () => Math.round(process.memoryUsage().heapUsed / 1048576);
+      for (const entity of ['trips', 'cleaning', 'overtime', 'fuel', 'food', 'maintenance', 'fastag']) {
+        if (heapMb() > WARMUP_HEAP_LIMIT_MB) break;
+        try { await db.repo(entity).findAll(); loaded.push(entity); } catch (err) { logger.warn('warmup.failed', { entity, message: err.message }); }
+      }
+      try { if (app.locals.dashboardService) await app.locals.dashboardService.summary(); } catch (err) { logger.warn('warmup.failed', { entity: 'dashboard', message: err.message }); }
+      logger.info('warmup.done', { bigTabs: loaded, heapMb: heapMb() });
     })();
     if (process.env.STARTUP_IMPORT) {
       const drive = (process.env.FASTAG_FOLDER_ID || process.env.FOOD_FOLDER_ID) ? createDriveReader({ clientEmail, privateKey }) : null;

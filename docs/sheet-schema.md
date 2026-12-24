@@ -397,3 +397,23 @@ Every row in Trips, Cleaning checks, Overtime, Fuel, Maintenance, FASTag and Foo
   05:30–23:30 IST every day; a newer run replaces the older one. The open app also pings every 5 minutes. A request
   still running after 4 s shows "Server is waking up…".
 - Render's free plan still sleeps outside those hours; a paid instance (Starter) would never sleep.
+
+## Speed, part 2 (24 Dec 2026) – same answers, less work
+Measured first: on Render's free plan (0.15 CPU) a list redid all its work over every row on each click; the
+dashboard ran the whole trip calculation twice per open. Nothing in the sheets, users, roles or screens changed.
+- **Kept copy lasts 30 minutes** (`CACHE_TTL_MS`, was 3 minutes). Saves made in OTMS update it at once; edits typed
+  straight into the sheet show after Refresh (or within 30 minutes).
+- **Shared read-only rows**: `findAll()` returns the kept records themselves (frozen), not a copy per request.
+  Repeated short texts are stored once. `findById()` still returns a private copy.
+- **Kept results** (`src/db/remember.js`): lists, the dashboard, reports (vehicle costs, module totals), the
+  overtime report and the cleaning summary reuse their last answer for the same filters until any data changes
+  (`cache.version`), the day changes (India time), or Refresh. Answers are frozen; one worked out while a save
+  happened is not kept; CSV downloads (export=1) are never kept. Prepared rows (`keepRows`) are kept too, so a
+  page flip or new filter only filters and slices.
+- **Warm-up** also loads the big tabs (trips, cleaning, overtime, fuel, food, maintenance, FASTag) and the
+  dashboard after start, one by one while the heap is under 220 MB (all of them take about 140 MB).
+- **Compressed replies**: gzip for replies of 1 KB or more (`src/middleware/compress.js`, built-in zlib).
+- **Website**: logos resized to 3× their largest display size (43 KB → 10 KB, 22 KB → 7 KB) with width/height set;
+  the start-up scripts are preloaded together (`modulepreload`, rewritten to `js-<commit>/` on publish).
+- Checked: 290 answers compared between the old and new code on the same data (lists with filters and pages,
+  dashboard, reports, after saves, a delete and Refresh) – all identical.

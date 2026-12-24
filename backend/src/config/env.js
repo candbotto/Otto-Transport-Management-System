@@ -119,8 +119,8 @@ function loadEnv(source = process.env) {
     problems.push('GOOGLE_ALLOWED_DOMAINS must be comma-separated domains like example.com');
   }
 
-  // 3 minutes: saves made in OTMS update the copy at once; the Refresh button clears it for edits typed in the sheet.
-  const cacheTtlMs = Number(get('CACHE_TTL_MS') || 180000);
+  // 30 minutes: saves made in OTMS update the copy at once; the Refresh button clears it for edits typed in the sheet.
+  const cacheTtlMs = Number(get('CACHE_TTL_MS') || 1800000);
   if (!Number.isInteger(cacheTtlMs) || cacheTtlMs < 0) problems.push('CACHE_TTL_MS must be a whole number ≥ 0');
 
   const logLevel = get('LOG_LEVEL') || 'info';

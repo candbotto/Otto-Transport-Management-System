@@ -8,6 +8,7 @@ const {
 } = require('../expenses/expense.common');
 const { toIstDate } = require('../../utils/dates');
 const { buildEntry, DuplicateEntryError, fieldError } = require('../expenses/expense.entry');
+const { keepRows } = require('../../db/remember');
 
 /**
  * Add entry / Edit. The amount is typed as a positive number; money received
@@ -155,7 +156,7 @@ function createFastagService({ db, clock = () => new Date() }) {
       const to = String(query.to || '');
       const scope = query.scope || 'master';
       const text = collapse(query.q).toUpperCase();
-      const all = (await repo.findAll()).map(present);
+      const all = await keepRows(db, 'fastag', async () => (await repo.findAll()).map(present));
       const latestDate = all.reduce((m, r) => (r.Date > m ? r.Date : m), '');
       const rows = all.filter((r) => {
         if (from && r.Date < from) return false;

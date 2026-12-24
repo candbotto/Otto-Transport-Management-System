@@ -63,8 +63,8 @@ export function printReport(root, { title, period = '' }) {
   copy.querySelectorAll('details').forEach((d) => d.setAttribute('open', ''));
   const user = auth.user || {};
   const sheet = h('div', { class: 'print-sheet' },
-    h('div', { class: 'masthead' }, h('img', { class: 'logo-l', src: 'assets/img/otto-logo.png', alt: 'OTTO' }),
-      h('div', { class: 'company' }, 'Otto Clothing Pvt Ltd'), h('img', { class: 'logo-r', src: 'assets/img/cb-logo.jpg', alt: 'C&B Consulting & Beyond' })),
+    h('div', { class: 'masthead' }, h('img', { class: 'logo-l', width: 56, height: 56, src: 'assets/img/otto-logo.png', alt: 'OTTO' }),
+      h('div', { class: 'company' }, 'Otto Clothing Pvt Ltd'), h('img', { class: 'logo-r', width: 119, height: 38, src: 'assets/img/cb-logo.jpg', alt: 'C&B Consulting & Beyond' })),
     h('div', { class: 'report-title' }, title),
     period ? h('div', { class: 'header' }, h('span', {}, h('b', {}, 'Period: '), period)) : null,
     copy,

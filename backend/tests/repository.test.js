@@ -200,3 +200,26 @@ test('missing tab gives a clear configuration error', async () => {
   const repo = createDb({ client: sheets }).repo('trips');
   await assert.rejects(repo.findAll(), { code: 'CONFIG_ERROR', message: /Trip_Transactions/ });
 });
+
+test('findAll: rows are shared read-only records; saves and re-reads move the change counters', async () => {
+  const { createFakeSheets } = require('./helpers/fakeSheets');
+  const { createDb } = require('../src/db');
+  const { TABS, SYSTEM_COLUMNS } = require('../src/config/sheets.map');
+  const cols = [...TABS.routes.columns, ...SYSTEM_COLUMNS];
+  const row = (id, name) => cols.map((c) => ({ Route_ID: id, Route_Name: name, Is_Deleted: 'FALSE', Version: 1 }[c] ?? ''));
+  const client = createFakeSheets({ Route_Master: [cols, row('RTE-0001', 'Fake A'), row('RTE-0002', 'Fake B')], Counters: [['Entity', 'Last_Number']], Audit_Log: [['Audit_ID']] });
+  const db = createDb({ client, cacheTtlMs: 60000 });
+  const repo = db.repo('routes');
+  const rows = await repo.findAll();
+  assert.equal(rows.length, 2);
+  assert.throws(() => { rows[0].Route_Name = 'x'; }, TypeError);
+  rows.sort((a, b) => b.Route_ID.localeCompare(a.Route_ID)); // the array itself is the caller's
+  assert.equal((await repo.findAll())[0].Route_ID, 'RTE-0001');
+  const v0 = db.cache.version; const w0 = db.cache.writes;
+  await repo.update('RTE-0002', { Route_Name: 'Fake B2' }, { expectedVersion: 1 });
+  assert.ok(db.cache.version > v0 && db.cache.writes > w0);
+  assert.equal((await repo.findAll()).find((r) => r.Route_ID === 'RTE-0002').Route_Name, 'Fake B2');
+  const copy = await repo.findById('RTE-0001');
+  copy.Route_Name = 'changed copy'; // findById still gives a private copy
+  assert.equal((await repo.findById('RTE-0001')).Route_Name, 'Fake A');
+});

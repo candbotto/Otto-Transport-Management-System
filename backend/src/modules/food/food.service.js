@@ -4,6 +4,7 @@ const { toIstDate } = require('../../utils/dates');
 const { quoteTab } = require('../../db/a1');
 const { sanitizeCell } = require('../../db/sanitize');
 const { AppError, ValidationError, NotFoundError, ConfigError } = require('../../utils/errors');
+const { keepRows } = require('../../db/remember');
 const {
   collapse, letters, toNum, round2, anyDate, vehicleLookup, paginate, byVehicle,
   enteredFirst,
@@ -151,7 +152,7 @@ function createFoodService({ db, clock = () => new Date() }) {
       const to = String(query.to || '');
       const scope = query.scope || 'all';
       const text = collapse(query.q).toUpperCase();
-      const all = (await repo.findAll()).map(present);
+      const all = await keepRows(db, 'food', async () => (await repo.findAll()).map(present));
       const latestDate = all.reduce((m, r) => (r.Allowance_Date > m ? r.Allowance_Date : m), '');
       const rows = all.filter((r) => {
         if (from && r.Allowance_Date < from) return false;
