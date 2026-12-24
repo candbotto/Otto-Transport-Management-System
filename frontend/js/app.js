@@ -4,7 +4,7 @@ import { createRouter } from './core/router.js';
 import { renderLogin } from './views/login.view.js';
 import { NAV, buildRoutes } from './nav.js';
 import { API_BASE, COMPANY } from './config.js';
-import { lastConnectionError, api } from './core/api.js';
+import { lastConnectionError, api, onSlowRequest } from './core/api.js';
 import { watchSelects } from './core/segselect.js';
 
 /**
@@ -123,6 +123,20 @@ document.addEventListener('keydown', (e) => {
 });
 window.addEventListener('hashchange', () => { setDrawer(false); setUserMenu(false); });
 // Refresh (every screen): ask the server to re-read the sheet, then reload the current screen.
+// Keep the server awake while OTMS is open: Render's free plan sleeps after 15 minutes without requests,
+// and waking takes 30–60 s. A tiny health ping every 5 minutes (no data, no Google call) prevents that.
+setInterval(() => {
+  if (shell.classList.contains('hidden')) return;
+  fetch(`${API_BASE}/api/v1/health`, { cache: 'no-store' }).catch(() => {});
+}, 5 * 60 * 1000);
+// A request taking longer than 4 s: tell the user the server is waking up rather than leaving them guessing.
+let slowCount = 0;
+const slowNote = h('div', { class: 'slow-note', role: 'status', hidden: true }, 'Server is waking up… this can take up to a minute.');
+document.body.appendChild(slowNote);
+onSlowRequest((on) => {
+  slowCount = Math.max(0, slowCount + (on ? 1 : -1));
+  slowNote.hidden = slowCount === 0;
+});
 // Dropdowns with 3 choices or fewer become buttons, on every screen and in every form.
 watchSelects(document.body);
 $('btn-refresh').prepend(icon('refresh'));

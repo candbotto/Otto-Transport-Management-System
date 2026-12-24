@@ -30,6 +30,14 @@ function main() {
     // account the spreadsheets must be shared with. The key is never logged.
     logger.info('server.started', { port: config.port, env: config.nodeEnv, serviceAccount: clientEmail });
     if (reminderClient) app.locals.documentSync.startSchedule();
+    // Load the small lists every form needs right away, so the first screens after a wake-up do not wait.
+    // (The big transaction tabs are read when first opened, to keep memory low on the 512 MB server.)
+    (async () => {
+      for (const entity of ['vehicles', 'drivers', 'routes', 'vendors', 'fuelCards', 'otSlabs', 'users']) {
+        try { await db.repo(entity).findAll(); } catch (err) { logger.warn('warmup.failed', { entity, message: err.message }); }
+      }
+      logger.info('warmup.done');
+    })();
     if (process.env.STARTUP_IMPORT) {
       const drive = (process.env.FASTAG_FOLDER_ID || process.env.FOOD_FOLDER_ID) ? createDriveReader({ clientEmail, privateKey }) : null;
       runStartupImport({ app, drive, logger }).catch((err) => logger.error('startup_import.crashed', { message: err.message }));

@@ -384,3 +384,16 @@ Every row in Trips, Cleaning checks, Overtime, Fuel, Maintenance, FASTag and Foo
 "Last changed by … · date/time" and how many times it was saved. Super Admin / Admin / Manager also get
 "Show change history" (field-by-field changes from Audit_Log). Names come from `GET /api/v1/users/names`
 (any signed-in user; display names only – no usernames, roles or status).
+
+## Speed (24 Dec 2026)
+- **Saves, edits and deletes no longer read the whole tab.** The kept copy finds the row; that one row is re-read
+  fresh for the version check and the "before" values (if the row moved, the whole tab is re-read once). After the
+  write the copy is updated in place, so the list that reloads next needs no read. New rows are appended by the
+  Sheets API (which finds the real end of the table) with IDs from Counters, so the copy is safe for inserts too.
+- **Kept copy lasts 3 minutes** (was 30 s; `CACHE_TTL_MS`), with a memory guard: above 300 MB heap the least recently
+  used copies are dropped (512 MB server, peak seen 375 MB). The Refresh button clears it.
+- **Warm-up**: the small lists (vehicles, drivers, routes, vendors, fuel cards, OT rules, users) load right after start.
+- **Keep-awake**: each GitHub run pings every 4 minutes for up to 3 hours (scheduled runs were arriving about hourly),
+  05:30–23:30 IST every day; a newer run replaces the older one. The open app also pings every 5 minutes. A request
+  still running after 4 s shows "Server is waking up…".
+- Render's free plan still sleeps outside those hours; a paid instance (Starter) would never sleep.

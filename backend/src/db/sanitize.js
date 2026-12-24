@@ -33,4 +33,19 @@ function sanitizeCell(value) {
   return FORMULA_START.test(text) || ISO_DATETIME.test(text) || CLOCK_TIME.test(text) ? `'${text}` : text;
 }
 
-module.exports = { sanitizeCell };
+/**
+ * How Google Sheets reads a written value back (USER_ENTERED in, UNFORMATTED_VALUE out), so the server's kept copy
+ * of a tab matches what a fresh read would give: numbers stay numbers, TRUE / FALSE become booleans, numeric text
+ * becomes a number, text kept as text (the leading ' is not part of the value).
+ */
+function readBack(value) {
+  const cell = sanitizeCell(value);
+  if (typeof cell === 'number') return cell;
+  if (cell === 'TRUE') return true;
+  if (cell === 'FALSE') return false;
+  if (cell.startsWith("'")) return cell.slice(1);
+  if (/^-?\d+(\.\d+)?$/.test(cell.trim()) && cell.trim() !== '') return Number(cell);
+  return cell;
+}
+
+module.exports = { sanitizeCell, readBack };

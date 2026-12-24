@@ -490,3 +490,6 @@ body #shell #nav .nav-btn .nav-badge[hidden] { display: none; }
 td.actions { white-space: nowrap; }
 table.view-kv th { background: var(--brand-soft); color: var(--ink); border-bottom: 1px solid #f3e3c2; }
 .view-history > .btn { justify-self: start; width: auto; }
+.slow-note { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 80; background: var(--ink); color: #fff;
+  padding: 8px 16px; border-radius: 20px; font-size: 13px; box-shadow: 0 4px 14px rgba(0, 0, 0, .25); }
+.slow-note[hidden] { display: none; }

@@ -129,3 +129,19 @@ test('sheets map: every writable tab has an ID column and unique column names', 
     }
   }
 });
+
+test('cache: least recently used copies are dropped first when memory is high', () => {
+  const { TtlCache } = require('../src/db/cache');
+  let heap = 100;
+  const c = new TtlCache({ ttlMs: 60000, maxHeapBytes: 250, heapUsed: () => heap });
+  c.set('a', 1); c.set('b', 2); c.set('c', 3);
+  c.get('a');           // a is now the most recently used
+  heap = 300;           // memory goes over the limit when d is stored
+  const drop = () => { heap -= 60; };
+  const realDelete = c.store.delete.bind(c.store);
+  c.store.delete = (k) => { const had = c.store.has(k); const r = realDelete(k); if (had && k !== 'd') drop(); return r; };
+  c.set('d', 4);
+  assert.equal(c.get('b'), undefined); // least recently used went first
+  assert.equal(c.get('d'), 4);
+  assert.equal(c.get('a'), 1);
+});
