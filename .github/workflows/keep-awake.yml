@@ -11,7 +11,9 @@ on:
     - cron: '7,37 0-17 * * *'
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: read
+  id-token: write   # keyless sign-in to Google (Cloud Run only) to read the jobs token from Secret Manager
 
 concurrency:
   group: keep-awake
@@ -22,13 +24,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 190
     steps:
+      - name: Sign in to Google (Cloud Run only, keyless)
+        if: ${{ vars.CLOUD_RUN_ENABLED == 'true' }}
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
       - name: Daily jobs (Reminder-sheet sync, monthly archive check)
-        # Only when the JOBS_TOKEN secret is set (needed on Cloud Run; harmless on Render).
+        # On Cloud Run the server does no work between requests, so these run inside this request.
+        # The token is read from Google Secret Manager (never stored in GitHub); skipped when not set up.
         env:
-          JOBS_TOKEN: ${{ secrets.JOBS_TOKEN }}
           BACKEND: ${{ vars.BACKEND_URL || 'https://otms-backend-test.onrender.com' }}
+          ON_CLOUD_RUN: ${{ vars.CLOUD_RUN_ENABLED }}
+          PROJECT: ${{ vars.GCP_PROJECT || 'otto-transport' }}
         run: |
-          if [ -z "$JOBS_TOKEN" ]; then echo "No JOBS_TOKEN secret – skipped."; exit 0; fi
+          if [ "$ON_CLOUD_RUN" != "true" ]; then echo "Not on Cloud Run – the server runs its own schedule."; exit 0; fi
+          JOBS_TOKEN="$(gcloud secrets versions access latest --secret=otms-jobs-token --project="$PROJECT")"
+          echo "::add-mask::$JOBS_TOKEN"
           curl -fsS -X POST -H "X-Jobs-Token: $JOBS_TOKEN" --max-time 290 "$BACKEND/api/v1/jobs/daily" -o /dev/null -w "jobs: %{http_code} in %{time_total}s\n" || echo "Jobs call failed (will try on the next run)."
       - name: Ping the health check every 4 minutes
         env:

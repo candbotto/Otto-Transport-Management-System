@@ -31,6 +31,7 @@ jobs:
       - uses: google-github-actions/deploy-cloudrun@v2
         with:
           service: otms-backend
+          project_id: ${{ vars.GCP_PROJECT || 'otto-transport' }}
           region: ${{ vars.GCP_REGION || 'asia-south1' }}
           source: backend
           # One instance at most: the server keeps its data copy and save locks in memory.
@@ -57,5 +58,5 @@ jobs:
             JOBS_TOKEN=otms-jobs-token:latest
       - name: Health check
         run: |
-          url=$(gcloud run services describe otms-backend --region "${{ vars.GCP_REGION || 'asia-south1' }}" --format 'value(status.url)')
+          url=$(gcloud run services describe otms-backend --project "${{ vars.GCP_PROJECT || 'otto-transport' }}" --region "${{ vars.GCP_REGION || 'asia-south1' }}" --format 'value(status.url)')
           for i in 1 2 3 4 5; do curl -fsS "$url/api/v1/health" && exit 0; sleep 10; done; exit 1

@@ -8,29 +8,15 @@ is stored anywhere** – the server runs as that account.
 
 Nothing changes in the modules, the Google Sheets or the users. Render keeps running until the switch.
 
-## Part 1 – only you can do these (about 15 minutes, Google Cloud console, signed in as the project owner)
-1. **Billing**: open console.cloud.google.com → project **otto-transport** → Billing → link a billing account
-   (a card is needed once for verification; the free allowance applies first).
-   Then Billing → Budgets & alerts → create a budget of **₹100** with email alerts at 50% / 90% / 100%.
-2. **Turn on APIs** (APIs & Services → Enable): Cloud Run Admin API, Cloud Build API, Artifact Registry API,
-   Secret Manager API, IAM Credentials API.
-3. **Secrets** (Security → Secret Manager → Create secret). Create three, each a long random value
-   (at least 48 characters; a password generator is fine) – they never go into chat or GitHub:
-   `otms-jwt-access`, `otms-jwt-refresh`, `otms-jobs-token`.
-   Note: new values for the two JWT secrets sign everyone out once at the switch – that is fine.
-4. **Deploy account for GitHub** (IAM → Service accounts → Create): name `github-deploy`. Give it the roles
-   *Cloud Run Source Developer*, *Service Account User* (on `otto-worker`), *Secret Manager Secret Accessor*.
-   Give `otto-worker` the role *Secret Manager Secret Accessor* too.
-5. **Let GitHub sign in without a key** (IAM → Workload Identity Federation → Create pool `github`, provider
-   `github-oidc`, issuer `https://token.actions.githubusercontent.com`, attribute condition
-   `assertion.repository == 'candbotto/Otto-Transport-Management-System'`). Then on `github-deploy` → Permissions →
-   grant the pool principal the role *Workload Identity User*.
-6. Tell Claude when 1–5 are done. Claude fills in the GitHub repository variables (not secrets – none of these are
-   secret) and runs the first deploy:
-   `CLOUD_RUN_ENABLED=true`, `GCP_WIF_PROVIDER`, `GCP_DEPLOY_SA`, `GCP_RUNTIME_SA`, `GCP_REGION=asia-south1`,
-   `SPREADSHEET_ID`, `AUTH_SPREADSHEET_ID`, `REMINDER_SHEET_ID`, `ARCHIVE_SPREADSHEET_ID`, `CORS_ORIGINS`.
-7. Add the same jobs value as a **GitHub secret** `JOBS_TOKEN` (Settings → Secrets and variables → Actions) – the
-   daily job uses it to start the Reminder-sheet sync and the monthly archive check.
+## Part 1 – what only the owner can do
+1. **Billing**: console.cloud.google.com → project **otto-transport** → Billing → link a billing account
+   (a card once, for verification; the free allowance is used first).
+2. **Sign in** to Google in Claude's cloud browser when asked (you type the password yourself in the sign-in card).
+
+Everything else is automatic: `scripts/cloud-run-bootstrap.sh`, run once in Google Cloud Shell, turns on the
+services, creates the `github-deploy` account and its permissions, the keyless GitHub sign-in (Workload Identity
+Federation, limited to this repository), three random secrets straight into Secret Manager (never shown) and a
+₹100 budget alert. It prints only the non-secret values that go into the GitHub repository variables.
 
 ## Part 2 – Claude does these
 - Deploy with `.github/workflows/cloud-run.yml` (Mumbai region, 1 instance at most, 1 vCPU / 1 GiB, sleeps when idle).
@@ -42,5 +28,6 @@ Nothing changes in the modules, the Google Sheets or the users. Render keeps run
 - Request-based CPU: billed only while answering requests; an idle server costs nothing and sleeps.
 - At most one instance; no minimum instance (a minimum instance would be billed all day).
 - Background work (Reminder-sheet sync, monthly archive) runs inside a request from the GitHub keep-awake job
-  (`POST /api/v1/jobs/daily`, protected by `JOBS_TOKEN`), because Cloud Run gives no processor between requests.
+  (`POST /api/v1/jobs/daily`, protected by `JOBS_TOKEN`, which the job reads from Secret Manager with the keyless
+  sign-in), because Cloud Run gives no processor between requests.
 - The ₹100 budget alert tells you long before anything adds up.
