@@ -13,8 +13,20 @@ const API_BY_HOST = {
   'candbotto.github.io': 'https://otms-backend-test.onrender.com',
 };
 
+// Test switch for the Cloudflare backend: open the site with ?backend=cloudflare (this browser tab only;
+// ?backend=render goes back). Everyone else keeps the address above.
+const CLOUDFLARE_API = 'https://otms-backend.candb-otms.workers.dev';
+function pickedBackend() {
+  try {
+    const want = new URLSearchParams(window.location.search).get('backend');
+    if (want === 'cloudflare') sessionStorage.setItem('otms-backend', 'cloudflare');
+    if (want === 'render') sessionStorage.removeItem('otms-backend');
+    return sessionStorage.getItem('otms-backend') === 'cloudflare' ? CLOUDFLARE_API : '';
+  } catch { return ''; }
+}
+
 const meta = document.querySelector('meta[name="otms-api"]');
-export const API_BASE = (API_BY_HOST[window.location.hostname] || (meta && meta.content) || '').replace(/\/$/, '');
+export const API_BASE = (pickedBackend() || API_BY_HOST[window.location.hostname] || (meta && meta.content) || '').replace(/\/$/, '');
 
 export const APP_NAME = 'Transport Management System';
 export const COMPANY = 'Otto Clothing Pvt Ltd';
