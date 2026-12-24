@@ -313,3 +313,16 @@ test('refresh: signed-in users can drop the sheet cache, at most once every 15 s
   });
 });
 
+test('user names: any signed-in user gets display names only (no usernames or roles)', { skip }, async () => {
+  await withServer(async ({ login, f, call }) => {
+    await f.addUser({ username: 'test.viewer9', role: 'VIEWER', password: PW });
+    const v = await login('test.viewer9');
+    assert.equal((await call('/api/v1/users/names')).status, 401);
+    const res = await (await call('/api/v1/users/names', { token: v.token })).json();
+    const me = res.data.find((u) => u.name === 'Test test.viewer9');
+    assert.ok(me && me.id);
+    assert.deepEqual(Object.keys(me).sort(), ['id', 'name']);
+    assert.equal((await call('/api/v1/users', { token: v.token })).status, 403);
+  });
+});
+

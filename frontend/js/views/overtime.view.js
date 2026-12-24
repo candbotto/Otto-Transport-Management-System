@@ -1,5 +1,6 @@
 import { h, mount, clear, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
+import { viewButton } from './entry.view.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
 import {
@@ -140,10 +141,10 @@ export async function render(outlet) {
         h('td', { class: 'num' }, money(r.Calculated_OT_Amount)),
         h('td', {}, h('span', { class: `pill ${PILL[r.Approval_Status]}` }, r.Approval_Status),
           r.Approval_Status === 'Rejected' && r.Approval_Comment ? h('div', { class: 's bad-text' }, r.Approval_Comment) : null),
-        can.update || can.delete ? h('td', { class: 'actions' },
+        h('td', { class: 'actions' }, viewButton('overtime', r),
           can.update && editable ? h('button', { class: 'btn small', onclick: () => openForm(r) }, r.Approval_Status === 'Rejected' ? 'Fix' : 'Edit') : null,
           can.delete && editable ? h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete') : null,
-          !editable ? h('span', { class: 's', title: 'Approved entries are locked. An approver can reopen it.' }, 'Locked') : null) : null));
+          !editable ? h('span', { class: 's', title: 'Approved entries are locked. An approver can reopen it.' }, 'Locked') : null)));
     }
     pager(pagerBox, { page: res.page, pages: res.pages, total: res.total, noun: 'entries', go: (p) => { state.page = p; load(); } });
   }
@@ -290,7 +291,7 @@ export async function render(outlet) {
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, COLS.slice(0, -1).map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'), h('th', {}, 'Approval'), can.update || can.delete ? h('th', {}, '') : null)),
+      h('thead', {}, h('tr', {}, COLS.slice(0, -1).map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'), h('th', {}, 'Approval'), h('th', {}, ''))),
       tbody)),
     pagerBox,
     rules.length ? null : h('div', { class: 'status error' }, 'No active OT rules found in OT_Slab_Master.'),

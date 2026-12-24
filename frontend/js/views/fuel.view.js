@@ -1,5 +1,6 @@
 import { h, mount, clear, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
+import { viewButton } from './entry.view.js';
 import { searchable } from '../core/searchselect.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
@@ -77,9 +78,9 @@ export async function render(outlet) {
         h('td', { class: 'num' }, money(r.Total_Amount)),
         h('td', { class: 'num' }, r.Odometer_KM === '' ? '—' : formatNumber(r.Odometer_KM)),
         h('td', {}, r.Invoice_Receipt_No, r.Remarks ? h('div', { class: 's' }, r.Remarks) : null),
-        can.update || can.delete ? h('td', { class: 'actions' },
+        h('td', { class: 'actions' }, viewButton('fuel', { ...r, Card_Ref: r.Fuel_Card_ID ? cardRef(r.Fuel_Card_ID) : '' }),
           can.update ? h('button', { class: 'btn small', onclick: () => openForm(r) }, 'Edit') : null,
-          can.delete ? h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete') : null) : null));
+          can.delete ? h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete') : null)));
     }
     pager(pagerBox, { page: res.page, pages: res.pages, total: res.total, noun: 'fills', go: (p) => { state.page = p; load(); } });
   }
@@ -215,7 +216,7 @@ export async function render(outlet) {
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['ID', 'Date', 'Card No', 'Vehicle', 'Vehicle type', 'Bunk', 'Product'].map((x) => h('th', {}, x)),
-        ['Litres', 'Rate', 'Amount', 'KM'].map((x) => h('th', { class: 'num' }, x)), h('th', {}, 'Bill no'), can.update || can.delete ? h('th', {}, '') : null)),
+        ['Litres', 'Rate', 'Amount', 'KM'].map((x) => h('th', { class: 'num' }, x)), h('th', {}, 'Bill no'), h('th', {}, ''))),
       tbody)),
     pagerBox,
     h('p', { class: 'note' }, 'Saved in the Fuel_Transactions sheet. Fuel totals by vehicle, product, bunk and month are in Reports.'));

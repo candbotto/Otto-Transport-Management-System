@@ -1,5 +1,6 @@
 import { h, mount, clear, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
+import { viewButton } from './entry.view.js';
 import { searchable } from '../core/searchselect.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
@@ -76,9 +77,9 @@ export async function render(outlet) {
         h('td', { class: 'num' }, r.Spare_Amount ? money(r.Spare_Amount) : h('span', { class: 's' }, '—')),
         h('td', { class: 'num' }, r.Labour_Amount ? money(r.Labour_Amount) : h('span', { class: 's' }, '—')),
         h('td', { class: 'num' }, h('b', {}, money(r.Total_Amount))),
-        can.update || can.delete ? h('td', { class: 'actions' },
+        h('td', { class: 'actions' }, viewButton('maintenance', r),
           can.update ? h('button', { class: 'btn small', onclick: () => openForm(r) }, 'Edit') : null,
-          can.delete ? h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete') : null) : null));
+          can.delete ? h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete') : null)));
     }
     pager(pagerBox, { page: res.page, pages: res.pages, total: res.total, noun: 'bills', go: (p) => { state.page = p; load(); } });
   }
@@ -186,7 +187,7 @@ export async function render(outlet) {
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['ID', 'Entry date', 'Bill date', 'Vehicle no', 'Vehicle type', 'Vendor', 'Work'].map((x) => h('th', {}, x)), h('th', {}, 'Bill no'),
-        ['Spares', 'Labour', 'Total'].map((x) => h('th', { class: 'num' }, x)), can.update || can.delete ? h('th', {}, '') : null)),
+        ['Spares', 'Labour', 'Total'].map((x) => h('th', { class: 'num' }, x)), h('th', {}, ''))),
       tbody)),
     pagerBox,
     h('p', { class: 'note' }, 'Totals by vehicle, vendor and month are in Reports. Entry date is the date the work was entered (the period filters use it); Bill date is the date on the vendor\'s bill. Vendors are linked to the vendor master where the name could be matched; other names are kept as written. Saved in the Maintenance_Transactions sheet.'));

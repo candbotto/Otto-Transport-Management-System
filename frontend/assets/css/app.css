@@ -481,3 +481,12 @@ body #shell .report-title { font-size: 15px; margin: 4px 0 6px; }
 @media print { #topbar, #nav-backdrop { display: none !important; } }
 body #shell #nav .nav-btn .nav-badge { margin-left: 2px; }
 body #shell #nav .nav-btn .nav-badge[hidden] { display: none; }
+/* "View" – read-only details of an entry */
+.view-modal { width: min(620px, calc(100vw - 32px)); }
+.view-kv th { width: 38%; text-align: left; font-weight: 700; color: var(--muted); font-size: 12.5px; padding: 6px 8px; border-bottom: 1px solid #eceeef; vertical-align: top; }
+.view-kv td { padding: 6px 8px; font-weight: 600; overflow-wrap: anywhere; }
+.view-meta { background: var(--band); border-radius: 6px; padding: 8px 10px; margin: 8px 0; display: grid; gap: 2px; font-size: 12.5px; }
+.view-history { margin-top: 6px; display: grid; gap: 6px; }
+td.actions { white-space: nowrap; }
+table.view-kv th { background: var(--brand-soft); color: var(--ink); border-bottom: 1px solid #f3e3c2; }
+.view-history > .btn { justify-self: start; width: auto; }

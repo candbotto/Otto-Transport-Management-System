@@ -1,5 +1,6 @@
 import { h, mount, clear, toast, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
+import { viewButton } from './entry.view.js';
 import { auth } from '../core/auth.js';
 import { dialog, confirmDialog } from '../core/dialog.js';
 import { autoLatestMonth, filterBar } from './expense.parts.js';
@@ -219,10 +220,9 @@ export async function render(outlet) {
     const { data, total, pages, page } = state.result;
     drawInsights(state.result.byVehicle || []);
 
-    const actions = can.update || can.delete;
     clear(tbody);
     if (!data.length) {
-      tbody.appendChild(h('tr', {}, h('td', { colspan: actions ? 13 : 12, class: 'empty' }, 'No trips match these filters.')));
+      tbody.appendChild(h('tr', {}, h('td', { colspan: 13, class: 'empty' }, 'No trips match these filters.')));
     }
     for (const r of data) {
       tbody.appendChild(h('tr', {},
@@ -239,9 +239,9 @@ export async function render(outlet) {
         h('td', { class: 'nowrap' }, loadPill(r)),
         h('td', { class: 'nowrap' }, timeCell(r.Factory_Reach_Time)),
         h('td', { class: 'nowrap' }, arrivalPill(r)),
-        actions ? h('td', { class: 'actions' },
+        h('td', { class: 'actions' }, viewButton('trips', r),
           can.update ? h('button', { class: 'btn small', onclick: () => openForm(r) }, 'Edit') : null,
-          can.delete ? h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete') : null) : null));
+          can.delete ? h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete') : null)));
     }
     mount(pager,
       h('span', { class: 'info' }, `${formatNumber(total)} trip${total === 1 ? '' : 's'} · Page ${page} of ${pages}`),
@@ -598,7 +598,7 @@ export async function render(outlet) {
       h('thead', {}, h('tr', {},
         ['Trip ID', 'Date', 'Vehicle', 'Driver', 'Route'].map((t) => h('th', {}, t)),
         ['Start → Closing KM', 'Distance (KM)', 'Passengers', 'Seats'].map((t) => h('th', { class: 'num' }, t)),
-        h('th', {}, 'Load status'), h('th', {}, 'Factory reach'), h('th', {}, 'Arrival status'), (can.update || can.delete) ? h('th', {}, '') : null)),
+        h('th', {}, 'Load status'), h('th', {}, 'Factory reach'), h('th', {}, 'Arrival status'), h('th', {}, ''))),
       tbody)),
     pager,
     insights,

@@ -377,3 +377,10 @@ preview. Old binary .xls (Excel 97) must be saved as .xlsx first. Data Entry see
   list buttons share a row; tables scroll inside their box; forms open full-screen in one column with Save / Cancel
   fixed at the bottom; text boxes use 16 px so phones do not zoom in.
 - Security review findings (S1–S10) were reported to the owner on 23 Dec 2026; none applied yet (owner to decide).
+
+## View (24 Dec 2026)
+Every row in Trips, Cleaning checks, Overtime, Fuel, Maintenance, FASTag and Food allowance has a **View** button
+(all roles, including read-only Viewers): every detail of the entry, read-only, plus "Entered by … · date/time",
+"Last changed by … · date/time" and how many times it was saved. Super Admin / Admin / Manager also get
+"Show change history" (field-by-field changes from Audit_Log). Names come from `GET /api/v1/users/names`
+(any signed-in user; display names only – no usernames, roles or status).

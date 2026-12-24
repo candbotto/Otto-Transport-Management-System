@@ -1,5 +1,6 @@
 import { h, mount, clear, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
+import { viewButton } from './entry.view.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
 import { readTableFile } from '../core/fileread.js';
@@ -70,9 +71,9 @@ export async function render(outlet) {
         h('td', {}, h('span', { class: `pill ${PILL[r.Transaction_Status] || 'muted'}` }, r.Transaction_Status)),
         h('td', { class: 'num' }, money(r.Toll_Amount)),
         h('td', { class: 's' }, r.Transaction_Reference),
-        can.update || can.delete ? h('td', { class: 'actions' },
+        h('td', { class: 'actions' }, viewButton('fastag', r),
           can.update && ENTRY_TYPES.includes(r.Transaction_Status) ? h('button', { class: 'btn small', onclick: () => openForm(r) }, 'Edit') : null,
-          can.delete ? h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete') : null) : null));
+          can.delete ? h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete') : null)));
     }
     pager(pagerBox, { page: res.page, pages: res.pages, total: res.total, noun: 'transactions', go: (p) => { state.page = p; load(); } });
   }
@@ -137,7 +138,7 @@ export async function render(outlet) {
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['Date', 'Vehicle', 'Plaza', 'Type'].map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'), h('th', {}, 'Reference'), can.update || can.delete ? h('th', {}, '') : null)),
+      h('thead', {}, h('tr', {}, ['Date', 'Vehicle', 'Plaza', 'Type'].map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'), h('th', {}, 'Reference'), h('th', {}, ''))),
       tbody)),
     pagerBox,
     h('p', { class: 'note' }, 'FASTag totals by vehicle are in Reports. Amount: money spent is positive, money received (recharges, refunds) negative. FASTag expense = tolls + toll corrections + tag fees; recharges and transfers between tags are not counted. Saved in the FASTag_Transactions sheet.'));

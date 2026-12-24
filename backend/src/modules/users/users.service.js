@@ -96,7 +96,12 @@ function createUsersService({ db, authService, clock = () => new Date() }) {
     return toDto(updated, await credentials.findById(id));
   }
 
-  return { list, create, update };
+  /** Names only (for "Entered by" on entry details) – no usernames, roles or status. Any signed-in user. */
+  async function names() {
+    return (await users.findAll({ includeDeleted: true })).map((u) => ({ id: u.User_ID, name: u.Display_Name || u.User_ID }));
+  }
+
+  return { list, create, update, names };
 }
 
 module.exports = { createUsersService };

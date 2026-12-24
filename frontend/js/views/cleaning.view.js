@@ -1,5 +1,6 @@
 import { h, mount, clear, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
+import { viewButton } from './entry.view.js';
 import { auth } from '../core/auth.js';
 import { dialog, confirmDialog } from '../core/dialog.js';
 import { pager, downloadCsv, toast, filterBar } from './expense.parts.js';
@@ -69,7 +70,6 @@ export async function render(outlet) {
   function drawChecks(res) {
     const s = res.summary;
     mount(driverChip, null);
-    const actions = can.update || can.delete;
     clear(tbody);
     if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 10, class: 'empty' }, `No checks match these filters in ${monthName(state.month)}.`)));
     for (const r of res.data) {
@@ -81,9 +81,9 @@ export async function render(outlet) {
         h('td', {}, r.Route_Name || h('span', { class: 's' }, '—'), r.Remarks ? h('div', { class: 's' }, r.Remarks) : null),
         CHECKS.map(([k]) => h('td', {}, statusPill(r[k]))),
         h('td', {}, r.Eligible === 'Yes' ? h('span', { class: 'pill good' }, 'Eligible') : h('span', { class: 'pill muted' }, 'Not eligible')),
-        actions ? h('td', { class: 'actions' },
+        h('td', { class: 'actions' }, viewButton('cleaning', r),
           can.update ? h('button', { class: 'btn small', onclick: () => openForm(r) }, 'Edit') : null,
-          can.delete ? h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete') : null) : null));
+          can.delete ? h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete') : null)));
     }
     pager(pagerBox, { page: res.page, pages: res.pages, total: res.total, noun: 'checks', go: (p) => { state.page = p; load(); } });
   }
@@ -298,7 +298,7 @@ export async function render(outlet) {
       can.create ? h('button', { class: 'btn', onclick: openDaySheet }, 'Daily sheet') : null,
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     h('div', { class: 'tbl-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['ID', 'Date', 'Vehicle no', 'Driver name', 'Route', 'Cleaning', 'Alcohol check', 'Uniform', 'Result'].map((x) => h('th', {}, x)), (can.update || can.delete) ? h('th', {}, '') : null)),
+      h('thead', {}, h('tr', {}, ['ID', 'Date', 'Vehicle no', 'Driver name', 'Route', 'Cleaning', 'Alcohol check', 'Uniform', 'Result'].map((x) => h('th', {}, x)), h('th', {}, ''))),
       tbody)),
     pagerBox,
     busy,

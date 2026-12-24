@@ -20,6 +20,11 @@ const fields = {
 function usersRoutes({ usersService, authService }) {
   const router = express.Router();
 
+  // Display names only, so entry details can say who entered or changed an entry (every signed-in user).
+  router.get('/names', async (req, res) => {
+    res.json({ data: await usersService.names() });
+  });
+
   router.get('/', authorize('users:read'), async (req, res) => {
     res.json({ data: await usersService.list() });
   });

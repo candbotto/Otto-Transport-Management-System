@@ -1,5 +1,6 @@
 import { h, mount, clear, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
+import { viewButton } from './entry.view.js';
 import { auth } from '../core/auth.js';
 import { dialog, confirmDialog } from '../core/dialog.js';
 import {
@@ -56,7 +57,6 @@ export async function render(outlet) {
 
   function draw(res) {
     const s = res.summary;
-    const actions = can.update || can.delete;
     clear(tbody);
     if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 8, class: 'empty' }, 'No food allowance entries match these filters.')));
     for (const r of res.data) {
@@ -68,9 +68,9 @@ export async function render(outlet) {
         h('td', { class: 'nowrap' }, r.Vehicle_No || h('span', { class: 'pill muted' }, 'No vehicle')),
         h('td', {}, r.Purpose_Of_Work, r.Remarks ? h('div', { class: 's' }, r.Remarks) : null),
         h('td', { class: 'num' }, money(r.Allowance_Amount)),
-        actions ? h('td', { class: 'actions' },
+        h('td', { class: 'actions' }, viewButton('food', r),
           can.update ? h('button', { class: 'btn small', onclick: () => openForm(r) }, 'Edit') : null,
-          can.delete ? h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete') : null) : null));
+          can.delete ? h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete') : null)));
     }
     pager(pagerBox, { page: res.page, pages: res.pages, total: res.total, noun: 'entries', go: (p) => { state.page = p; load(); } });
   }
@@ -214,7 +214,7 @@ export async function render(outlet) {
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['ID', 'Date', 'Driver', 'Emp no', 'Vehicle', 'Purpose'].map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'), (can.update || can.delete) ? h('th', {}, '') : null)),
+      h('thead', {}, h('tr', {}, ['ID', 'Date', 'Driver', 'Emp no', 'Vehicle', 'Purpose'].map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'), h('th', {}, ''))),
       tbody)),
     pagerBox,
     h('p', { class: 'note' }, 'Vehicle-wise and driver-wise totals are in Reports. Saved in the Food_Allowance sheet; deleted entries stay there marked as deleted.'));
