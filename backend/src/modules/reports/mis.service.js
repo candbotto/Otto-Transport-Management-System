@@ -2,28 +2,42 @@
 
 const { toIstDate } = require('../../utils/dates');
 const { anyDate } = require('../expenses/expense.common');
+const { FIXED_CATEGORIES } = require('../masters/masters.config');
 const F = require('./mis.formulas');
+const { monthKey } = require('../../utils/month');
 
 /**
- * Fleet MIS (Super Admin / Admin only – reports:read). Built only from data already in the sheets; figures whose
- * inputs are still empty (salary, benchmark KMPL, target KM, full-tank fills, workshop dates, empty KM, fixed costs)
- * show as N/A and are listed in `inputs` so the screen can say what to fill.
+ * Fleet MIS (Super Admin / Admin only – reports:read). Built only from data in the sheets; figures whose inputs are
+ * still empty show as N/A and are listed in `inputs` so the screen can say what to fill.
  *
- *   Operating cost  = fuel (all products incl. AdBlue) + maintenance + tolls (FASTag) + food allowance + overtime (approved, after the daily cap)
- *   Fixed cost      = vehicle EMI / lease / hire + (insurance + road tax + permit) ÷ 12  +  driver salary + benefits   (per month, part months by days)
+ *   Operating cost  = fuel (all products incl. AdBlue) + maintenance + tyres (fitted in the period) + tolls (FASTag)
+ *                     + food allowance + overtime (approved, after the daily cap) + accidents (repair + third party − settled claim)
+ *                     + other variable expenses (parking, fines, cash tolls, allowances…)
+ *   Fixed cost      = vehicle EMI / lease / hire + (insurance + road tax + permit) ÷ 12 + driver salary + benefits
+ *                     + fixed other expenses (insurance, tax, permit, EMI… spread over their Spread_Months)
  *   Overall cost    = fixed + operating
- *   Employee cost   = salary + benefits + overtime + food allowance   (a view of the overall cost, never added twice)
+ *   Employee cost   = salary + benefits + overtime + food + driver allowance / salary / bonus expenses (a view of the
+ *                     overall cost, never added twice)
  *   Per KM figures  = cost ÷ trip KM (Closing − Start);  fleet = sum ÷ sum
+ * Monthly amounts count part months by days. Filters (branch, type, ownership, vehicle) keep only those vehicles;
+ * costs not linked to a vehicle (salaries, unlinked food / OT / expenses) are then left out and `filtered` says so.
  */
 const FUELS = new Set(['DIESEL', 'PETROL', 'LPG']);
 const TOLL_COSTS = new Set(['Toll', 'Toll correction', 'Tag fee']);
-const MIN_KM_FOR_RANK = 100; // a vehicle needs this many KM in the period to be ranked by cost per KM
+const MIN_KM_FOR_RANK = 100;
 const DOC_FIELDS = [['Insurance_Expiry', 'Insurance'], ['FC_Expiry', 'FC (fitness)'], ['Permit_Expiry', 'Permit'], ['PUC_Expiry', 'PUC'], ['Road_Tax_Expiry', 'Road tax']];
-const NEVER = '2099'; // "22-Jun-2099" in the reminder sheet = not applicable
+const NEVER = '2099';
+const EMPLOYEE_EXPENSES = new Set(['Driver allowance', 'Driver salary', 'Bonus / benefits']);
+const EMI_EXPENSES = new Set(['EMI / lease / hire']);
+const SALARY_EXPENSES = new Set(['Driver salary', 'Bonus / benefits']);
 
 const DEFAULT_LIMITS = Object.freeze({
-  kmplBelowPct: 10, costAbovePct: 10, idleDays: 3, deadKmPct: 20, docDays: 30, repeatRepairDays: 30,
+  kmplBelowPct: 10, costAbovePct: 10, idleDays: 3, deadKmPct: 20, docDays: 30, repeatRepairDays: 30, odometerGapKm: 50, serviceDueDays: 7,
 });
+/** Budget categories (Reports › Budgets) in the order shown; `Overall` compares the overall cost. */
+const CATEGORIES = ['Fuel', 'AdBlue', 'Maintenance', 'Tyres', 'Tolls', 'Food allowance', 'Overtime', 'Accidents',
+  'Other variable', 'EMI / lease / hire', 'Insurance, tax, permit', 'Driver salary + benefits'];
+const FIXED_CATS = new Set(['EMI / lease / hire', 'Insurance, tax, permit', 'Driver salary + benefits']);
 
 const ymOf = (d) => d.slice(0, 7);
 const monthBounds = (ym) => {
@@ -34,65 +48,97 @@ const addDays = (iso, n) => new Date(Date.UTC(Number(iso.slice(0, 4)), Number(is
 const prevMonth = (ym, n = 1) => { const [y, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 - n, 1)); return d.toISOString().slice(0, 7); };
 const r2 = F.round2;
 const key = (v) => String(v || '').trim().toUpperCase();
+const dmy = (iso) => iso.split('-').reverse().join('/');
+const nameKey = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 function createMisService({ db, overtime, clock = () => new Date() }) {
+  /** All rows of a tab, or [] when the tab is not in this spreadsheet yet (e.g. the live sheet before migration). */
+  async function rowsOf(entity) {
+    try { return await db.repo(entity).findAll(); } catch (err) { if (/missing from the spreadsheet/.test(err.message)) return []; throw err; }
+  }
+
   /** Reads every tab once and turns rows into plain records with ISO dates and numbers. */
   async function load() {
-    const [vehicles, drivers, trips, fuel, maint, tags, food] = await Promise.all(
-      ['vehicles', 'drivers', 'trips', 'fuel', 'maintenance', 'fastag', 'food'].map((e) => db.repo(e).findAll()),
-    );
+    const names = ['vehicles', 'drivers', 'trips', 'fuel', 'maintenance', 'fastag', 'food', 'otherExpenses', 'tyres', 'accidents', 'budgets', 'settings', 'cleaning', 'cleaningMonths'];
+    const [vehicles, drivers, trips, fuel, maint, tags, food, other, tyres, accidents, budgets, settings, cleaning, cleaningMonths] = await Promise.all(names.map(rowsOf));
     const T = trips.map((t) => {
       const km = F.num(t.Total_KM) ?? ((F.num(t.Closing_KM) ?? 0) - (F.num(t.Start_KM) ?? 0));
-      return { d: anyDate(t.Trip_Date), v: key(t.Vehicle_ID), driver: key(t.Driver_ID) || key(t.Driver_Name), km: km > 0 ? km : 0, pax: F.num(t.Employees_Travelled) || 0, empty: F.num(t.Empty_KM) };
+      return {
+        d: anyDate(t.Trip_Date), v: key(t.Vehicle_ID), driver: key(t.Driver_ID), driverName: String(t.Driver_Name || '').trim(),
+        km: km > 0 ? km : 0, start: F.num(t.Start_KM), close: F.num(t.Closing_KM), pax: F.num(t.Employees_Travelled) || 0, empty: F.num(t.Empty_KM),
+        arrival: String(t.Arrival_Status || ''), id: t.Trip_ID,
+      };
     }).filter((t) => t.d);
     const Fu = fuel.map((f) => ({
       d: anyDate(f.Transaction_Date), v: key(f.Vehicle_ID), product: String(f.Product_Type || 'DIESEL').toUpperCase(),
-      litres: F.num(f.Quantity) || 0, amount: F.num(f.Total_Amount) || 0, km: F.num(f.Odometer_KM), full: String(f.Full_Tank).toLowerCase() === 'yes', id: f.Fuel_ID,
+      litres: F.num(f.Quantity) || 0, amount: F.num(f.Total_Amount) || 0, km: F.num(f.Odometer_KM), full: String(f.Full_Tank).toLowerCase() === 'yes', id: f.Fuel_ID, bill: f.Invoice_Receipt_No || '',
     })).filter((f) => f.d);
     const M = maint.map((m) => ({
-      d: anyDate(m.Maintenance_Date), v: key(m.Vehicle_ID), amount: F.num(m.Total_Amount) || 0, id: m.Maintenance_ID,
+      d: anyDate(m.Maintenance_Date), v: key(m.Vehicle_ID), amount: F.num(m.Total_Amount) || 0, id: m.Maintenance_ID, km: F.num(m.Odometer_KM),
       cat: String(m.Work_Category || '').trim(), type: String(m.Service_Type || '').trim(), desc: String(m.Work_Description || '').trim(),
-      in: anyDate(m.Workshop_In), out: anyDate(m.Workshop_Out),
+      in: anyDate(m.Workshop_In), out: anyDate(m.Workshop_Out), vendor: m.Vendor_Name || '',
     })).filter((m) => m.d);
     const G = tags.filter((x) => TOLL_COSTS.has(x.Transaction_Status))
-      .map((x) => ({ d: String(x.Transaction_Date || '').slice(0, 10), v: key(x.Vehicle_ID), amount: F.num(x.Toll_Amount) || 0 })).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.d));
-    const Fo = food.map((f) => ({ d: anyDate(f.Allowance_Date), v: key(f.Vehicle_ID), amount: F.num(f.Allowance_Amount) || 0 })).filter((f) => f.d);
-    return { vehicles, drivers, T, Fu, M, G, Fo };
+      .map((x) => ({ d: String(x.Transaction_Date || '').slice(0, 10), v: key(x.Vehicle_ID), amount: F.num(x.Toll_Amount) || 0, plaza: x.Plaza_Name || '' })).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.d));
+    const Fo = food.map((f) => ({ d: anyDate(f.Allowance_Date), v: key(f.Vehicle_ID), driver: key(f.Driver_ID), driverName: String(f.Driver_Name || ''), amount: F.num(f.Allowance_Amount) || 0 })).filter((f) => f.d);
+    const O = other.map((x) => {
+      const cat = String(x.Category || '').trim();
+      const fixed = (x.Cost_Type || (FIXED_CATEGORIES.has(cat) ? 'Fixed' : 'Variable')) === 'Fixed';
+      return { d: anyDate(x.Expense_Date), v: key(x.Vehicle_ID), cat, fixed, amount: F.num(x.Amount) || 0, months: F.num(x.Spread_Months) || 1, id: x.Expense_ID, bill: x.Bill_No || '' };
+    }).filter((x) => x.d);
+    const Ty = tyres.map((t) => ({ ...t, v: key(t.Vehicle_ID), fitted: anyDate(t.Fitted_Date), removed: anyDate(t.Removed_Date) }));
+    const A = accidents.map((a) => ({
+      d: anyDate(a.Accident_Date), v: key(a.Vehicle_ID), driver: key(a.Driver_ID), driverName: String(a.Driver_Name || ''), id: a.Accident_ID,
+      cost: (F.num(a.Repair_Cost) || 0) + (F.num(a.Third_Party_Cost) || 0) - (a.Claim_Status === 'Settled' ? (F.num(a.Claim_Amount) || 0) : 0),
+      status: a.Claim_Status || '', desc: a.Description || '',
+    })).filter((a) => a.d);
+    const C = cleaning.map((c) => ({ d: anyDate(c.Cleaning_Date), driver: key(c.Driver_ID), driverName: String(c.Driver_Name || ''), clean: c.Cleaning_Status === 'OK', alcohol: c.Alcohol_Check === 'OK', uniform: c.Uniform_Check === 'OK' })).filter((c) => c.d);
+    const working = new Map(cleaningMonths.map((m) => [monthKey(m.Month), F.num(m.Working_Days)]));
+    const limits = {};
+    for (const s of settings) { const n = F.num(s.Setting_Value); if (s.Setting_Key && n !== null) limits[s.Setting_Key] = n; }
+    return { vehicles, drivers, T, Fu, M, G, Fo, O, Ty, A, C, budgets, working, limits };
   }
 
-  /** Overtime payable (approved, after the daily cap) for a period, and the approved amounts by vehicle. */
+  /** Overtime payable (approved, after the daily cap) for a period, the approved amounts by vehicle and by driver. */
   async function overtimeFor(from, to) {
-    const rows = await db.repo('overtime').findAll();
-    const byVehicle = new Map(); let gross = 0;
+    const rows = await rowsOf('overtime');
+    const byVehicle = new Map(); const byDriver = new Map(); let gross = 0;
     for (const r of rows) {
       const d = anyDate(r.OT_Date);
       if (!d || d < from || d > to || r.Approval_Status !== 'Approved') continue;
       const a = F.num(r.Calculated_OT_Amount) || 0; gross += a;
       const v = key(r.Vehicle_ID); if (v) byVehicle.set(v, (byVehicle.get(v) || 0) + a);
+      const dr = key(r.Driver_ID) || nameKey(r.Driver_Name); if (dr) byDriver.set(dr, (byDriver.get(dr) || 0) + a);
     }
     let payable = gross;
     if (overtime && gross > 0) { try { payable = (await overtime.report({ from, to })).totals.payable; } catch { payable = gross; } }
-    const factor = gross > 0 ? payable / gross : 1; // spread the daily-cap cut over the vehicles
-    for (const [v, a] of byVehicle) byVehicle.set(v, a * factor);
-    return { payable, byVehicle };
+    const factor = gross > 0 ? payable / gross : 1; // spread the daily-cap cut over vehicles and drivers
+    for (const m of [byVehicle, byDriver]) for (const [k, a] of m) m.set(k, a * factor);
+    return { payable, byVehicle, byDriver };
   }
 
+  const matches = (v, f) => (!f.branch || String(v.Branch || '') === f.branch) && (!f.vtype || String(v.Vehicle_Type || '') === f.vtype)
+    && (!f.ownership || (String(v.Ownership || '') || 'Not set') === f.ownership) && (!f.vehicle || key(v.Vehicle_ID) === key(f.vehicle));
+
   /** Every figure for one period. */
-  async function compute(data, from, to) {
-    const { vehicles, drivers, T, Fu, M, G, Fo } = data;
+  async function compute(data, from, to, filters = {}) {
+    const { vehicles, drivers, T, Fu, M, G, Fo, O, Ty, A } = data;
+    const filtered = Boolean(filters.branch || filters.vtype || filters.ownership || filters.vehicle);
     const inP = (d) => d >= from && d <= to;
     const days = F.daysBetween(from, to);
     const months = F.monthsCovered(from, to);
     const ot = await overtimeFor(from, to);
     const rows = new Map();
     for (const v of vehicles) {
+      if (!matches(v, filters)) continue;
       const id = key(v.Vehicle_ID);
       rows.set(id, {
         Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Vehicle_Type: v.Vehicle_Type || '', Ownership: v.Ownership || '', Branch: v.Branch || '',
         active: v.Status !== 'Inactive', tank: F.num(v.Tank_Capacity), benchmark: F.num(v.Benchmark_KMPL), targetKm: F.num(v.Monthly_Target_KM),
-        monthlyFixed: F.vehicleMonthlyFixed(v),
+        emiMonthly: F.num(v.EMI_Lease_Monthly) || 0, yearlyMonthly: ((F.num(v.Insurance_Annual_Cost) || 0) + (F.num(v.Road_Tax_Annual_Cost) || 0) + (F.num(v.Permit_Annual_Cost) || 0)) / 12,
         trips: 0, km: 0, pax: 0, emptyKm: 0, kmWithEmpty: 0, runDays: new Set(),
-        fuel: 0, fuelLitres: 0, fuelAmount: 0, adblue: 0, maintenance: 0, tolls: 0, food: 0, overtime: ot.byVehicle.get(id) || 0,
+        fuel: 0, fuelLitres: 0, fuelAmount: 0, adblue: 0, maintenance: 0, tyres: 0, tolls: 0, food: 0, overtime: ot.byVehicle.get(id) || 0,
+        accidents: 0, otherVar: 0, otherFixed: 0, otherEmi: 0, otherSalary: 0, otherEmployee: 0,
         fills: [], bills: [], overFill: 0,
       });
     }
@@ -112,21 +158,48 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     }
     for (const m of M) { const r = g(m.v); if (!r) continue; r.bills.push(m); if (inP(m.d)) r.maintenance += m.amount; }
     for (const x of G) { const r = g(x.v); if (r && inP(x.d)) r.tolls += x.amount; }
+    for (const t of Ty) { const r = g(t.v); if (r && t.fitted && inP(t.fitted)) r.tyres += (F.num(t.Tyre_Cost) || 0) + (F.num(t.Retread_Cost) || 0); }
+    for (const a of A) { const r = g(a.v); if (r && inP(a.d)) r.accidents += a.cost; }
     let foodAll = 0;
-    for (const f of Fo) { if (!inP(f.d)) continue; foodAll += f.amount; const r = g(f.v); if (r) r.food += f.amount; }
+    for (const f of Fo) {
+      if (!inP(f.d)) continue;
+      const r = g(f.v);
+      if (r) r.food += f.amount;
+      if (!filtered || r) foodAll += f.amount;
+    }
 
-    // Employee fixed cost: drivers active in the period (joined on or before its end).
-    let salaries = 0; let salaryDrivers = 0;
-    for (const d of drivers) {
-      if (d.Status === 'Inactive') continue;
-      const j = anyDate(d.Joining_Date); if (j && j > to) continue;
-      const m = F.driverMonthly(d); if (m > 0) { salaries += m * months; salaryDrivers += 1; }
+    // Other expenses: fixed ones spread over their months; split into EMI / insurance-tax-permit / salary / variable.
+    const off = { var: 0, fixed: 0, emi: 0, salary: 0, employee: 0 };
+    for (const x of O) {
+      const amt = x.fixed ? F.spreadAmount(x.amount, x.d, x.months, from, to) : (inP(x.d) ? x.amount : 0);
+      if (!amt) continue;
+      const r = x.v ? g(x.v) : null;
+      if (x.v && !r) continue; // another vehicle (filtered out, or not in the master)
+      if (!x.v && filtered) continue;
+      const put = (k, kk) => { if (r) r[k] += amt; else off[kk] += amt; };
+      if (EMPLOYEE_EXPENSES.has(x.cat)) put('otherEmployee', 'employee');
+      if (EMI_EXPENSES.has(x.cat)) put('otherEmi', 'emi');
+      else if (SALARY_EXPENSES.has(x.cat)) put('otherSalary', 'salary');
+      else if (x.fixed) put('otherFixed', 'fixed');
+      else put('otherVar', 'var');
+    }
+
+    // Employee fixed cost: drivers active in the period (joined on or before its end). Not linked to a vehicle.
+    let salaries = 0;
+    if (!filtered) {
+      for (const d of drivers) {
+        if (d.Status === 'Inactive') continue;
+        const j = anyDate(d.Joining_Date); if (j && j > to) continue;
+        salaries += F.driverMonthly(d) * months;
+      }
     }
 
     const list = [];
     for (const r of rows.values()) {
-      const operating = r.fuel + r.maintenance + r.tolls + r.food + r.overtime;
-      const fixed = r.active ? r.monthlyFixed * months : 0;
+      const emi = (r.active ? r.emiMonthly * months : 0) + r.otherEmi;
+      const ins = (r.active ? r.yearlyMonthly * months : 0) + r.otherFixed;
+      const fixed = emi + ins + r.otherSalary;
+      const operating = r.fuel + r.maintenance + r.tyres + r.tolls + r.food + r.overtime + r.accidents + r.otherVar;
       const ftWindow = F.fullTankKmpl(r.fills.filter((f) => f.d <= to));
       const kmpl = r.fuelLitres > 0 && r.km > 0 ? F.ratio(r.km, r.fuelLitres) : null;
       const avgRate = F.ratio(r.fuelAmount, r.fuelLitres);
@@ -138,7 +211,8 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       list.push({
         Vehicle_ID: r.Vehicle_ID, Vehicle_No: r.Vehicle_No, Vehicle_Type: r.Vehicle_Type, Ownership: r.Ownership, Branch: r.Branch,
         trips: r.trips, km: r2(r.km), passengers: r.pax, daysRun: r.runDays.size,
-        fuel: r2(r.fuel), adblue: r2(r.adblue), fuelLitres: r2(r.fuelLitres), maintenance: r2(r.maintenance), tolls: r2(r.tolls), food: r2(r.food), overtime: r2(r.overtime),
+        fuel: r2(r.fuel), adblue: r2(r.adblue), fuelLitres: r2(r.fuelLitres), maintenance: r2(r.maintenance), tyres: r2(r.tyres), tolls: r2(r.tolls),
+        food: r2(r.food), overtime: r2(r.overtime), accidents: r2(r.accidents), otherVariable: r2(r.otherVar), emi: r2(emi), insuranceTaxPermit: r2(ins), salaryExpenses: r2(r.otherSalary),
         operating: r2(operating), fixed: r2(fixed), overall: r2(operating + fixed),
         costPerKm: r2(F.ratio(operating + fixed, r.km)), operatingPerKm: r2(F.ratio(operating, r.km)), costPerTrip: r2(F.ratio(operating + fixed, r.trips)),
         kmpl: r2(kmpl), fullTankKmpl: r2(ftWindow.kmpl), benchmark: r.benchmark,
@@ -146,27 +220,30 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
         dayUtilization: r2(F.percent(r.runDays.size, available)), kmUtilization: r.targetKm ? r2(F.percent(r.km, r.targetKm * months)) : null,
         deadKmPct: r.kmWithEmpty > 0 ? r2(F.percent(r.emptyKm, r.kmWithEmpty)) : null,
         repairDays: repair, availability: hasWorkshop ? r2(F.availability(days, repair)) : null, overFill: r.overFill,
-        // internal, for the fleet sums
-        _litresKm: kmpl !== null ? r.km : 0, _emptyKm: r.emptyKm, _kmWithEmpty: r.kmWithEmpty, _target: r.targetKm ? r.targetKm * months : 0,
-        _targetKm: r.targetKm ? r.km : 0, _available: r.active ? available : 0, _hasWorkshop: hasWorkshop, _active: r.active,
+        _litresKm: kmpl !== null ? r.km : 0, _expected: expected || 0, _benchKm: expected !== null ? r.km : 0, _emptyKm: r.emptyKm, _kmWithEmpty: r.kmWithEmpty,
+        _target: r.targetKm ? r.targetKm * months : 0, _targetKm: r.targetKm ? r.km : 0, _available: r.active ? available : 0,
+        _hasWorkshop: hasWorkshop, _active: r.active, _employee: r.otherEmployee,
       });
     }
 
     const sum = (k, rowsIn = list) => rowsIn.reduce((s, v) => s + (v[k] || 0), 0);
     const km = sum('km');
-    const foodOff = foodAll - sum('food'); // food not linked to a vehicle still counts for the fleet
-    const otOff = Math.max(0, ot.payable - sum('overtime'));
-    const fuel = sum('fuel'); const adblue = sum('adblue'); const maintenance = sum('maintenance'); const tolls = sum('tolls');
-    const foodTotal = sum('food') + foodOff; const otTotal = sum('overtime') + otOff;
-    const operating = fuel + maintenance + tolls + foodTotal + otTotal;
-    const vehicleFixed = sum('fixed');
-    const fixed = vehicleFixed + salaries;
+    const otTotal = filtered ? sum('overtime') : Math.max(ot.payable, sum('overtime'));
+    const cat = {
+      Fuel: sum('fuel') - sum('adblue'), AdBlue: sum('adblue'), Maintenance: sum('maintenance'), Tyres: sum('tyres'), Tolls: sum('tolls'),
+      'Food allowance': foodAll, Overtime: otTotal, Accidents: sum('accidents'), 'Other variable': sum('otherVariable') + off.var,
+      'EMI / lease / hire': sum('emi') + off.emi, 'Insurance, tax, permit': sum('insuranceTaxPermit') + off.fixed,
+      'Driver salary + benefits': salaries + sum('salaryExpenses') + off.salary,
+    };
+    const fixed = CATEGORIES.filter((c) => FIXED_CATS.has(c)).reduce((s, c) => s + cat[c], 0);
+    const operating = CATEGORIES.filter((c) => !FIXED_CATS.has(c)).reduce((s, c) => s + cat[c], 0);
     const overall = operating + fixed;
-    const employee = salaries + otTotal + foodTotal;
+    const employee = salaries + otTotal + foodAll + sum('_employee') + off.employee;
     const trips = sum('trips'); const passengers = sum('passengers');
     const litres = sum('fuelLitres'); const litresKm = sum('_litresKm');
-    const withWorkshop = list.filter((v) => v._hasWorkshop && v._active);
-    const repair = sum('repairDays', list.filter((v) => v._active));
+    const active = list.filter((v) => v._active);
+    const withWorkshop = active.filter((v) => v._hasWorkshop);
+    const repair = sum('repairDays', active);
     const bench = list.filter((v) => v.excessCost !== null);
 
     const kpis = {
@@ -175,22 +252,19 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       overallCostPerKm: r2(F.ratio(overall, km)), operatingCostPerKm: r2(F.ratio(operating, km)), employeeCostPerKm: r2(F.ratio(employee, km)),
       costPerTrip: r2(F.ratio(overall, trips)), costPerEmployeeCarried: r2(F.ratio(overall, passengers)),
       kmpl: r2(F.ratio(litresKm, litres)), fuelLitres: r2(litres),
+      benchmarkKmpl: sum('_expected') > 0 ? r2(F.ratio(sum('_benchKm'), sum('_expected'))) : null,
       excessFuelCost: bench.length ? r2(sum('excessCost', bench)) : null,
-      dayUtilization: r2(F.percent(sum('daysRun', list.filter((v) => v._active)), sum('_available'))),
+      dayUtilization: r2(F.percent(sum('daysRun', active), sum('_available'))),
       kmUtilization: sum('_target') > 0 ? r2(F.percent(sum('_targetKm'), sum('_target'))) : null,
+      targetKm: sum('_target') > 0 ? r2(sum('_target')) : null,
       deadKmPct: sum('_kmWithEmpty') > 0 ? r2(F.percent(sum('_emptyKm'), sum('_kmWithEmpty'))) : null,
-      availability: withWorkshop.length ? r2(F.availability(days * list.filter((v) => v._active).length, repair)) : null,
+      availability: withWorkshop.length ? r2(F.availability(days * active.length, repair)) : null,
       downtimeDays: withWorkshop.length ? repair : null,
-      vehicles: list.length, activeVehicles: list.filter((v) => v._active && v.trips > 0).length,
+      vehicles: list.length, activeVehicles: active.filter((v) => v.trips > 0).length,
     };
-    const categories = [
-      ['Fuel', fuel - adblue, false], ['AdBlue', adblue, false], ['Maintenance', maintenance, false], ['Tolls (FASTag)', tolls, false],
-      ['Food allowance', foodTotal, false], ['Overtime', otTotal, false],
-      ['EMI / lease / hire + insurance, tax, permit', vehicleFixed, true], ['Driver salary + benefits', salaries, true],
-    ].map(([name, amount, isFixed]) => ({ name, amount: r2(amount), fixed: isFixed, share: r2(F.percent(amount, overall)) }));
-    const rowsOut = list.map(({ _litresKm, _emptyKm, _kmWithEmpty, _target, _targetKm, _available, _hasWorkshop, _active, ...v }) => v)
-      .sort((a, b) => b.overall - a.overall);
-    return { kpis, categories, vehicles: rowsOut, salaryDrivers };
+    const categories = CATEGORIES.map((name) => ({ name, amount: r2(cat[name]), fixed: FIXED_CATS.has(name), share: r2(F.percent(cat[name], overall)) }));
+    const rowsOut = list.map((v) => Object.fromEntries(Object.entries(v).filter(([k]) => !k.startsWith('_')))).sort((a, b) => b.overall - a.overall);
+    return { kpis, categories, cat, vehicles: rowsOut, filtered };
   }
 
   /** What is still empty in the sheets, so the screen can say which inputs would complete the figures. */
@@ -200,13 +274,16 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     const has = (rows, f) => rows.filter((r) => String(r[f] ?? '').trim() !== '').length;
     return [
       { field: 'Driver salary / benefits', where: 'Masters › Drivers', filled: Math.max(has(d, 'Monthly_Salary'), has(d, 'Monthly_Benefits')), of: d.length, needed: 'Employee cost per KM, fixed cost' },
-      { field: 'EMI / lease, insurance, road tax, permit cost', where: 'Masters › Vehicles', filled: Math.max(...['EMI_Lease_Monthly', 'Insurance_Annual_Cost', 'Road_Tax_Annual_Cost', 'Permit_Annual_Cost'].map((f) => has(v, f))), of: v.length, needed: 'Fixed and overall cost' },
+      { field: 'EMI / lease, insurance, road tax, permit cost', where: 'Masters › Vehicles (or Expenses › Other expenses)', filled: Math.max(...['EMI_Lease_Monthly', 'Insurance_Annual_Cost', 'Road_Tax_Annual_Cost', 'Permit_Annual_Cost'].map((f) => has(v, f))), of: v.length, needed: 'Fixed and overall cost' },
       { field: 'Benchmark KM per litre', where: 'Masters › Vehicles', filled: has(v, 'Benchmark_KMPL'), of: v.length, needed: 'Expected litres, excess fuel cost, mileage alerts' },
       { field: 'Monthly target KM', where: 'Masters › Vehicles', filled: has(v, 'Monthly_Target_KM'), of: v.length, needed: 'KM utilization %' },
       { field: 'Ownership (Own / Leased / Hired)', where: 'Masters › Vehicles', filled: has(v, 'Ownership'), of: v.length, needed: 'Own vs hired comparison' },
-      { field: 'Full tank? on fuel fills', where: 'Daily entry › Fuel', filled: data.Fu.filter((f) => f.full).length, of: data.Fu.length, needed: 'Exact full-to-full KM per litre' },
-      { field: 'Workshop in / out dates', where: 'Daily entry › Maintenance', filled: data.M.filter((m) => m.in).length, of: data.M.length, needed: 'Downtime, availability %' },
+      { field: 'Branch', where: 'Masters › Vehicles', filled: has(v, 'Branch'), of: v.length, needed: 'Branch filter, budgets by branch' },
+      { field: 'Service interval (KM or days)', where: 'Masters › Vehicles', filled: Math.max(has(v, 'Service_Interval_KM'), has(v, 'Service_Interval_Days')), of: v.length, needed: 'Preventive service due alerts' },
+      { field: 'Full tank? on fuel fills', where: 'Expenses › Fuel', filled: data.Fu.filter((f) => f.full).length, of: data.Fu.length, needed: 'Exact full-to-full KM per litre' },
+      { field: 'Workshop in / out dates', where: 'Expenses › Maintenance', filled: data.M.filter((m) => m.in).length, of: data.M.length, needed: 'Downtime, availability %' },
       { field: 'Empty KM on trips', where: 'Daily entry › Trips', filled: data.T.filter((t) => t.empty !== null).length, of: data.T.length, needed: 'Dead KM %' },
+      { field: 'Monthly budgets', where: 'Reports › Budgets', filled: data.budgets.length, of: null, needed: 'Budget vs actual, targets on the cards' },
     ];
   }
 
@@ -214,24 +291,68 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     const today = toIstDate(clock());
     const to = anyDate(query.to) || today;
     const from = anyDate(query.from) || `${to.slice(0, 7)}-01`;
-    // Previous period: the month before when a whole month is chosen, else the same number of days just before.
     let pFrom; let pTo;
     const [mS, mE] = monthBounds(ymOf(from));
     if (from === mS && ymOf(to) === ymOf(from)) {
       [pFrom, pTo] = monthBounds(prevMonth(ymOf(from)));
-      if (to !== mE) pTo = addDays(pFrom, F.daysBetween(from, to) - 1); // month to date → same days last month
-      if (pTo > monthBounds(ymOf(pFrom))[1]) pTo = monthBounds(ymOf(pFrom))[1];
+      if (to !== mE) { pTo = addDays(pFrom, F.daysBetween(from, to) - 1); if (pTo > monthBounds(ymOf(pFrom))[1]) pTo = monthBounds(ymOf(pFrom))[1]; }
     } else {
       const n = F.daysBetween(from, to); pTo = addDays(from, -1); pFrom = addDays(from, -n);
     }
     return { from, to, pFrom, pTo, today };
   }
+  const filtersOf = (q) => ({ branch: q.branch || '', vtype: q.vtype || '', ownership: q.ownership || '', vehicle: q.vehicle || '' });
+
+  /** Budget vs actual for each month of the period (budgets for the chosen branch, or all branches). */
+  async function budgetRows(data, from, to, filters) {
+    if (!data.budgets.length) return [];
+    const out = [];
+    for (let ym = ymOf(from); ym <= ymOf(to); ym = prevMonth(ym, -1)) {
+      const [a, b] = monthBounds(ym);
+      const s = a > from ? a : from; const e = b < to ? b : to;
+      const bud = data.budgets.filter((x) => monthKey(x.Month) === ym && (!filters.branch || String(x.Branch || '') === filters.branch));
+      if (!bud.length) continue;
+      const m = await compute(data, s, e, filters);
+      const share = F.daysBetween(s, e) / F.daysBetween(a, b); // part month → the same part of the budget
+      for (const c of [...CATEGORIES, 'Overall']) {
+        const budget = bud.filter((x) => x.Category === c).reduce((t, x) => t + (F.num(x.Budget_Amount) || 0), 0) * share;
+        const actual = c === 'Overall' ? m.kpis.overallCost : m.cat[c];
+        if (!budget && !actual) continue;
+        out.push({ month: ym, category: c, budget: budget ? r2(budget) : null, actual: r2(actual), variance: budget ? r2(actual - budget) : null, variancePct: r2(F.change(actual, budget)) });
+      }
+    }
+    return out;
+  }
+
+  /** Daily fleet status: running (a trip that day), under repair (workshop), idle (the rest of the active vehicles). */
+  function dailyStatus(data, from, to, filters) {
+    const today = toIstDate(clock());
+    const end = to < today ? to : today;
+    const veh = data.vehicles.filter((v) => v.Status !== 'Inactive' && matches(v, filters)).map((v) => key(v.Vehicle_ID));
+    const set = new Set(veh);
+    const ran = new Map();
+    for (const t of data.T) if (set.has(t.v) && t.d >= from && t.d <= end) { const s = ran.get(t.d) || new Set(); s.add(t.v); ran.set(t.d, s); }
+    const shop = new Map();
+    for (const m of data.M) {
+      if (!set.has(m.v) || !m.in) continue;
+      const z = m.out && m.out >= m.in ? m.out : m.in;
+      for (let d = m.in > from ? m.in : from; d <= (z < end ? z : end); d = addDays(d, 1)) { const s = shop.get(d) || new Set(); s.add(m.v); shop.set(d, s); }
+    }
+    const out = [];
+    if (F.daysBetween(from, end) > 62) return out; // daily bars only for up to two months
+    for (let d = from; d <= end; d = addDays(d, 1)) {
+      const r = ran.get(d) || new Set(); const s = [...(shop.get(d) || [])].filter((v) => !r.has(v));
+      out.push({ date: d, running: r.size, repair: s.length, idle: Math.max(0, veh.length - r.size - s.length) });
+    }
+    return out;
+  }
 
   async function summary(query = {}) {
     const { from, to, pFrom, pTo } = periodOf(query);
+    const filters = filtersOf(query);
     const data = await load();
-    const cur = await compute(data, from, to);
-    const prev = await compute(data, pFrom, pTo);
+    const cur = await compute(data, from, to, filters);
+    const prev = await compute(data, pFrom, pTo, filters);
     const kpis = {};
     for (const [k, v] of Object.entries(cur.kpis)) kpis[k] = { value: v, previous: prev.kpis[k], change: r2(F.change(v, prev.kpis[k])) };
 
@@ -241,40 +362,164 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     for (let i = 11; i >= 0; i -= 1) {
       const ym = prevMonth(ymOf(to), i); const [a, b] = monthBounds(ym);
       if (b < firstData) continue;
-      const end = b > to ? to : b;
-      const m = await compute(data, a, end);
+      const m = await compute(data, a, b > to ? to : b, filters);
       trend.push({ month: ym, km: m.kpis.totalKm, operating: m.kpis.operatingCost, fixed: m.kpis.fixedCost, overall: m.kpis.overallCost,
         costPerKm: m.kpis.overallCostPerKm, operatingPerKm: m.kpis.operatingCostPerKm, kmpl: m.kpis.kmpl });
     }
 
     const ranked = cur.vehicles.filter((v) => v.km >= MIN_KM_FOR_RANK && v.costPerKm !== null);
     const top10 = ranked.slice().sort((a, b) => b.costPerKm - a.costPerKm).slice(0, 10);
+    const kmplVsBenchmark = cur.vehicles.filter((v) => v.kmpl !== null).map((v) => ({ Vehicle_No: v.Vehicle_No, kmpl: v.kmpl, benchmark: v.benchmark, fullTankKmpl: v.fullTankKmpl }))
+      .sort((a, b) => (a.benchmark ? a.kmpl / a.benchmark : 9) - (b.benchmark ? b.kmpl / b.benchmark : 9) || a.kmpl - b.kmpl).slice(0, 15);
     const byOwnership = new Map();
     for (const v of cur.vehicles) {
       const o = v.Ownership || 'Not set';
-      const x = byOwnership.get(o) || { ownership: o, vehicles: 0, km: 0, cost: 0 };
-      x.vehicles += 1; x.km += v.km; x.cost += v.overall; byOwnership.set(o, x);
+      const x = byOwnership.get(o) || { ownership: o, vehicles: 0, km: 0, cost: 0, operating: 0, fixed: 0 };
+      x.vehicles += 1; x.km += v.km; x.cost += v.overall; x.operating += v.operating; x.fixed += v.fixed; byOwnership.set(o, x);
     }
-    const ownership = [...byOwnership.values()].map((x) => ({ ...x, km: r2(x.km), cost: r2(x.cost), costPerKm: r2(F.ratio(x.cost, x.km)) }));
-    const latestDate = [data.T, data.Fu, data.M].flat().reduce((m, x) => (x.d <= to && x.d > m ? x.d : m), '');
-    return {
-      from, to, previous: { from: pFrom, to: pTo }, kpis, categories: cur.categories, vehicles: cur.vehicles, top10, trend, ownership,
-      inputs: inputs(data), minKmForRank: MIN_KM_FOR_RANK, latestDate,
+    const ownership = [...byOwnership.values()].map((x) => ({ ...x, km: r2(x.km), cost: r2(x.cost), operating: r2(x.operating), fixed: r2(x.fixed), costPerKm: r2(F.ratio(x.cost, x.km)) }));
+    const budget = await budgetRows(data, from, to, filters);
+    const sumBud = (pick) => budget.filter(pick).reduce((s, b) => s + (b.budget || 0), 0);
+    const overallBudget = sumBud((b) => b.category === 'Overall') || sumBud((b) => b.category !== 'Overall');
+    const operatingBudget = sumBud((b) => b.category !== 'Overall' && !FIXED_CATS.has(b.category));
+    const targets = {
+      overallCost: overallBudget || null, operatingCost: operatingBudget || null, totalKm: cur.kpis.targetKm, kmpl: cur.kpis.benchmarkKmpl,
+      overallCostPerKm: overallBudget && cur.kpis.targetKm ? r2(overallBudget / cur.kpis.targetKm) : null,
     };
+    const latestDate = [data.T, data.Fu, data.M].flat().reduce((m, x) => (x.d <= to && x.d > m ? x.d : m), '');
+    const uniq = (f) => [...new Set(data.vehicles.map(f).filter(Boolean))].sort();
+    return {
+      from, to, previous: { from: pFrom, to: pTo }, filters, filtered: cur.filtered,
+      options: { branches: uniq((v) => v.Branch), types: uniq((v) => v.Vehicle_Type), ownerships: ['Own', 'Leased', 'Hired', 'Not set'],
+        vehicles: data.vehicles.filter((v) => v.Status !== 'Inactive').map((v) => ({ id: v.Vehicle_ID, no: v.Vehicle_No })) },
+      kpis, targets, categories: cur.categories, vehicles: cur.vehicles, top10, kmplVsBenchmark, trend, ownership, budget,
+      daily: dailyStatus(data, from, to, filters), inputs: inputs(data), minKmForRank: MIN_KM_FOR_RANK, latestDate,
+    };
+  }
+
+  /** Every entry behind one vehicle's figures for the period (click on a vehicle in Fleet MIS). */
+  async function vehicleEntries(query = {}) {
+    const { from, to } = periodOf(query);
+    const data = await load();
+    const id = key(query.vehicle);
+    const v = data.vehicles.find((x) => key(x.Vehicle_ID) === id);
+    const inP = (d) => Boolean(d) && d >= from && d <= to;
+    const mine = (x) => x.v === id;
+    const otherIn = (x) => (x.fixed ? F.spreadAmount(x.amount, x.d, x.months, from, to) : (inP(x.d) ? x.amount : 0));
+    return {
+      from, to, vehicle: v ? { Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Vehicle_Type: v.Vehicle_Type || '' } : null,
+      trips: data.T.filter((t) => mine(t) && inP(t.d)).map((t) => ({ id: t.id, date: t.d, km: t.km, passengers: t.pax, driver: t.driverName })),
+      fuel: data.Fu.filter((f) => mine(f) && inP(f.d)).map((f) => ({ id: f.id, date: f.d, product: f.product, litres: f.litres, amount: f.amount, odometer: f.km, full: f.full, bill: f.bill })),
+      maintenance: data.M.filter((m) => mine(m) && inP(m.d)).map((m) => ({ id: m.id, date: m.d, work: m.desc, category: m.cat, type: m.type, vendor: m.vendor, amount: m.amount })),
+      tolls: data.G.filter((x) => mine(x) && inP(x.d)).map((x) => ({ date: x.d, plaza: x.plaza, amount: x.amount })),
+      food: data.Fo.filter((f) => mine(f) && inP(f.d)).map((f) => ({ date: f.d, driver: f.driverName, amount: f.amount })),
+      other: data.O.filter((x) => mine(x) && otherIn(x)).map((x) => ({ id: x.id, date: x.d, category: x.cat, amount: x.amount, months: x.months, inPeriod: r2(otherIn(x)) })),
+      accidents: data.A.filter((a) => mine(a) && inP(a.d)).map((a) => ({ id: a.id, date: a.d, description: a.desc, cost: r2(a.cost), claim: a.status })),
+      tyres: data.Ty.filter((t) => mine(t) && inP(t.fitted)).map((t) => ({ id: t.Tyre_ID, serial: t.Serial_No, date: t.fitted, cost: (F.num(t.Tyre_Cost) || 0) + (F.num(t.Retread_Cost) || 0) })),
+    };
+  }
+
+  /** Driver performance scorecard for the period. */
+  async function drivers(query = {}) {
+    const { from, to } = periodOf(query);
+    const data = await load();
+    const ot = await overtimeFor(from, to);
+    const inP = (d) => d >= from && d <= to;
+    // Rostered days: the month's working days set on the Cleaning screen, else every day except Sundays.
+    let rostered = 0;
+    for (let ym = ymOf(from); ym <= ymOf(to); ym = prevMonth(ym, -1)) {
+      const [a, b] = monthBounds(ym); const s = a > from ? a : from; const e = b < to ? b : to;
+      const set = data.working.get(ym);
+      if (set) rostered += set * (F.daysBetween(s, e) / F.daysBetween(a, b));
+      else for (let d = s; d <= e; d = addDays(d, 1)) if (new Date(`${d}T00:00:00Z`).getUTCDay() !== 0) rostered += 1;
+    }
+    const byKey = new Map();
+    const master = new Map();
+    for (const d of data.drivers) { master.set(key(d.Driver_ID), d); master.set(nameKey(d.Driver_Name), d); }
+    const slot = (idKey, name) => {
+      const m = (idKey && master.get(idKey)) || master.get(nameKey(name));
+      const k = m ? key(m.Driver_ID) : nameKey(name);
+      if (!k) return null;
+      if (!byKey.has(k)) byKey.set(k, { Driver_ID: m ? m.Driver_ID : '', Employee_ID: m ? m.Employee_ID || '' : '', Driver_Name: m ? m.Driver_Name : name, inMaster: Boolean(m), days: new Set(), trips: 0, km: 0, passengers: 0, onTime: 0, late: 0, food: 0, overtime: 0, checks: 0, cleanOk: 0, alcoholFail: 0, uniformOk: 0, accidents: 0, accidentCost: 0 });
+      return byKey.get(k);
+    };
+    for (const t of data.T) { if (!inP(t.d)) continue; const s = slot(t.driver, t.driverName); if (!s) continue; s.days.add(t.d); s.trips += 1; s.km += t.km; s.passengers += t.pax; if (t.arrival === 'On time') s.onTime += 1; if (t.arrival === 'Late') s.late += 1; }
+    for (const f of data.Fo) { if (!inP(f.d)) continue; const s = slot(f.driver, f.driverName); if (s) s.food += f.amount; }
+    for (const c of data.C) { if (!inP(c.d)) continue; const s = slot(c.driver, c.driverName); if (!s) continue; s.checks += 1; if (c.clean) s.cleanOk += 1; if (!c.alcohol) s.alcoholFail += 1; if (c.uniform) s.uniformOk += 1; }
+    for (const a of data.A) { if (!inP(a.d)) continue; const s = slot(a.driver, a.driverName); if (s) { s.accidents += 1; s.accidentCost += a.cost; } }
+    for (const [k, amt] of ot.byDriver) { const s = byKey.get(k) || slot(k, k); if (s) s.overtime += amt; }
+    const rows = [...byKey.values()].filter((s) => s.trips || s.checks || s.food || s.overtime || s.accidents).map((s) => {
+      const util = F.percent(s.days.size, rostered);
+      const onTimePct = F.percent(s.onTime, s.onTime + s.late);
+      const cleanPct = F.percent(s.cleanOk, s.checks);
+      // Score out of 100: on time 35 · days driven 30 · cleaning OK 20 · no accident 10 · alcohol check passed 5 (missing parts left out).
+      const parts = [[onTimePct, 35], [util === null ? null : Math.min(100, util), 30], [cleanPct, 20], [s.accidents ? 0 : 100, 10], [s.checks ? (s.alcoholFail ? 0 : 100) : null, 5]];
+      const have = parts.filter(([v]) => v !== null);
+      const weight = have.reduce((t, [, w]) => t + w, 0);
+      const score = weight ? have.reduce((t, [v, w]) => t + v * w, 0) / weight : null;
+      return {
+        Driver_ID: s.Driver_ID, Employee_ID: s.Employee_ID, Driver_Name: s.Driver_Name, inMaster: s.inMaster,
+        daysDriven: s.days.size, trips: s.trips, km: r2(s.km), passengers: s.passengers, utilization: r2(util), onTime: s.onTime, late: s.late, onTimePct: r2(onTimePct),
+        checks: s.checks, cleanPct: r2(cleanPct), alcoholFail: s.alcoholFail, uniformPct: r2(F.percent(s.uniformOk, s.checks)),
+        accidents: s.accidents, accidentCost: r2(s.accidentCost), overtime: r2(s.overtime), food: r2(s.food), score: score === null ? null : Math.round(score),
+      };
+    }).sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.km - a.km);
+    return { from, to, rosteredDays: r2(rostered), rows };
+  }
+
+  /** Tyres: KM run and cost per KM for each tyre; fleet tyre cost per KM = all tyre cost ÷ all tyre KM. */
+  async function tyres() {
+    const data = await load();
+    const latest = new Map();
+    for (const t of data.T) if (t.close !== null && t.close > (latest.get(t.v) || 0)) latest.set(t.v, t.close);
+    for (const f of data.Fu) if (f.km !== null && f.km > (latest.get(f.v) || 0)) latest.set(f.v, f.km);
+    const round3 = (n) => Math.round(n * 1000) / 1000;
+    const rows = data.Ty.map((t) => {
+      const c = F.tyreCostPerKm(t, F.num(t.Removed_KM) !== null ? null : latest.get(t.v));
+      return { Tyre_ID: t.Tyre_ID, Serial_No: t.Serial_No, Brand: t.Brand || '', Vehicle_No: t.Vehicle_No || '', Position: t.Position || '', Status: t.Status || '',
+        fitted: t.fitted || '', fittedKm: F.num(t.Fitted_KM), removed: t.removed || '', endKm: F.num(t.Removed_KM) ?? latest.get(t.v) ?? null, retreads: F.num(t.Retread_Count) || 0,
+        km: c.km, cost: r2(c.cost), costPerKm: c.costPerKm === null ? null : round3(c.costPerKm) };
+    });
+    const withKm = rows.filter((r) => r.km);
+    const totals = { tyres: rows.length, inUse: rows.filter((r) => r.Status === 'In use' || !r.Status).length, cost: r2(rows.reduce((s, r) => s + r.cost, 0)),
+      costPerKm: withKm.length ? round3(withKm.reduce((s, r) => s + r.cost, 0) / withKm.reduce((s, r) => s + r.km, 0)) : null };
+    const byBrand = new Map();
+    for (const r of withKm) { const b = r.Brand || 'Not set'; const x = byBrand.get(b) || { brand: b, tyres: 0, km: 0, cost: 0 }; x.tyres += 1; x.km += r.km; x.cost += r.cost; byBrand.set(b, x); }
+    return { rows, totals, brands: [...byBrand.values()].map((x) => ({ ...x, costPerKm: round3(x.cost / x.km) })).sort((a, b) => a.costPerKm - b.costPerKm) };
+  }
+
+  /** Document expiry and compliance: every active vehicle's documents and every active driver's licence. */
+  async function compliance(query = {}) {
+    const today = toIstDate(clock());
+    const data = await load();
+    const within = F.num(query.days) ?? 30;
+    const state = (iso) => {
+      if (!iso) return { state: 'missing', days: null };
+      if (iso.startsWith(NEVER)) return { state: 'na', days: null };
+      const left = F.daysBetween(today, iso) - 1;
+      return { state: left < 0 ? 'expired' : left <= within ? 'soon' : 'valid', days: left };
+    };
+    const vehicles = data.vehicles.filter((v) => v.Status !== 'Inactive').map((v) => {
+      const docs = {}; for (const [f, label] of DOC_FIELDS) { const iso = anyDate(v[f]); docs[label] = { date: iso || '', ...state(iso) }; }
+      return { Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Vehicle_Type: v.Vehicle_Type || '', docs };
+    });
+    const driversOut = data.drivers.filter((d) => d.Status !== 'Inactive').map((d) => { const iso = anyDate(d.License_Expiry); return { Driver_ID: d.Driver_ID, Driver_Name: d.Driver_Name, License_No: d.License_No || '', date: iso || '', ...state(iso) }; });
+    const count = (st) => vehicles.reduce((n, v) => n + Object.values(v.docs).filter((x) => x.state === st).length, 0) + driversOut.filter((d) => d.state === st).length;
+    return { today, within, documents: DOC_FIELDS.map(([, l]) => l), vehicles, drivers: driversOut, counts: { expired: count('expired'), soon: count('soon'), valid: count('valid'), missing: count('missing') } };
   }
 
   /**
    * Alerts with a plain-language insight: the problem, the rupee impact (when it can be worked out) and an action.
-   * `limits` – thresholds (query: kmplBelowPct, costAbovePct, idleDays, deadKmPct, docDays, repeatRepairDays).
+   * Limits: App_Settings (Admin › Alert settings), overridden by the query for a one-off look.
    */
   async function alerts(query = {}) {
     const { from, to, today } = periodOf(query);
-    const L = { ...DEFAULT_LIMITS };
-    for (const k of Object.keys(L)) { const n = F.num(query[k]); if (n !== null && n >= 0 && n <= 365) L[k] = n; }
     const data = await load();
+    const L = { ...DEFAULT_LIMITS, ...data.limits };
+    for (const k of Object.keys(DEFAULT_LIMITS)) { const n = F.num(query[k]); if (n !== null && n >= 0 && n <= 100000) L[k] = n; }
     const cur = await compute(data, from, to);
     const out = [];
-    const add = (a) => out.push({ impact: null, ...a });
+    const add = (a) => out.push({ impact: null, due: '', ...a });
 
     // 1. Mileage below benchmark (or below the vehicle-type average when no benchmark is set).
     const typeAvg = new Map();
@@ -285,9 +530,8 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       const base = v.benchmark || (t && t.l > 0 ? t.km / t.l : null);
       if (!base || v.kmpl >= base * (1 - L.kmplBelowPct / 100)) continue;
       const rate = F.ratio(v.fuel - v.adblue, v.fuelLitres) || 0;
-      const extra = (v.fuelLitres - v.km / base) * rate;
       add({
-        type: 'Low mileage', severity: v.kmpl < base * 0.8 ? 'high' : 'medium', vehicle: v.Vehicle_No, impact: r2(extra),
+        type: 'Low mileage', severity: v.kmpl < base * 0.8 ? 'high' : 'medium', vehicle: v.Vehicle_No, impact: r2((v.fuelLitres - v.km / base) * rate),
         problem: `${v.Vehicle_No} gave ${v.kmpl} KM per litre, ${Math.round((1 - v.kmpl / base) * 100)}% below ${v.benchmark ? 'its benchmark' : `the ${v.Vehicle_Type || 'same-type'} average`} of ${r2(base)}.`,
         action: 'Check for fuel leakage or pilferage, tyre pressure, idling and driving style; compare the bunk bills with the odometer.',
       });
@@ -303,22 +547,22 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       add({
         type: 'Cost per KM up', severity: v.costPerKm > p.costPerKm * 1.3 ? 'high' : 'medium', vehicle: v.Vehicle_No, impact: r2((v.costPerKm - p.costPerKm) * v.km),
         problem: `${v.Vehicle_No} cost ₹${v.costPerKm}/KM against its 3-month average of ₹${p.costPerKm}/KM (+${Math.round((v.costPerKm / p.costPerKm - 1) * 100)}%).`,
-        action: 'Open the vehicle\'s fuel and maintenance entries for this period and look for unusual bills or low KM.',
+        action: 'Open the vehicle in Fleet MIS (click its number) and look for unusual bills or low KM.',
       });
     }
-    // 3. Idle: active vehicles with no trip for more than N days (not counting days in the workshop).
+    // 3. Idle: active vehicles with no trip for more than N days.
     const lastTrip = new Map();
     for (const t of data.T) if (t.d <= today && (!lastTrip.has(t.v) || t.d > lastTrip.get(t.v))) lastTrip.set(t.v, t.d);
     for (const v of data.vehicles) {
       if (v.Status === 'Inactive') continue;
       const last = lastTrip.get(key(v.Vehicle_ID));
-      if (!last) continue; // never run in OTMS – not an idle alert
+      if (!last) continue;
       const idle = F.daysBetween(last, today) - 1;
-      if (idle <= L.idleDays || idle > 60) continue; // longer than 60 days = parked / spare, not a daily alert
+      if (idle <= L.idleDays || idle > 60) continue;
       const daily = F.vehicleMonthlyFixed(v) / 30;
       add({
         type: 'Idle vehicle', severity: idle > 7 ? 'high' : 'low', vehicle: v.Vehicle_No, impact: daily > 0 ? r2(daily * idle) : null,
-        problem: `${v.Vehicle_No} has no trip for ${idle} days (last trip ${last.split('-').reverse().join('/')}).`,
+        problem: `${v.Vehicle_No} has no trip for ${idle} days (last trip ${dmy(last)}).`,
         action: daily > 0 ? 'Use it on a route, release it if hired, or record why it is standing.' : 'Use it on a route or record why it is standing (repair, no driver).',
       });
     }
@@ -331,16 +575,15 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
         action: 'Review the route and parking point; combine pick-ups or park nearer the first stop.',
       });
     }
-    // 5. Documents and licences expiring within N days (or already expired).
+    // 5. Documents and licences expiring within N days (or already expired) – 30, 15 and 7 day levels.
     const soon = addDays(today, L.docDays);
     const doc = (name, what, date) => {
       if (!date || date.startsWith(NEVER) || date > soon) return;
       const left = F.daysBetween(today, date) - 1;
       add({
-        type: 'Document expiry', severity: left < 0 ? 'high' : left <= 7 ? 'high' : left <= 15 ? 'medium' : 'low', vehicle: name,
-        problem: left < 0 ? `${what} of ${name} expired on ${date.split('-').reverse().join('/')}.` : `${what} of ${name} expires on ${date.split('-').reverse().join('/')} (${left} day${left === 1 ? '' : 's'} left).`,
+        type: 'Document expiry', severity: left <= 7 ? 'high' : left <= 15 ? 'medium' : 'low', vehicle: name, due: date,
+        problem: left < 0 ? `${what} of ${name} expired on ${dmy(date)}.` : `${what} of ${name} expires on ${dmy(date)} (${left} day${left === 1 ? '' : 's'} left).`,
         action: left < 0 ? 'Renew now – the vehicle should not run without it.' : 'Start the renewal and update the date in the Otto Reminder Sheet.',
-        due: date,
       });
     };
     for (const v of data.vehicles) if (v.Status !== 'Inactive') for (const [f, label] of DOC_FIELDS) doc(v.Vehicle_No, label, anyDate(v[f]));
@@ -353,7 +596,6 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       bills.sort((a, b) => a.d.localeCompare(b.d));
       for (let i = 1; i < bills.length; i += 1) {
         const b = bills[i]; if (b.d < from) continue;
-        // Same work category (not routine "Service"), or two breakdowns.
         const cat = (x) => (x.cat && !/^service$/i.test(x.cat) ? x.cat.toLowerCase() : '');
         const same = (a) => (cat(b) && cat(a) === cat(b)) || (a.type === 'Breakdown' && b.type === 'Breakdown');
         if (!cat(b) && b.type !== 'Breakdown') continue;
@@ -362,7 +604,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
         const k = cat(b) && cat(prior) === cat(b) ? b.cat : 'Breakdown';
         add({
           type: 'Repeat repair', severity: 'medium', vehicle: vNo.get(v) || v, impact: r2(b.amount),
-          problem: `${vNo.get(v) || v}: ${k.toLowerCase()} again on ${b.d.split('-').reverse().join('/')}, ${F.daysBetween(prior.d, b.d) - 1} days after the last one (${prior.id}).`,
+          problem: `${vNo.get(v) || v}: ${k.toLowerCase()} again on ${dmy(b.d)}, ${F.daysBetween(prior.d, b.d) - 1} days after the last one (${prior.id}).`,
           action: 'Ask the workshop for the root cause and check whether the first job is under warranty.',
         });
       }
@@ -376,6 +618,60 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
         action: 'Check the bills with the bunk – a fill larger than the tank is not possible.',
       });
     }
+    // 8. Odometer gap: a trip starts more than N KM after the previous trip of the same vehicle closed.
+    const tripsBy = new Map();
+    for (const t of data.T) if (t.v && t.start !== null && t.close !== null) { const a = tripsBy.get(t.v) || []; a.push(t); tripsBy.set(t.v, a); }
+    for (const [v, list] of tripsBy) {
+      list.sort((a, b) => a.start - b.start || a.d.localeCompare(b.d));
+      let gaps = 0; let gapKm = 0; let example = null;
+      for (let i = 1; i < list.length; i += 1) {
+        const t = list[i]; if (t.d < from || t.d > to) continue;
+        const gap = t.start - list[i - 1].close;
+        if (gap > L.odometerGapKm) { gaps += 1; gapKm += gap; if (!example) example = { t, gap }; }
+      }
+      if (!gaps) continue;
+      add({
+        type: 'Odometer gap', severity: gapKm > 500 ? 'medium' : 'low', vehicle: vNo.get(v) || v,
+        problem: `${vNo.get(v) || v}: ${gaps} gap${gaps > 1 ? 's' : ''} in the odometer (${Math.round(gapKm)} KM not covered by trips), e.g. ${Math.round(example.gap)} KM before ${example.t.id} on ${dmy(example.t.d)}.`,
+        action: 'Find the missing trip(s) or note the reason (workshop run, outstation, personal use).',
+      });
+    }
+    // 9. Preventive service due: by KM or by date since the last Preventive maintenance bill.
+    const latestKm = new Map();
+    for (const t of data.T) if (t.close !== null && t.close > (latestKm.get(t.v) || 0)) latestKm.set(t.v, t.close);
+    for (const v of data.vehicles) {
+      if (v.Status === 'Inactive') continue;
+      const everyKm = F.num(v.Service_Interval_KM); const everyDays = F.num(v.Service_Interval_Days);
+      if (!everyKm && !everyDays) continue;
+      const id = key(v.Vehicle_ID);
+      const last = (byVeh.get(id) || []).filter((m) => m.type === 'Preventive').sort((a, b) => b.d.localeCompare(a.d))[0];
+      if (!last) {
+        add({ type: 'Service due', severity: 'low', vehicle: v.Vehicle_No, problem: `${v.Vehicle_No} has a service interval but no Preventive maintenance bill yet.`, action: 'Enter the last service as a maintenance bill with Service type = Preventive.' });
+        continue;
+      }
+      const kmNow = latestKm.get(id);
+      const kmLeft = everyKm && last.km !== null && kmNow ? everyKm - (kmNow - last.km) : null;
+      const dueDate = everyDays ? addDays(last.d, everyDays) : null;
+      const daysLeft = dueDate ? F.daysBetween(today, dueDate) - 1 : null;
+      const kmSoon = kmLeft !== null && kmLeft <= Math.max(500, everyKm * 0.05);
+      const dateSoon = daysLeft !== null && daysLeft <= L.serviceDueDays;
+      if (!kmSoon && !dateSoon) continue;
+      const overdue = (kmLeft !== null && kmLeft < 0) || (daysLeft !== null && daysLeft < 0);
+      add({
+        type: 'Service due', severity: overdue ? 'high' : 'medium', vehicle: v.Vehicle_No, due: dueDate || '',
+        problem: `${v.Vehicle_No}: preventive service ${overdue ? 'overdue' : 'due soon'} – ${[kmLeft !== null ? `${Math.round(kmLeft)} KM left` : '', daysLeft !== null ? `${daysLeft} days left (${dmy(dueDate)})` : ''].filter(Boolean).join(', ')}; last service ${dmy(last.d)}.`,
+        action: 'Book the workshop; a missed service leads to breakdowns and higher fuel use.',
+      });
+    }
+    // 10. Budget overrun for the period (categories with a budget).
+    for (const b of await budgetRows(data, from, to, {})) {
+      if (!b.budget || b.actual <= b.budget) continue;
+      add({
+        type: 'Over budget', severity: b.variancePct > 10 ? 'high' : 'medium', vehicle: '', impact: r2(b.actual - b.budget),
+        problem: `${b.category} for ${b.month}: ₹${Math.round(b.actual).toLocaleString('en-IN')} spent against a budget of ₹${Math.round(b.budget).toLocaleString('en-IN')} (+${b.variancePct}%).`,
+        action: 'Open Fleet MIS for this month and see which vehicles drove the extra cost.',
+      });
+    }
     const order = { high: 0, medium: 1, low: 2 };
     out.sort((a, b) => order[a.severity] - order[b.severity] || (b.impact || 0) - (a.impact || 0));
     const counts = out.reduce((c, a) => { c[a.severity] += 1; return c; }, { high: 0, medium: 0, low: 0 });
@@ -383,7 +679,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     return { from, to, today, limits: L, alerts: out, counts, impact };
   }
 
-  return { summary, alerts };
+  return { summary, alerts, vehicleEntries, drivers, tyres, compliance };
 }
 
-module.exports = { createMisService, DEFAULT_LIMITS };
+module.exports = { createMisService, DEFAULT_LIMITS, CATEGORIES };

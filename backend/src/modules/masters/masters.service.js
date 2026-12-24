@@ -112,6 +112,9 @@ function createMasterService({ db, key, clock = () => new Date() }) {
       }
     }
 
+    // Any other cross-field rule of this master (e.g. tyre removed KM not below fitted KM).
+    if (def.check) for (const [name, msg] of Object.entries(def.check(merged))) if (!errors[name]) errors[name] = msg;
+
     // References must point to an active record.
     for (const [name, f] of Object.entries(def.fields)) {
       if (f.type === 'ref' && data[name]) {

@@ -460,3 +460,37 @@ or the input is empty. Fleet figures are totals ÷ totals. Yearly costs are spre
 **Reports › Alerts**: low mileage (vs benchmark, or the vehicle-type average), cost per KM above the 3-month average,
 idle vehicles, dead KM, documents and licences expiring, repeat repairs and over-fills – each with the problem, the
 rupee impact and an action. Limits can be changed on the screen for that session.
+
+## Fleet MIS – part 2 (24 Dec 2026, night)
+
+New tabs in the **test** sheet (headers only; **live sheet migration needed**). All use the six system columns.
+
+| Tab | Columns | Screen |
+|---|---|---|
+| Other_Expenses | Expense_ID, Expense_Date, Vehicle_ID, Vehicle_No, Category, Cost_Type (Fixed / Variable), Amount, Spread_Months, Bill_No, Paid_To, Remarks | Expenses › Other expenses |
+| Tyre_Register | Tyre_ID, Serial_No, Brand, Size, Vehicle_ID, Vehicle_No, Position, Fitted_Date, Fitted_KM, Removed_Date, Removed_KM, Tyre_Cost, Retread_Count, Retread_Cost, Status, Remarks | Expenses › Tyres |
+| Accident_Register | Accident_ID, Accident_Date, Vehicle_ID, Vehicle_No, Driver_ID, Driver_Name, Location, Description, Repair_Cost, Third_Party_Cost, Claim_Status, Claim_Amount, Remarks | Daily entry › Accidents |
+| Budget_Master | Budget_ID, Month (YYYY-MM), Branch, Category, Budget_Amount, Notes | Reports › Budgets (Admin) |
+| Savings_Tracker | Saving_ID, Issue, Action, Owner, Deadline, Expected_Saving, Actual_Saving, Status, Remarks | Reports › Savings tracker (Admin) |
+| Month_Locks | Lock_ID, Month (YYYY-MM), Status (Locked / Open), Notes | Admin › Month lock |
+| App_Settings | Setting_ID, Setting_Key, Setting_Value, Notes | Admin › Alert settings |
+
+Vehicle_Master also gained Service_Interval_KM and Service_Interval_Days (preventive service due).
+
+Typing straight into the sheet works: IDs can be left for the app (new rows get the next ID when saved from the app;
+rows typed in the sheet need an ID in the ID column and FALSE in Is_Deleted, 1 in Version). Months may be typed as
+2027-01, Jan 2027 or a date – all are read as the month. The app shows sheet edits after **Refresh** (top right) or
+within 30 minutes on its own.
+
+**Month lock:** a month with Status Locked accepts no new entry, edit or delete in Trips, Cleaning, Overtime, Fuel,
+Maintenance, FASTag, Food, Other expenses and Accidents (checked in the data layer, for every role).
+
+**Costs added to Fleet MIS:** other expenses (fixed ones spread over Spread_Months), tyres (on the fitted date), accidents
+(repair + third party − settled claim). Budget categories match the Fleet MIS categories; "Overall" compares the overall cost.
+
+**New reports:** Driver scorecard, Budget vs actual, Tyres (cost per KM), Compliance (documents and licences). Fleet MIS
+now has filters (branch, vehicle type, ownership, vehicle), gauges, charts (cost per KM trend, cost by category,
+budget vs actual, top 10 by cost per KM, KM per litre vs benchmark, daily fleet status) and a click-through from each
+vehicle to its entries. Cards show short Indian amounts (₹50K, ₹2.03 L, ₹2.03 Cr); tables show exact amounts.
+
+**New alerts:** odometer gaps, preventive service due (by KM or date), over budget. Limits from Admin › Alert settings.

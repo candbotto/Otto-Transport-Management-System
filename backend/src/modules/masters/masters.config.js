@@ -19,6 +19,16 @@
  */
 const STATUS = { type: 'enum', values: ['Active', 'Inactive'], default: 'Active' };
 
+// Fleet MIS lists (24 Dec 2026).
+const EXPENSE_CATEGORIES = ['Insurance', 'Road tax', 'Permit', 'Fitness (FC)', 'EMI / lease / hire', 'Parking', 'Fine / challan',
+  'Toll (cash)', 'Driver allowance', 'Driver salary', 'Bonus / benefits', 'Cleaning / washing', 'Other'];
+const FIXED_CATEGORIES = new Set(['Insurance', 'Road tax', 'Permit', 'Fitness (FC)', 'EMI / lease / hire', 'Driver salary', 'Bonus / benefits']);
+const TYRE_POSITIONS = ['Front left', 'Front right', 'Rear left outer', 'Rear left inner', 'Rear right outer', 'Rear right inner',
+  'Middle left', 'Middle right', 'Spare'];
+const BUDGET_CATEGORIES = ['Fuel', 'AdBlue', 'Maintenance', 'Tyres', 'Tolls', 'Food allowance', 'Overtime', 'Accidents',
+  'Other variable', 'EMI / lease / hire', 'Insurance, tax, permit', 'Driver salary + benefits', 'Overall'];
+const SETTING_KEYS = ['kmplBelowPct', 'costAbovePct', 'idleDays', 'deadKmPct', 'docDays', 'repeatRepairDays', 'odometerGapKm', 'serviceDueDays'];
+
 const MASTERS = Object.freeze({
   vehicles: {
     entity: 'vehicles', path: 'vehicles', perm: 'vehicles', label: 'Vehicle',
@@ -50,6 +60,9 @@ const MASTERS = Object.freeze({
       Insurance_Annual_Cost: { type: 'number', min: 0, max: 10000000 },
       Road_Tax_Annual_Cost: { type: 'number', min: 0, max: 10000000 },
       Permit_Annual_Cost: { type: 'number', min: 0, max: 10000000 },
+      // Preventive service due: every N KM or N days after the last Preventive maintenance bill.
+      Service_Interval_KM: { type: 'number', min: 0, max: 200000 },
+      Service_Interval_Days: { type: 'int', min: 0, max: 1000 },
     },
     // Age in years, worked out from Registration_Date on every save and read.
     computed: { Vehicle_Ageing: (r, today) => yearsBetween(r.Registration_Date, today) },
@@ -107,6 +120,110 @@ const MASTERS = Object.freeze({
     // Vehicle_No is a snapshot filled by the server from the chosen Vehicle_ID.
     snapshots: { Vehicle_No: { from: 'Vehicle_ID', ref: 'vehicles', field: 'Vehicle_No' } },
   },
+
+  // ---------- Fleet MIS registers (24 Dec 2026) – same screens and rules as the masters ----------
+  otherExpenses: {
+    entity: 'otherExpenses', path: 'other-expenses', perm: 'otherExpenses', label: 'Expense', noStatus: true,
+    fields: {
+      Expense_Date: { type: 'date', required: true, notFuture: true },
+      Vehicle_ID: { type: 'ref', ref: 'vehicles' },
+      Category: { type: 'enum', required: true, values: EXPENSE_CATEGORIES },
+      Cost_Type: { type: 'enum', values: ['Fixed', 'Variable'] },
+      Amount: { type: 'number', required: true, min: 0, max: 100000000 },
+      // A yearly insurance bill = 12: the amount is spread evenly over 12 months from the expense month.
+      Spread_Months: { type: 'int', min: 1, max: 60 },
+      Bill_No: { type: 'upper', max: 40 },
+      Paid_To: { type: 'text', max: 100 },
+      Remarks: { type: 'text', max: 500 },
+    },
+    snapshots: { Vehicle_No: { from: 'Vehicle_ID', ref: 'vehicles', field: 'Vehicle_No' } },
+    computed: { Cost_Type: (r) => r.Cost_Type || (FIXED_CATEGORIES.has(r.Category) ? 'Fixed' : (r.Category ? 'Variable' : '')) },
+  },
+  tyres: {
+    entity: 'tyres', path: 'tyres', perm: 'tyres', label: 'Tyre', noStatus: true,
+    fields: {
+      Serial_No: { type: 'upper', required: true, max: 40, unique: true },
+      Brand: { type: 'text', max: 50 },
+      Size: { type: 'text', max: 30 },
+      Vehicle_ID: { type: 'ref', ref: 'vehicles' },
+      Position: { type: 'enum', values: TYRE_POSITIONS },
+      Fitted_Date: { type: 'date', notFuture: true },
+      Fitted_KM: { type: 'number', min: 0, max: 9999999 },
+      Removed_Date: { type: 'date', notFuture: true },
+      Removed_KM: { type: 'number', min: 0, max: 9999999 },
+      Tyre_Cost: { type: 'number', min: 0, max: 10000000 },
+      Retread_Count: { type: 'int', min: 0, max: 10 },
+      Retread_Cost: { type: 'number', min: 0, max: 10000000 },
+      Status: { type: 'enum', values: ['In use', 'Removed', 'Scrapped'], default: 'In use' },
+      Remarks: { type: 'text', max: 500 },
+    },
+    snapshots: { Vehicle_No: { from: 'Vehicle_ID', ref: 'vehicles', field: 'Vehicle_No' } },
+    check: (r) => {
+      const e = {};
+      if (r.Removed_KM !== '' && r.Fitted_KM !== '' && r.Removed_KM !== undefined && r.Fitted_KM !== undefined && Number(r.Removed_KM) < Number(r.Fitted_KM)) e.Removed_KM = 'cannot be below the fitted KM';
+      if (r.Removed_Date && r.Fitted_Date && r.Removed_Date < r.Fitted_Date) e.Removed_Date = 'cannot be before the fitted date';
+      return e;
+    },
+  },
+  accidents: {
+    entity: 'accidents', path: 'accidents', perm: 'accidents', label: 'Accident', noStatus: true,
+    fields: {
+      Accident_Date: { type: 'date', required: true, notFuture: true },
+      Vehicle_ID: { type: 'ref', ref: 'vehicles', required: true },
+      Driver_ID: { type: 'ref', ref: 'drivers' },
+      Location: { type: 'text', max: 150 },
+      Description: { type: 'text', required: true, max: 500 },
+      Repair_Cost: { type: 'number', min: 0, max: 100000000 },
+      Third_Party_Cost: { type: 'number', min: 0, max: 100000000 },
+      Claim_Status: { type: 'enum', values: ['Not claimed', 'Claimed', 'Settled', 'Rejected'], default: 'Not claimed' },
+      Claim_Amount: { type: 'number', min: 0, max: 100000000 },
+      Remarks: { type: 'text', max: 500 },
+    },
+    snapshots: {
+      Vehicle_No: { from: 'Vehicle_ID', ref: 'vehicles', field: 'Vehicle_No' },
+      Driver_Name: { from: 'Driver_ID', ref: 'drivers', field: 'Driver_Name' },
+    },
+  },
+  budgets: {
+    entity: 'budgets', path: 'budgets', perm: 'budgets', label: 'Budget', noStatus: true,
+    uniqueTogether: [['Month', 'Branch', 'Category']],
+    fields: {
+      Month: { type: 'text', required: true, pattern: /^\d{4}-(0[1-9]|1[0-2])$/, patternMessage: 'month as YYYY-MM, e.g. 2027-01' },
+      Branch: { type: 'text', max: 60 },
+      Category: { type: 'enum', required: true, values: BUDGET_CATEGORIES },
+      Budget_Amount: { type: 'number', required: true, min: 0, max: 1000000000 },
+      Notes: { type: 'text', max: 300 },
+    },
+  },
+  savings: {
+    entity: 'savings', path: 'savings', perm: 'savings', label: 'Saving', noStatus: true,
+    fields: {
+      Issue: { type: 'text', required: true, max: 200 },
+      Action: { type: 'text', max: 300 },
+      Owner: { type: 'text', max: 80 },
+      Deadline: { type: 'date' },
+      Expected_Saving: { type: 'number', min: 0, max: 100000000 },
+      Actual_Saving: { type: 'number', min: 0, max: 100000000 },
+      Status: { type: 'enum', values: ['Open', 'In progress', 'Done'], default: 'Open' },
+      Remarks: { type: 'text', max: 500 },
+    },
+  },
+  monthLocks: {
+    entity: 'monthLocks', path: 'month-locks', perm: 'monthLocks', label: 'Month lock', noStatus: true,
+    fields: {
+      Month: { type: 'text', required: true, unique: true, pattern: /^\d{4}-(0[1-9]|1[0-2])$/, patternMessage: 'month as YYYY-MM, e.g. 2026-11' },
+      Status: { type: 'enum', values: ['Locked', 'Open'], default: 'Locked' },
+      Notes: { type: 'text', max: 300 },
+    },
+  },
+  settings: {
+    entity: 'settings', path: 'settings', perm: 'settings', label: 'Setting', noStatus: true,
+    fields: {
+      Setting_Key: { type: 'enum', required: true, unique: true, values: SETTING_KEYS },
+      Setting_Value: { type: 'number', required: true, min: 0, max: 100000 },
+      Notes: { type: 'text', max: 300 },
+    },
+  },
 });
 
 function yearsBetween(ymd, today) {
@@ -117,4 +234,4 @@ function yearsBetween(ymd, today) {
   return Math.round(((end - start) / (365.25 * 24 * 3600 * 1000)) * 10) / 10;
 }
 
-module.exports = { MASTERS, yearsBetween };
+module.exports = { MASTERS, yearsBetween, EXPENSE_CATEGORIES, FIXED_CATEGORIES, TYRE_POSITIONS, BUDGET_CATEGORIES, SETTING_KEYS };

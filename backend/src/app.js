@@ -153,7 +153,7 @@ function createApp({
   const services = { trips: tripsService, fuel: fuelService, maintenance: maintenanceService, fastag: fastagService, food: foodService };
   const reportsService = rememberMethods(keepCtx, createReportsService({ db, services, clock }), 'reports', ['vehicleCosts', 'moduleTotals']);
   const dashboardService = rememberMethods(keepCtx, createDashboardService({ db, services, clock }), 'dashboard', ['summary']);
-  const misService = rememberMethods(keepCtx, createMisService({ db, overtime: overtimeService, clock }), 'mis', ['summary', 'alerts']);
+  const misService = rememberMethods(keepCtx, createMisService({ db, overtime: overtimeService, clock }), 'mis', ['summary', 'alerts', 'vehicleEntries', 'drivers', 'tyres', 'compliance']);
   app.use('/api/v1/reports', requireUser, reportsRoutes({ service: reportsService, mis: misService }));
   app.use('/api/v1/dashboard', requireUser, dashboardRoutes({ service: dashboardService }));
   app.locals.dashboardService = dashboardService;

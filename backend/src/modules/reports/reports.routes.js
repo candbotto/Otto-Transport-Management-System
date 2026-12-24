@@ -12,6 +12,10 @@ const MODULES = ['fuel', 'maintenance', 'fastag', 'food'];
  *   GET /fuel|maintenance|fastag|food   that module's cost tables for the filters (by vehicle, by driver, monthly…)
  *   GET /mis?from&to                    Fleet MIS (see mis.service.js)
  *   GET /alerts?from&to&<limits>        alerts with the problem, rupee impact and an action
+ *   GET /vehicle-entries?vehicle&from&to every entry behind one vehicle's figures
+ *   GET /drivers?from&to                driver performance scorecard
+ *   GET /tyres                          tyre KM run and cost per KM
+ *   GET /compliance?days                document expiry and compliance
  */
 function reportsRoutes({ service, mis }) {
   const r = express.Router();
@@ -21,6 +25,13 @@ function reportsRoutes({ service, mis }) {
   if (mis) {
     r.get('/mis', async (req, res) => { res.json({ data: await mis.summary(req.query) }); });
     r.get('/alerts', async (req, res) => { res.json({ data: await mis.alerts(req.query) }); });
+    r.get('/vehicle-entries', async (req, res) => {
+      if (!req.query.vehicle) throw new ValidationError('vehicle is required');
+      res.json({ data: await mis.vehicleEntries(req.query) });
+    });
+    r.get('/drivers', async (req, res) => { res.json({ data: await mis.drivers(req.query) }); });
+    r.get('/tyres', async (req, res) => { res.json({ data: await mis.tyres(req.query) }); });
+    r.get('/compliance', async (req, res) => { res.json({ data: await mis.compliance(req.query) }); });
   }
   r.get('/:module', async (req, res) => {
     if (!MODULES.includes(req.params.module)) throw new ValidationError('Unknown report');

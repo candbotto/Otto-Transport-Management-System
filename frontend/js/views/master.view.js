@@ -4,6 +4,7 @@ import { auth } from '../core/auth.js';
 import { dialog, confirmDialog } from '../core/dialog.js';
 import { PAGE_SIZE } from '../config.js';
 import { MASTER_SCREENS } from '../masters.js';
+import { inrShort, inrFull } from '../core/charts.js';
 
 const DAY = 24 * 3600 * 1000;
 
@@ -31,13 +32,17 @@ export async function render(outlet, { route }) {
     delete: auth.can(`${cfg.perm}:delete`),
   };
   const needsVehicles = cfg.fields.some((f) => f.type === 'vehicle');
-  const [rows, vehicles] = await Promise.all([
+  const needsDrivers = cfg.fields.some((f) => f.type === 'driver');
+  const [rows, vehicles, drivers] = await Promise.all([
     api.get(`/api/v1/${cfg.path}`),
     needsVehicles ? api.get('/api/v1/vehicles?active=1').catch(() => []) : Promise.resolve([]),
+    needsDrivers ? api.get('/api/v1/drivers?active=1').catch(() => []) : Promise.resolve([]),
   ]);
-  const state = { rows, q: '', status: '', expiry: '', page: 1 };
+  // Registers with a date (expenses, accidents) list the newest first.
+  const order = (list) => (cfg.newestFirst ? list.slice().sort((a, b) => String(b[cfg.newestFirst] || '').localeCompare(String(a[cfg.newestFirst] || '')) || String(b[cfg.idField]).localeCompare(String(a[cfg.idField]), 'en', { numeric: true })) : list);
+  const state = { rows: order(rows), q: '', status: '', expiry: '', page: 1 };
 
-  const reload = async () => { state.rows = await api.get(`/api/v1/${cfg.path}`); draw(); };
+  const reload = async () => { state.rows = order(await api.get(`/api/v1/${cfg.path}`)); draw(); };
 
   // ---------- toolbar ----------
   const search = h('input', { type: 'search', placeholder: `Search ${cfg.title.toLowerCase()}`, 'aria-label': `Search ${cfg.title}`,
@@ -68,16 +73,19 @@ export async function render(outlet, { route }) {
 
   function drawTiles() {
     const active = state.rows.filter((r) => r.Status !== 'Inactive').length;
-    const items = [
+    const items = cfg.noStatus ? [['Total', state.rows.length]] : [
       ['Total', state.rows.length], ['Active', active], ['Inactive', state.rows.length - active],
     ];
+    // Registers can count by a status-like field (e.g. Claim status, Saving status) and add up amounts (Admin-only registers).
+    for (const [label, test] of cfg.countTiles || []) items.push([label, state.rows.filter(test).length]);
+    for (const [label, key] of cfg.sumTiles || []) items.push([label, state.rows.reduce((t, r) => t + (Number(r[key]) || 0), 0), null, true]);
     if (cfg.expiry) {
       const act = state.rows.filter((r) => r.Status !== 'Inactive');
       items.push([`${cfg.expiry.label} expired`, act.filter((r) => (expiryState(r[cfg.expiry.key]) || {}).key === 'expired').length, 'bad']);
       items.push([`Expiring ≤ 30 days`, act.filter((r) => (expiryState(r[cfg.expiry.key]) || {}).key === 'soon').length, 'warn']);
     }
-    mount(tiles, items.map(([k, v, tone]) => h('div', { class: 'tile' },
-      h('div', { class: 'k' }, k), h('div', { class: `v${tone && v ? ` tone-${tone}` : ''}` }, formatNumber(v)))));
+    mount(tiles, items.map(([k, v, tone, isMoney]) => h('div', { class: 'tile' },
+      h('div', { class: 'k' }, k), h('div', { class: `v${tone && v ? ` tone-${tone}` : ''}`, title: isMoney ? inrFull(v) : null }, isMoney ? inrShort(v) : formatNumber(v)))));
   }
 
   function cell(c, r) {
@@ -89,6 +97,8 @@ export async function render(outlet, { route }) {
       return h('td', {}, formatDate(v), st ? h('div', {}, h('span', { class: `pill ${st.pill}` }, st.text)) : null, sub ? h('div', { class: 's' }, sub) : null);
     }
     if (c.num) return h('td', { class: 'num' }, v === '' || v === undefined || v === null ? '' : `${formatNumber(v)}${c.suffix || ''}`);
+    if (c.money) return h('td', { class: 'num' }, v === '' || v === undefined || v === null ? '' : inrFull(v));
+    if (c.pill) return h('td', {}, v ? h('span', { class: `pill ${c.pill(v)}` }, v) : '—');
     return h('td', {}, c.strong ? h('b', {}, v ?? '') : (v ?? ''));
   }
 
@@ -139,7 +149,7 @@ export async function render(outlet, { route }) {
     const errs = {};
     const body = cfg.fields.map((f) => {
       const id = `m-${f.key}`;
-      const value = editing ? (record[f.key] ?? '') : (f.type === 'status' ? 'Active' : '');
+      const value = editing ? (record[f.key] ?? '') : (f.type === 'status' ? 'Active' : (f.default ?? (f.type === 'date' && f.today ? todayIst() : '')));
       let input;
       if (f.type === 'status') {
         input = h('select', { id }, ['Active', 'Inactive'].map((s) => h('option', { value: s, selected: value === s }, s)));
@@ -148,6 +158,11 @@ export async function render(outlet, { route }) {
         if (editing && value && !opts.some((v) => v.Vehicle_ID === value)) opts.unshift({ Vehicle_ID: value, Vehicle_No: `${record.Vehicle_No || value} (inactive)` });
         input = h('select', { id }, h('option', { value: '' }, '— Not linked —'),
           opts.map((v) => h('option', { value: v.Vehicle_ID, selected: value === v.Vehicle_ID }, `${v.Vehicle_No} (${v.Vehicle_ID})`)));
+      } else if (f.type === 'driver') {
+        const opts = drivers.slice();
+        if (editing && value && !opts.some((d) => d.Driver_ID === value)) opts.unshift({ Driver_ID: value, Driver_Name: `${record.Driver_Name || value} (inactive)` });
+        input = h('select', { id }, h('option', { value: '' }, '— Not linked —'),
+          opts.map((d) => h('option', { value: d.Driver_ID, selected: value === d.Driver_ID }, d.Driver_Name)));
       } else if (f.type === 'choice') {
         input = h('select', { id }, h('option', { value: '', selected: !value }, 'Not set'),
           f.values.map((s) => h('option', { value: s, selected: value === s }, s)));
@@ -239,7 +254,7 @@ export async function render(outlet, { route }) {
 
   mount(outlet,
     tiles,
-    h('div', { class: 'tbl-tools' }, search, statusSel, expirySel, h('span', { class: 'grow' }),
+    h('div', { class: 'tbl-tools' }, search, cfg.noStatus ? null : statusSel, expirySel, h('span', { class: 'grow' }),
       h('button', { class: 'btn', onclick: exportCsv, title: 'Download the filtered list as CSV' }, 'Export CSV'),
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     h('div', { class: 'tbl-wrap' }, h('table', {},

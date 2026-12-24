@@ -33,9 +33,11 @@ const clean = (v) => (typeof v === 'string' ? v.trim() : v);
  * Fields are mapped by HEADER NAME, so the column order in the sheet can change.
  */
 class Repository {
-  constructor({ entity, client, cache, lock, idGenerator, audit, clock = () => new Date() }) {
+  constructor({ entity, client, cache, lock, idGenerator, audit, clock = () => new Date(), monthLocked = null }) {
     this.entity = entity;
     this.def = getTab(entity);
+    // Month lock (Admin › Month lock): async (YYYY-MM) → true when that month accepts no changes.
+    this.monthLocked = this.def.dateColumn ? monthLocked : null;
     this.client = client;
     this.cache = cache;
     this.lock = lock;
@@ -92,6 +94,7 @@ class Repository {
   async insert(data, ctx = {}) {
     this._assertWritable();
     this._checkFields(data, this.insertFields);
+    await this._assertOpen(data[this.def.dateColumn]);
     return this.lock.run(this.def.tab, async () => {
       // The kept copy is enough here: the Sheets "append" call finds the real end of the table itself, and new
       // IDs come from the Counters tab, so a row typed straight into the sheet can never be overwritten.
@@ -131,6 +134,7 @@ class Repository {
       const { table, hit } = await this._loadForWrite(id);
       this._assertHeaderHas(table.header, Object.keys(patch));
       if (Number(hit.record.Version) !== expectedVersion) throw new ConflictError();
+      if (this.monthLocked) await this._assertOpen(hit.record[this.def.dateColumn], patch[this.def.dateColumn]);
       if (ctx.guard) {
         const selfId = clean(hit.record[this.def.idColumn]);
         await ctx.guard(this._active(table).filter((r) => clean(r[this.def.idColumn]) !== selfId), { ...hit.record });
@@ -154,6 +158,7 @@ class Repository {
     return this.lock.run(this.def.tab, async () => {
       const { table, hit } = await this._loadForWrite(id);
       if (Number(hit.record.Version) !== expectedVersion) throw new ConflictError();
+      if (this.monthLocked) await this._assertOpen(hit.record[this.def.dateColumn]);
 
       const before = { ...hit.record };
       const after = this._project(table.header, {
@@ -402,6 +407,26 @@ class Repository {
     }
     const unknown = Object.keys(data).filter((k) => !allowed.has(k));
     if (unknown.length) throw new ValidationError('Unknown or read-only fields', { fields: unknown });
+  }
+
+  /** Refuses a change to a record dated in a locked month (Admin › Month lock). */
+  async _assertOpen(...dates) {
+    if (!this.monthLocked) return;
+    for (const d of dates) {
+      const v = String(d ?? '').trim();
+      let ym = '';
+      const iso = /^(\d{4})-(\d{2})/.exec(v);
+      const dmy = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/.exec(v);
+      if (iso) ym = `${iso[1]}-${iso[2]}`;
+      else if (dmy) ym = `${dmy[3]}-${String(dmy[2]).padStart(2, '0')}`;
+      if (!ym) continue;
+      if (await this.monthLocked(ym)) {
+        const [y, m] = ym.split('-').map(Number);
+        const name = new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+        throw new ValidationError(`${name} is locked – entries of a locked month cannot be added, changed or deleted. An Admin can open it in Admin › Month lock.`,
+          { fields: { [this.def.dateColumn]: 'this month is locked' } });
+      }
+    }
   }
 
   _assertWritable() {

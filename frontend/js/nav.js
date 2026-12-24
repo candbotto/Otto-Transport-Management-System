@@ -1,10 +1,11 @@
 /**
  * Menu and routes. A menu item only shows if the user's role can open at least one of its tabs.
  * Related screens are grouped as tabs (like Masters):
- *   Daily entry – Trips · Cleaning checks · Overtime
- *   Expenses    – Fuel · Maintenance · FASTag · Food allowance
- *   Reports     – Fleet MIS · Alerts · every cost figure; reports:read = Super Admin and Admin only
- *   Admin       – Users · Audit log
+ *   Daily entry – Trips · Cleaning checks · Overtime · Accidents
+ *   Expenses    – Fuel · Maintenance · FASTag · Food allowance · Tyres · Other expenses
+ *   Reports     – Fleet MIS · Alerts · cost reports · Driver scorecard · Budget vs actual · Tyres · Compliance ·
+ *                 Budgets · Savings tracker; reports:read = Super Admin and Admin only
+ *   Admin       – Users · Audit log · Month lock · Alert settings
  *   Storage     – sheet sizes and the archive; C&B only (Super Admin, C&B Admin)
  */
 const view = (file, fn = 'render') => () => import(`./views/${file}`).then((m) => m[fn]);
@@ -16,6 +17,7 @@ export const GROUPS = {
       { key: 'trips', label: 'Trips', perm: 'trips:read', load: view('trips.view.js') },
       { key: 'cleaning', label: 'Cleaning checks', perm: 'cleaning:read', load: view('cleaning.view.js') },
       { key: 'overtime', label: 'Overtime', perm: 'overtime:read', load: view('overtime.view.js') },
+      { key: 'accidents', label: 'Accidents', perm: 'accidents:read', load: view('registers.view.js', 'renderAccidents') },
     ],
   },
   expenses: {
@@ -25,13 +27,19 @@ export const GROUPS = {
       { key: 'maintenance', label: 'Maintenance', perm: 'maintenance:read', load: view('maintenance.view.js') },
       { key: 'fastag', label: 'FASTag', perm: 'fastag:read', load: view('fastag.view.js') },
       { key: 'food', label: 'Food allowance', perm: 'food:read', load: view('food.view.js') },
+      { key: 'tyres', label: 'Tyres', perm: 'tyres:read', load: view('registers.view.js', 'renderTyres') },
+      { key: 'other', label: 'Other expenses', perm: 'otherExpenses:read', load: view('registers.view.js', 'renderOtherExpenses') },
     ],
   },
   reports: {
     title: 'Reports',
+    // Summary first (Fleet MIS, alerts, scorecard, budget, compliance), then the cost reports, then planning registers.
     tabs: [
       { key: 'mis', label: 'Fleet MIS', perm: 'reports:read', load: view('mis.view.js', 'renderMis') },
       { key: 'alerts', label: 'Alerts', perm: 'reports:read', load: view('mis.view.js', 'renderAlerts') },
+      { key: 'drivers', label: 'Driver scorecard', perm: 'reports:read', load: view('mis.view.js', 'renderDrivers') },
+      { key: 'budget', label: 'Budget vs actual', perm: 'reports:read', load: view('mis.view.js', 'renderBudget') },
+      { key: 'compliance', label: 'Compliance', perm: 'reports:read', load: view('mis.view.js', 'renderCompliance') },
       { key: 'costs', label: 'Cost summary', perm: 'reports:read', load: view('reports.view.js', 'renderCosts') },
       { key: 'fuel', label: 'Fuel', perm: 'reports:read', load: view('reports.view.js', 'renderFuel') },
       { key: 'maintenance', label: 'Maintenance', perm: 'reports:read', load: view('reports.view.js', 'renderMaintenance') },
@@ -39,6 +47,9 @@ export const GROUPS = {
       { key: 'food', label: 'Food allowance', perm: 'reports:read', load: view('reports.view.js', 'renderFood') },
       { key: 'cleaning', label: 'Cleaning amount', perm: 'reports:read', load: view('cleaning.report.js', 'renderCleaningAmount') },
       { key: 'overtime', label: 'Overtime', perm: 'reports:read', load: view('reports.view.js', 'renderOvertime') },
+      { key: 'tyres', label: 'Tyres', perm: 'reports:read', load: view('mis.view.js', 'renderTyreReport') },
+      { key: 'budgets', label: 'Budgets', perm: 'budgets:read', load: view('registers.view.js', 'renderBudgets') },
+      { key: 'savings', label: 'Savings tracker', perm: 'savings:read', load: view('registers.view.js', 'renderSavings') },
     ],
   },
   admin: {
@@ -46,6 +57,8 @@ export const GROUPS = {
     tabs: [
       { key: 'users', label: 'Users', perm: 'users:read', load: view('users.view.js') },
       { key: 'audit', label: 'Audit log', perm: 'audit:read', load: view('audit.view.js') },
+      { key: 'locks', label: 'Month lock', perm: 'monthLocks:read', load: view('registers.view.js', 'renderMonthLocks') },
+      { key: 'alert-settings', label: 'Alert settings', perm: 'settings:read', load: view('registers.view.js', 'renderSettings') },
     ],
   },
 };

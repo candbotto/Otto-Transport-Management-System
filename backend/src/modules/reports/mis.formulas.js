@@ -123,10 +123,40 @@ function repairDays(bills, from, to) {
   return days.size;
 }
 
+/**
+ * The part of an amount that falls in [from, to] when it is spread evenly over `months` months starting with the
+ * month of `startDate` (a yearly insurance bill paid in April with months = 12 → 1/12 in each month Apr–Mar).
+ * Part months count by days. months ≤ 1 → the whole amount on its date.
+ */
+function spreadAmount(amount, startDate, months, from, to) {
+  const a = num(amount) || 0;
+  const n = Math.max(1, Math.round(num(months) || 1));
+  if (!a || !startDate) return 0;
+  if (n === 1) return startDate >= from && startDate <= to ? a : 0;
+  let y = Number(startDate.slice(0, 4)); let m = Number(startDate.slice(5, 7));
+  let total = 0;
+  for (let i = 0; i < n; i += 1) {
+    const ms = `${y}-${String(m).padStart(2, '0')}-01`;
+    const me = `${y}-${String(m).padStart(2, '0')}-${String(daysInMonth(y, m)).padStart(2, '0')}`;
+    total += (a / n) * monthsCovered(from > ms ? from : ms, to < me ? to : me);
+    m += 1; if (m > 12) { m = 1; y += 1; }
+  }
+  return total;
+}
+
+/** Tyre cost per KM = (tyre cost + retread cost) ÷ KM run by the tyre (removed KM, or the vehicle's latest KM, − fitted KM). */
+function tyreCostPerKm(t, latestKm) {
+  const fitted = num(t.Fitted_KM);
+  const end = num(t.Removed_KM) ?? num(latestKm);
+  const km = fitted !== null && end !== null && end > fitted ? end - fitted : null;
+  const cost = (num(t.Tyre_Cost) || 0) + (num(t.Retread_Cost) || 0);
+  return { km, cost, costPerKm: km ? cost / km : null };
+}
+
 /** Availability % = (total days − repair days) ÷ total days × 100. */
 function availability(totalDays, repair) { return percent((num(totalDays) || 0) - (num(repair) || 0), totalDays); }
 
 module.exports = {
   num, round2, ratio, percent, change, daysBetween, monthsCovered,
-  vehicleMonthlyFixed, driverMonthly, fullTankKmpl, expectedLitres, excessFuelCost, repairDays, availability,
+  vehicleMonthlyFixed, driverMonthly, fullTankKmpl, expectedLitres, excessFuelCost, repairDays, availability, spreadAmount, tyreCostPerKm,
 };

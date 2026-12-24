@@ -20,11 +20,16 @@ const MODULES = Object.freeze([
   'dashboard', 'vehicles', 'drivers', 'routes', 'vendors', 'fuelCards', 'otSlabs',
   'trips', 'fuel', 'maintenance', 'fastag', 'food', 'cleaning', 'overtime',
   'approvals', 'reports', 'users', 'audit', 'storage',
+  'otherExpenses', 'tyres', 'accidents', 'budgets', 'savings', 'monthLocks', 'settings',
 ]);
 const ACTIONS = Object.freeze(['read', 'create', 'update', 'delete', 'approve', 'export', 'manage']);
 
 const MASTERS = ['vehicles', 'drivers', 'routes', 'vendors', 'fuelCards', 'otSlabs'];
-const TRANSACTIONS = ['trips', 'fuel', 'maintenance', 'fastag', 'food', 'cleaning', 'overtime'];
+const TRANSACTIONS = ['trips', 'fuel', 'maintenance', 'fastag', 'food', 'cleaning', 'overtime',
+  // Fleet MIS registers entered by the transport team (24 Dec 2026).
+  'otherExpenses', 'tyres', 'accidents'];
+// Cost planning and control – Super Admin, C&B Admin and Admin only (costs stay with them).
+const COST_ADMIN = ['budgets', 'savings', 'monthLocks', 'settings'];
 const APPROVABLE = ['trips', 'fuel', 'maintenance', 'food', 'cleaning', 'overtime'];
 
 const each = (mods, actions) => mods.flatMap((m) => actions.map((a) => `${m}:${a}`));
@@ -43,6 +48,7 @@ const ROLES = Object.freeze({
       ...each([...MASTERS, ...TRANSACTIONS], ['read', 'create', 'update', 'delete', 'manage']),
       ...each(APPROVABLE, ['approve']),
       'approvals:read', 'approvals:approve', 'reports:read', 'reports:export',
+      ...each(COST_ADMIN, ['read', 'create', 'update', 'delete', 'manage']),
     ],
   },
   CB_ADMIN: {
@@ -54,6 +60,7 @@ const ROLES = Object.freeze({
       ...each(APPROVABLE, ['approve']),
       'approvals:read', 'approvals:approve', 'reports:read', 'reports:export',
       'storage:read', 'storage:manage',
+      ...each(COST_ADMIN, ['read', 'create', 'update', 'delete', 'manage']),
     ],
   },
   MANAGER: {

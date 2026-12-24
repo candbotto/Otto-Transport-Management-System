@@ -37,7 +37,8 @@ const TABS = Object.freeze({
       'Tank_Capacity', 'Insurance_Expiry', 'FC_Expiry', 'Permit_Expiry', 'PUC_Expiry', 'Road_Tax_Expiry',
       // Added 24 Dec 2026 (Fleet MIS, empty until filled): ownership, targets and fixed costs.
       'Ownership', 'Branch', 'Benchmark_KMPL', 'Monthly_Target_KM', 'Purchase_Date', 'Purchase_Cost',
-      'EMI_Lease_Monthly', 'Insurance_Annual_Cost', 'Road_Tax_Annual_Cost', 'Permit_Annual_Cost'],
+      'EMI_Lease_Monthly', 'Insurance_Annual_Cost', 'Road_Tax_Annual_Cost', 'Permit_Annual_Cost',
+      'Service_Interval_KM', 'Service_Interval_Days'], // preventive service due alert
   },
   drivers: {
     tab: 'Driver_Master', kind: 'master', idColumn: 'Driver_ID', idPrefix: 'DRV', idPad: 4,
@@ -71,7 +72,7 @@ const TABS = Object.freeze({
 
   // ---------- Transactions ----------
   trips: {
-    tab: 'Trip_Transactions', kind: 'transaction', idColumn: 'Trip_ID', idPrefix: 'TRP', idPad: 6,
+    tab: 'Trip_Transactions', dateColumn: 'Trip_Date', kind: 'transaction', idColumn: 'Trip_ID', idPrefix: 'TRP', idPad: 6,
     columns: ['Trip_ID', 'Trip_Date', 'Vehicle_No', 'Driver_Name', 'Route_Name', 'Start_KM', 'Closing_KM',
       'Total_KM', 'Trip_Type', 'Employees_Travelled',
       'Seating_Capacity', 'Load_Status', // server-filled: seats from the vehicle master, Overloaded / Within capacity
@@ -81,14 +82,14 @@ const TABS = Object.freeze({
       'Empty_KM'], // 24 Dec 2026: KM run without passengers (dead KM %), optional
   },
   fuel: {
-    tab: 'Fuel_Transactions', kind: 'transaction', idColumn: 'Fuel_ID', idPrefix: 'FUL', idPad: 6,
+    tab: 'Fuel_Transactions', dateColumn: 'Transaction_Date', kind: 'transaction', idColumn: 'Fuel_ID', idPrefix: 'FUL', idPad: 6,
     columns: ['Vendor_ID', 'Bunk_Vendor_Name', 'Fuel_ID', 'Fuel_Card_ID', 'Transaction_Date', 'Driver_ID',
       'Driver_Name', 'Vehicle_ID', 'Vehicle_No', 'Vehicle_Type', 'Odometer_KM', 'Product_Type', 'Quantity',
       'Rate_Per_Unit', 'Total_Amount', 'Invoice_Receipt_No', 'Attachment_URL', 'Entered_By_User_ID', 'Remarks',
       'Full_Tank'], // 24 Dec 2026: Yes / No – full-to-full KM per litre
   },
   maintenance: {
-    tab: 'Maintenance_Transactions', kind: 'transaction', idColumn: 'Maintenance_ID', idPrefix: 'MNT', idPad: 6,
+    tab: 'Maintenance_Transactions', dateColumn: 'Maintenance_Date', kind: 'transaction', idColumn: 'Maintenance_ID', idPrefix: 'MNT', idPad: 6,
     columns: ['Maintenance_ID', 'Maintenance_Date', 'Bill_No', 'Bill_Date', 'Vendor_ID', 'Vendor_Name',
       'Vehicle_ID', 'Vehicle_No', 'Odometer_KM', 'Driver_ID', 'Driver_Name', 'Work_Category',
       'Work_Description', 'Spare_Amount', 'Labour_Amount', 'Other_Amount', 'Total_Amount', 'Attachment_URL',
@@ -97,23 +98,23 @@ const TABS = Object.freeze({
       'Service_Type', 'Workshop_In', 'Workshop_Out'],
   },
   fastag: {
-    tab: 'FASTag_Transactions', kind: 'transaction', idColumn: 'FASTag_Transaction_ID', idPrefix: 'FTG', idPad: 6,
+    tab: 'FASTag_Transactions', dateColumn: 'Transaction_Date', kind: 'transaction', idColumn: 'FASTag_Transaction_ID', idPrefix: 'FTG', idPad: 6,
     columns: ['FASTag_Transaction_ID', 'Transaction_Date', 'Vehicle_ID', 'Vehicle_No_Snapshot', 'FASTag_Card_ID',
       'Plaza_Name', 'Plaza_Location', 'Lane_ID', 'Toll_Amount', 'Transaction_Reference', 'Transaction_Status',
       'Entered_By_User_ID', 'Remarks'],
   },
   food: {
-    tab: 'Food_Allowance', kind: 'transaction', idColumn: 'Food_ID', idPrefix: 'FOD', idPad: 6,
+    tab: 'Food_Allowance', dateColumn: 'Allowance_Date', kind: 'transaction', idColumn: 'Food_ID', idPrefix: 'FOD', idPad: 6,
     columns: ['Food_ID', 'Allowance_Date', 'Driver_ID', 'Driver_Name', 'Employee_No', 'Vehicle_ID', 'Vehicle_No',
       'Allocation_Type', 'Route_ID', 'Purpose_Of_Work', 'Allowance_Amount', 'Entered_By_User_ID', 'Remarks'],
   },
   cleaning: {
-    tab: 'Cleaning_Transactions', kind: 'transaction', idColumn: 'Cleaning_ID', idPrefix: 'CLN', idPad: 6,
+    tab: 'Cleaning_Transactions', dateColumn: 'Cleaning_Date', kind: 'transaction', idColumn: 'Cleaning_ID', idPrefix: 'CLN', idPad: 6,
     columns: ['Cleaning_ID', 'Cleaning_Date', 'Vehicle_ID', 'Vehicle_No', 'Driver_ID', 'Driver_Name', 'Route_ID', 'Route_Name',
       'Cleaning_Status', 'Alcohol_Check', 'Uniform_Check', 'Eligible', 'Entered_By_User_ID', 'Remarks'],
   },
   overtime: {
-    tab: 'OT_Transactions', kind: 'transaction', idColumn: 'OT_ID', idPrefix: 'OTX', idPad: 6,
+    tab: 'OT_Transactions', dateColumn: 'OT_Date', kind: 'transaction', idColumn: 'OT_ID', idPrefix: 'OTX', idPad: 6,
     columns: ['OT_ID', 'OT_Date', 'OT_Category', 'Driver_ID', 'Driver_Name', 'Vehicle_ID', 'Vehicle_No',
       'Purpose_Conference_Name', 'From_Location', 'To_Location', 'Duty_Start_DateTime', 'Duty_End_DateTime',
       'Normal_Duty_Hours', 'Actual_Duty_Hours', 'Eligible_OT_Hours', 'Applied_Slab_ID', 'Applied_Rate',
@@ -124,6 +125,42 @@ const TABS = Object.freeze({
       'Approval_Status', 'Approved_By', 'Approved_At', 'Approval_Comment',
       // 23 Dec 2026: odometer at the start and end of the OT duty (Trip_KM = End − Start).
       'Start_KM', 'End_KM'],
+  },
+
+  // ---------- Fleet MIS registers (24 Dec 2026) ----------
+  otherExpenses: {
+    tab: 'Other_Expenses', kind: 'transaction', idColumn: 'Expense_ID', idPrefix: 'OEX', idPad: 6, dateColumn: 'Expense_Date',
+    // Insurance, road tax, permit, EMI, parking, fines, allowances… A yearly bill is spread over Spread_Months.
+    columns: ['Expense_ID', 'Expense_Date', 'Vehicle_ID', 'Vehicle_No', 'Category', 'Cost_Type', 'Amount', 'Spread_Months',
+      'Bill_No', 'Paid_To', 'Remarks'],
+  },
+  tyres: {
+    tab: 'Tyre_Register', kind: 'master', idColumn: 'Tyre_ID', idPrefix: 'TYR', idPad: 5,
+    columns: ['Tyre_ID', 'Serial_No', 'Brand', 'Size', 'Vehicle_ID', 'Vehicle_No', 'Position', 'Fitted_Date', 'Fitted_KM',
+      'Removed_Date', 'Removed_KM', 'Tyre_Cost', 'Retread_Count', 'Retread_Cost', 'Status', 'Remarks'],
+  },
+  accidents: {
+    tab: 'Accident_Register', kind: 'transaction', idColumn: 'Accident_ID', idPrefix: 'ACC', idPad: 5, dateColumn: 'Accident_Date',
+    columns: ['Accident_ID', 'Accident_Date', 'Vehicle_ID', 'Vehicle_No', 'Driver_ID', 'Driver_Name', 'Location', 'Description',
+      'Repair_Cost', 'Third_Party_Cost', 'Claim_Status', 'Claim_Amount', 'Remarks'],
+  },
+  budgets: {
+    tab: 'Budget_Master', kind: 'master', idColumn: 'Budget_ID', idPrefix: 'BUD', idPad: 5,
+    columns: ['Budget_ID', 'Month', 'Branch', 'Category', 'Budget_Amount', 'Notes'],
+  },
+  savings: {
+    tab: 'Savings_Tracker', kind: 'master', idColumn: 'Saving_ID', idPrefix: 'SAV', idPad: 4,
+    columns: ['Saving_ID', 'Issue', 'Action', 'Owner', 'Deadline', 'Expected_Saving', 'Actual_Saving', 'Status', 'Remarks'],
+  },
+  monthLocks: {
+    tab: 'Month_Locks', kind: 'master', idColumn: 'Lock_ID', idPrefix: 'LCK', idPad: 4,
+    // A month with Status = Locked accepts no new entry, edit or delete in any daily entry or expense tab.
+    columns: ['Lock_ID', 'Month', 'Status', 'Notes'],
+  },
+  settings: {
+    tab: 'App_Settings', kind: 'master', idColumn: 'Setting_ID', idPrefix: 'SET', idPad: 3,
+    // Alert limits (kmplBelowPct, costAbovePct, idleDays, deadKmPct, docDays, repeatRepairDays, odometerGapKm, serviceDueDays).
+    columns: ['Setting_ID', 'Setting_Key', 'Setting_Value', 'Notes'],
   },
 
   // ---------- Reports (read-only through the API) ----------

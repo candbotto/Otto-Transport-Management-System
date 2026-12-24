@@ -190,3 +190,124 @@ test('mis: alerts with problem, rupee impact and action', async () => {
   assert.ok(!r2.alerts.some((a) => a.type === 'Idle vehicle'));
   assert.equal(r2.limits.idleDays, 30);
 });
+
+// ------------------------------------------------------------------ registers (other expenses, tyres, accidents, budgets…)
+
+test('mis formulas: spreading a yearly bill and tyre cost per KM', () => {
+  // ₹12,000 insurance paid in April, spread over 12 months → ₹1,000 a month
+  assert.equal(F.spreadAmount(12000, '2026-04-10', 12, '2026-05-01', '2026-05-31'), 1000);
+  assert.equal(Math.round(F.spreadAmount(12000, '2026-04-10', 12, '2026-04-01', '2027-03-31')), 12000);
+  assert.equal(F.spreadAmount(12000, '2026-04-10', 12, '2027-04-01', '2027-04-30'), 0); // after the 12 months
+  assert.equal(F.spreadAmount(500, '2026-05-03', 1, '2026-05-01', '2026-05-31'), 500); // one-off
+  assert.equal(F.spreadAmount(500, '2026-05-03', 1, '2026-06-01', '2026-06-30'), 0);
+  assert.equal(F.spreadAmount('', '2026-05-03', 12, '2026-05-01', '2026-05-31'), 0);
+  // tyre ₹20,000 + retread ₹5,000 over 50,000 KM = ₹0.50 per KM; still on the vehicle → its latest KM
+  assert.equal(F.tyreCostPerKm({ Fitted_KM: 10000, Removed_KM: 60000, Tyre_Cost: 20000, Retread_Cost: 5000 }).costPerKm, 0.5);
+  assert.equal(F.tyreCostPerKm({ Fitted_KM: 10000, Tyre_Cost: 20000 }, 30000).costPerKm, 1);
+  assert.equal(F.tyreCostPerKm({ Fitted_KM: 10000, Tyre_Cost: 20000 }, null).costPerKm, null); // no KM yet → N/A
+  assert.equal(F.tyreCostPerKm({ Tyre_Cost: 20000 }, 30000).costPerKm, null);
+});
+
+function setupRegisters() {
+  const v = (id, no, extra = {}) => row('vehicles', { Vehicle_ID: id, Vehicle_No: no, Vehicle_Type: 'Bus', Status: 'Active', ...extra });
+  const trip = (id, d, veh, s, c, extra = {}) => row('trips', { Trip_ID: id, Trip_Date: d, Vehicle_ID: veh, Start_KM: s, Closing_KM: c, Total_KM: c - s, ...extra });
+  const tabs = {
+    Counters: [getTab('counters').columns], Audit_Log: [getTab('auditLog').columns],
+    Vehicle_Master: [W('vehicles'),
+      v('VEH-9001', 'TEST 0001', { Branch: 'North', Service_Interval_KM: 1000 }),
+      v('VEH-9002', 'TEST 0002', { Branch: 'South', Service_Interval_Days: 30 })],
+    Driver_Master: [W('drivers'), row('drivers', { Driver_ID: 'DRV-9001', Driver_Name: 'TESTDRIVER ONE', Status: 'Active' })],
+    Route_Master: [W('routes')],
+    Trip_Transactions: [W('trips'),
+      trip('TRP-1', '2026-12-01', 'VEH-9001', 1000, 1400, { Driver_ID: 'DRV-9001', Driver_Name: 'TESTDRIVER ONE', Arrival_Status: 'On time' }),
+      trip('TRP-2', '2026-12-03', 'VEH-9001', 1600, 2000, { Driver_ID: 'DRV-9001', Driver_Name: 'TESTDRIVER ONE', Arrival_Status: 'Late' }), // 200 KM gap
+      trip('TRP-3', '2026-12-02', 'VEH-9002', 5000, 5200)],
+    Fuel_Transactions: [W('fuel')], FASTag_Transactions: [W('fastag')], Food_Allowance: [W('food')], OT_Transactions: [W('overtime')], OT_Slab_Master: [W('otSlabs')],
+    Maintenance_Transactions: [W('maintenance'),
+      row('maintenance', { Maintenance_ID: 'MNT-1', Maintenance_Date: '2026-11-01', Vehicle_ID: 'VEH-9001', Total_Amount: 100, Service_Type: 'Preventive', Odometer_KM: 1050 }),
+      row('maintenance', { Maintenance_ID: 'MNT-2', Maintenance_Date: '2026-11-15', Vehicle_ID: 'VEH-9002', Total_Amount: 100, Service_Type: 'Preventive' })],
+    Other_Expenses: [W('otherExpenses'),
+      row('otherExpenses', { Expense_ID: 'OEX-1', Expense_Date: '2026-12-05', Vehicle_ID: 'VEH-9001', Category: 'Insurance', Cost_Type: 'Fixed', Amount: 12000, Spread_Months: 12 }),
+      row('otherExpenses', { Expense_ID: 'OEX-2', Expense_Date: '2026-12-06', Vehicle_ID: 'VEH-9002', Category: 'Parking', Cost_Type: 'Variable', Amount: 300 }),
+      row('otherExpenses', { Expense_ID: 'OEX-3', Expense_Date: '2026-12-07', Category: 'Driver allowance', Cost_Type: 'Variable', Amount: 200 })],
+    Tyre_Register: [W('tyres'), row('tyres', { Tyre_ID: 'TYR-1', Serial_No: 'TESTSN1', Brand: 'TESTBRAND', Vehicle_ID: 'VEH-9001', Vehicle_No: 'TEST 0001', Fitted_Date: '2026-12-02', Fitted_KM: 1000, Tyre_Cost: 2000, Status: 'In use' })],
+    Accident_Register: [W('accidents'), row('accidents', { Accident_ID: 'ACC-1', Accident_Date: '2026-12-04', Vehicle_ID: 'VEH-9002', Driver_ID: 'DRV-9001', Driver_Name: 'TESTDRIVER ONE', Repair_Cost: 5000, Claim_Status: 'Settled', Claim_Amount: 3000, Description: 'Test' })],
+    Budget_Master: [W('budgets'),
+      row('budgets', { Budget_ID: 'BUD-1', Month: '2026-12', Branch: 'North', Category: 'Tyres', Budget_Amount: 1000 }),
+      row('budgets', { Budget_ID: 'BUD-2', Month: '2026-12', Branch: 'South', Category: 'Accidents', Budget_Amount: 5000 })],
+    App_Settings: [W('settings'), row('settings', { Setting_ID: 'SET-1', Setting_Key: 'odometerGapKm', Setting_Value: 150 })],
+    Cleaning_Transactions: [W('cleaning'), row('cleaning', { Cleaning_ID: 'CLN-1', Cleaning_Date: '2026-12-01', Driver_ID: 'DRV-9001', Driver_Name: 'TESTDRIVER ONE', Cleaning_Status: 'OK', Alcohol_Check: 'OK', Uniform_Check: 'OK' })],
+    Cleaning_Working_Days: [W('cleaningMonths')], Month_Locks: [W('monthLocks')],
+  };
+  const db = createDb({ client: createFakeSheets(tabs), clock: () => NOW });
+  return { db, mis: createMisService({ db, clock: () => NOW }) };
+}
+
+test('mis: other expenses (spread), tyres and accidents in the costs; budgets; filters', async () => {
+  const { mis } = setupRegisters();
+  const r = await mis.summary({ from: '2026-12-01', to: '2026-12-31' });
+  const cat = Object.fromEntries(r.categories.map((c) => [c.name, c.amount]));
+  assert.equal(cat['Insurance, tax, permit'], 1000); // ₹12,000 over 12 months
+  assert.equal(cat['Other variable'], 500); // parking 300 + allowance 200 (not linked to a vehicle)
+  assert.equal(cat.Tyres, 2000);
+  assert.equal(cat.Accidents, 2000); // repair 5,000 − settled claim 3,000
+  assert.equal(r.kpis.overallCost.value, 5500);
+  assert.equal(r.kpis.employeeCost.value, 200); // driver allowance counts as employee cost
+  // budget vs actual (all branches): tyres 2,000 vs 1,000 → +100 %
+  const tyres = r.budget.find((b) => b.category === 'Tyres');
+  assert.deepEqual([tyres.budget, tyres.actual, tyres.variancePct], [1000, 2000, 100]);
+  assert.equal(r.targets.overallCost, 6000);
+  // branch filter: only North vehicles; costs not linked to a vehicle left out
+  const n = await mis.summary({ from: '2026-12-01', to: '2026-12-31', branch: 'North' });
+  assert.equal(n.filtered, true);
+  assert.equal(n.kpis.overallCost.value, 3000); // insurance 1,000 + tyre 2,000
+  assert.equal(n.budget.find((b) => b.category === 'Tyres').budget, 1000);
+  assert.ok(!n.budget.some((b) => b.category === 'Accidents' && b.budget));
+  assert.deepEqual(r.options.branches, ['North', 'South']);
+  // daily fleet status
+  const d2 = r.daily.find((d) => d.date === '2026-12-02');
+  assert.deepEqual([d2.running, d2.idle], [1, 1]);
+  // drill-down
+  const e = await mis.vehicleEntries({ vehicle: 'VEH-9001', from: '2026-12-01', to: '2026-12-31' });
+  assert.equal(e.trips.length, 2);
+  assert.equal(e.other[0].inPeriod, 1000);
+  assert.equal(e.tyres.length, 1);
+});
+
+test('mis: driver scorecard, tyres, compliance and the new alerts', async () => {
+  const { mis } = setupRegisters();
+  const d = await mis.drivers({ from: '2026-12-01', to: '2026-12-31' });
+  const one = d.rows.find((x) => x.Driver_ID === 'DRV-9001');
+  assert.deepEqual([one.daysDriven, one.trips, one.onTimePct, one.cleanPct, one.accidents], [2, 2, 50, 100, 1]);
+  assert.equal(d.rosteredDays, 27); // December 2026 without Sundays
+  assert.ok(one.score > 0 && one.score < 100);
+  const t = await mis.tyres();
+  assert.equal(t.rows[0].km, 1000); // fitted at 1,000, vehicle now at 2,000
+  assert.equal(t.rows[0].costPerKm, 2);
+  const c = await mis.compliance({});
+  assert.equal(c.counts.missing, 11); // 2 vehicles × 5 documents + 1 licence, none filled
+  const a = await mis.alerts({ from: '2026-12-01', to: '2026-12-31' });
+  assert.equal(a.limits.odometerGapKm, 150); // from App_Settings
+  assert.ok(a.alerts.some((x) => x.type === 'Odometer gap' && x.vehicle === 'TEST 0001'));
+  // VEH-9001: last preventive at 1,050 KM, now 2,000, every 1,000 KM → 50 KM left; VEH-9002: 30 days from 15 Nov → overdue
+  assert.ok(a.alerts.some((x) => x.type === 'Service due' && x.vehicle === 'TEST 0001'));
+  assert.ok(a.alerts.some((x) => x.type === 'Service due' && x.vehicle === 'TEST 0002' && x.severity === 'high'));
+  assert.ok(a.alerts.some((x) => x.type === 'Over budget')); // tyres North
+});
+
+test('month lock: no add, edit or delete in a locked month', async () => {
+  const { db } = setupRegisters();
+  const ctx = { userId: 'TEST' };
+  const repo = db.repo('otherExpenses');
+  const before = await repo.insert({ Expense_Date: '2026-11-20', Category: 'Parking', Amount: 50 }, ctx);
+  const lock = await db.repo('monthLocks').insert({ Month: '2026-11', Status: 'Locked' }, ctx);
+  await assert.rejects(repo.insert({ Expense_Date: '2026-11-21', Category: 'Parking', Amount: 50 }, ctx), /November 2026 is locked/);
+  await assert.rejects(repo.update(before.Expense_ID, { Amount: 60 }, { ...ctx, expectedVersion: 1 }), /locked/);
+  await assert.rejects(repo.update(before.Expense_ID, { Expense_Date: '2026-12-01' }, { ...ctx, expectedVersion: 1 }), /locked/); // moving out also refused
+  await assert.rejects(repo.softDelete(before.Expense_ID, { ...ctx, expectedVersion: 1 }), /locked/);
+  const ok = await repo.insert({ Expense_Date: '2026-12-02', Category: 'Parking', Amount: 50 }, ctx); // December is open
+  assert.ok(ok.Expense_ID);
+  // reopened
+  await db.repo('monthLocks').update(lock.Lock_ID, { Status: 'Open' }, { ...ctx, expectedVersion: 1 });
+  assert.ok((await repo.insert({ Expense_Date: '2026-11-22', Category: 'Parking', Amount: 50 }, ctx)).Expense_ID);
+});
