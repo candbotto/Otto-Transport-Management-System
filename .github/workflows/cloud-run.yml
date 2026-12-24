@@ -1,0 +1,61 @@
+name: Deploy backend to Google Cloud Run
+
+# Off until the Google Cloud project is set up (see docs/cloud-run-setup.md): it runs only when the repository
+# variable CLOUD_RUN_ENABLED is "true". Keyless: GitHub signs in to Google with Workload Identity Federation,
+# and the service runs as the otto-worker service account – no Google key is stored in GitHub or Cloud Run.
+on:
+  push:
+    branches: [develop]
+    paths: ['backend/**', '.github/workflows/cloud-run.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: cloud-run
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ vars.CLOUD_RUN_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: otms-backend
+          region: ${{ vars.GCP_REGION || 'asia-south1' }}
+          source: backend
+          # One instance at most: the server keeps its data copy and save locks in memory.
+          # Request-based CPU (the free way): billed only while answering requests; sleeps when idle.
+          flags: >-
+            --service-account=${{ vars.GCP_RUNTIME_SA }}
+            --allow-unauthenticated
+            --cpu=1 --memory=1Gi
+            --min-instances=0 --max-instances=1 --concurrency=80 --timeout=300
+            --cpu-throttling
+          env_vars: |
+            NODE_ENV=production
+            GOOGLE_USE_RUNTIME_IDENTITY=1
+            GOOGLE_SERVICE_ACCOUNT_EMAIL=${{ vars.GCP_RUNTIME_SA }}
+            SPREADSHEET_ID=${{ vars.SPREADSHEET_ID }}
+            AUTH_SPREADSHEET_ID=${{ vars.AUTH_SPREADSHEET_ID }}
+            REMINDER_SHEET_ID=${{ vars.REMINDER_SHEET_ID }}
+            ARCHIVE_SPREADSHEET_ID=${{ vars.ARCHIVE_SPREADSHEET_ID }}
+            CORS_ORIGINS=${{ vars.CORS_ORIGINS }}
+          # Secrets live in Google Secret Manager (entered by you in the Google Cloud console), not in GitHub.
+          secrets: |
+            JWT_ACCESS_SECRET=otms-jwt-access:latest
+            JWT_REFRESH_SECRET=otms-jwt-refresh:latest
+            JOBS_TOKEN=otms-jobs-token:latest
+      - name: Health check
+        run: |
+          url=$(gcloud run services describe otms-backend --region "${{ vars.GCP_REGION || 'asia-south1' }}" --format 'value(status.url)')
+          for i in 1 2 3 4 5; do curl -fsS "$url/api/v1/health" && exit 0; sleep 10; done; exit 1

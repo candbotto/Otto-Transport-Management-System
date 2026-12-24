@@ -20,13 +20,13 @@ function main() {
     process.exit(1);
   }
 
-  const { spreadsheetId, authSpreadsheetId, reminderSheetId, clientEmail, privateKey } = config.sheets;
-  const client = createSheetsClient({ spreadsheetId, clientEmail, privateKey });
-  const authClient = createSheetsClient({ spreadsheetId: authSpreadsheetId, clientEmail, privateKey });
+  const { spreadsheetId, authSpreadsheetId, reminderSheetId, clientEmail, privateKey, runtimeIdentity } = config.sheets;
+  const client = createSheetsClient({ spreadsheetId, clientEmail, privateKey, runtimeIdentity });
+  const authClient = createSheetsClient({ spreadsheetId: authSpreadsheetId, clientEmail, privateKey, runtimeIdentity });
   // Read-only use: document / licence expiry dates from the Otto Reminder Sheet.
-  const reminderClient = reminderSheetId ? createSheetsClient({ spreadsheetId: reminderSheetId, clientEmail, privateKey }) : null;
+  const reminderClient = reminderSheetId ? createSheetsClient({ spreadsheetId: reminderSheetId, clientEmail, privateKey, runtimeIdentity }) : null;
   // Archive spreadsheet: rows older than the kept 5 months (optional until it is set up).
-  const archiveClient = config.sheets.archiveSheetId ? createSheetsClient({ spreadsheetId: config.sheets.archiveSheetId, clientEmail, privateKey }) : null;
+  const archiveClient = config.sheets.archiveSheetId ? createSheetsClient({ spreadsheetId: config.sheets.archiveSheetId, clientEmail, privateKey, runtimeIdentity }) : null;
   const db = createDb({ client, authClient, cacheTtlMs: config.cacheTtlMs });
   const app = createApp({ config, db, logger, reminderClient, archiveClient });
 

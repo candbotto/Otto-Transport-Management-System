@@ -76,7 +76,10 @@ function loadEnv(source = process.env) {
   const keySource = unescape(jsonKey && jsonKey.private_key ? String(jsonKey.private_key) : String(source.GOOGLE_PRIVATE_KEY || ''));
   const keyMatch = PEM.exec(keySource);
   const privateKey = keyMatch ? `${keyMatch[0]}\n` : '';
-  if (!privateKey) {
+  // On Google Cloud Run the server can run *as* the service account (no key stored anywhere):
+  // set GOOGLE_USE_RUNTIME_IDENTITY=1 and leave the key out. Elsewhere (Render) the key is required.
+  const runtimeIdentity = ['1', 'true', 'yes'].includes(String(source.GOOGLE_USE_RUNTIME_IDENTITY || '').trim().toLowerCase());
+  if (!privateKey && !runtimeIdentity) {
     problems.push('GOOGLE_PRIVATE_KEY is missing or not in PEM format');
   }
 
@@ -92,6 +95,11 @@ function loadEnv(source = process.env) {
   const archiveSheetId = get('ARCHIVE_SPREADSHEET_ID');
   if (archiveSheetId && !/^[A-Za-z0-9_-]{20,}$/.test(archiveSheetId)) problems.push('ARCHIVE_SPREADSHEET_ID is invalid');
   else if (archiveSheetId && (archiveSheetId === spreadsheetId || archiveSheetId === authSpreadsheetId)) problems.push('ARCHIVE_SPREADSHEET_ID must be its own spreadsheet');
+
+  // Scheduled jobs called from outside (GitHub Actions) – needed on Cloud Run, where the server only works while
+  // answering a request. Optional; at least 32 characters.
+  const jobsToken = get('JOBS_TOKEN');
+  if (jobsToken && jobsToken.length < 32) problems.push('JOBS_TOKEN must be at least 32 characters');
 
   for (const name of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET']) {
     if (get(name).length < 32) problems.push(`${name} is required and must be at least 32 characters`);
@@ -136,7 +144,8 @@ function loadEnv(source = process.env) {
 
   return Object.freeze({
     nodeEnv, isProd, port, corsOrigins, cacheTtlMs, logLevel,
-    sheets: Object.freeze({ spreadsheetId, authSpreadsheetId, reminderSheetId: reminderSheetId || null, archiveSheetId: archiveSheetId || null, clientEmail, privateKey }),
+    jobsToken: jobsToken || null,
+    sheets: Object.freeze({ spreadsheetId, authSpreadsheetId, reminderSheetId: reminderSheetId || null, archiveSheetId: archiveSheetId || null, clientEmail, privateKey, runtimeIdentity: runtimeIdentity && !privateKey }),
     jwt: Object.freeze({ accessSecret: get('JWT_ACCESS_SECRET'), refreshSecret: get('JWT_REFRESH_SECRET') }),
     auth: Object.freeze({
       accessTtlSeconds: accessTtlMinutes * 60,
