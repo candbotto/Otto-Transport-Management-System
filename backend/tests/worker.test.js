@@ -58,5 +58,5 @@ test('worker entry: health, CORS, sign-in, protected list and scheduled jobs on 
   assert.equal(refreshed.status, 200);
 
   await server.warm();
-  assert.deepEqual(await server.jobs(new Date('2026-03-01T04:30:00Z')), {}); // no reminder or archive sheet here
+  assert.deepEqual(await server.jobs(new Date('2026-03-01T04:30:00Z')), { state: {} }); // no reminder or archive sheet here
 });

@@ -18,6 +18,7 @@ const { google } = require('./platform/google-lite');
 const { handleFetch } = require('./platform/express-lite');
 
 const SMALL = ['vehicles', 'drivers', 'routes', 'vendors', 'fuelCards', 'otSlabs', 'users'];
+const ARCHIVE_EVERY_MS = 3 * 60 * 60 * 1000;
 const BIG = ['trips', 'cleaning', 'overtime', 'fuel', 'food', 'maintenance', 'fastag'];
 
 function createWorkerServer(envSource, { makeClient } = {}) {
@@ -47,17 +48,24 @@ function createWorkerServer(envSource, { makeClient } = {}) {
     return warming;
   }
 
-  /** Scheduled work: Reminder-sheet sync once a day after 6 AM IST (until it succeeds), and the archive check. */
-  async function jobs(now = new Date()) {
+  /**
+   * Scheduled work: Reminder-sheet sync once a day after 6 AM IST (until it succeeds), and the archive check every
+   * 3 hours. `state` is kept by the caller (Durable Object storage), so a restart of the object does not repeat them.
+   */
+  async function jobs(now = new Date(), state = {}) {
     const out = {};
-    const sync = app.locals.documentSync;
-    const last = sync.status();
+    const next = { ...state };
+    const today = toIstDate(now);
     const hour = Number(toIstIso(now).slice(11, 13));
-    if (reminderClient && hour >= 6 && (!last || last.date !== toIstDate(now) || !last.ok)) {
-      out.reminderSync = await sync.run({ trigger: 'schedule' }).then((r) => r.ok).catch(() => false);
+    if (reminderClient && hour >= 6 && next.syncDate !== today) {
+      out.reminderSync = await app.locals.documentSync.run({ trigger: 'schedule' }).then((r) => r.ok).catch(() => false);
+      if (out.reminderSync) next.syncDate = today;
     }
-    if (archiveClient) out.archive = await app.locals.archive.autoRun().then((r) => (r ? r.moved : 0)).catch((err) => err.message);
-    return out;
+    if (archiveClient && !(next.archiveAt > now.getTime() - ARCHIVE_EVERY_MS)) {
+      out.archive = await app.locals.archive.autoRun().then((r) => (r ? r.moved : 0)).catch((err) => err.message);
+      next.archiveAt = now.getTime();
+    }
+    return { ...out, state: next };
   }
 
   return {

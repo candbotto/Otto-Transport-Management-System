@@ -129,7 +129,12 @@ export class OtmsServer extends DurableObject {
       return new Response(JSON.stringify({ error: { code: 'CONFIG_ERROR', message: 'The server is not configured correctly.' } }), { status: 500, headers: { 'content-type': 'application/json' } });
     }
     const url = new URL(request.url);
-    if (url.pathname === '/__jobs') return new Response(JSON.stringify(await server.jobs()), { headers: { 'content-type': 'application/json' } });
+    if (url.pathname === '/__jobs') {
+      // Job state lives in storage, so a restart of this object does not repeat the daily sync or the archive check.
+      const result = await server.jobs(new Date(), (await this.ctx.storage.get('jobs')) || {});
+      await this.ctx.storage.put('jobs', result.state);
+      return new Response(JSON.stringify(result), { headers: { 'content-type': 'application/json' } });
+    }
     return server.fetch(request);
   }
 }
