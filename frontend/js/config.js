@@ -10,7 +10,8 @@ const API_BY_HOST = {
   '127.0.0.1': 'http://localhost:3000',
   'otms-frontend-test.onrender.com': 'https://otms-backend-test.onrender.com',
   // GitHub Pages copy of the frontend (published from develop by .github/workflows/pages.yml).
-  'candbotto.github.io': 'https://otms-backend-test.onrender.com',
+  // Backend moved to Cloudflare (free, always on) on 25 Dec 2026; Render is suspended.
+  'candbotto.github.io': 'https://otms-backend.candb-otms.workers.dev',
 };
 
 // Test switch for the Cloudflare backend: open the site with ?backend=cloudflare (this browser tab only;

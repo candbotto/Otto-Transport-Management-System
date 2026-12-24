@@ -6,9 +6,9 @@ name: Keep backend awake
 # Working hours, India time: 05:30–23:30 IST (00:00–18:00 UTC), every day. Free: the repository is public.
 # The ping is the health check only – no Google Sheets call, no data.
 
+# 25 Dec 2026: the backend now runs on Cloudflare, which keeps itself warm (Cron Trigger every minute), and Render is
+# suspended – so this job no longer runs on a schedule. It can still be started by hand from the Actions tab.
 on:
-  schedule:
-    - cron: '7,37 0-17 * * *'
   workflow_dispatch:
 
 permissions: {}
