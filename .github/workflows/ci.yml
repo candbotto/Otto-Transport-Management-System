@@ -40,5 +40,10 @@ jobs:
       - name: Tests
         run: npm test
 
+      - name: Tests on the Cloudflare build (built-in Express replacement) and bundle check
+        run: |
+          node --require ./tests/helpers/lite-preload.js --test "tests/**/*.test.js"
+          node scripts/build-worker.js
+
       - name: Dependency audit (high and critical)
         run: npm audit --omit=dev --audit-level=high

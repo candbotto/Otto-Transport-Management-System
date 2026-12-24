@@ -125,6 +125,8 @@ function loadEnv(source = process.env) {
 
   // 30 minutes: saves made in OTMS update the copy at once; the Refresh button clears it for edits typed in the sheet.
   const cacheTtlMs = Number(get('CACHE_TTL_MS') || 1800000);
+  // Archive rows read for old-period reports: kept like the main sheet, or not at all (0) on small servers.
+  const archiveCacheTtlMs = get('ARCHIVE_CACHE_TTL_MS') === '' ? cacheTtlMs : Number(get('ARCHIVE_CACHE_TTL_MS'));
   if (!Number.isInteger(cacheTtlMs) || cacheTtlMs < 0) problems.push('CACHE_TTL_MS must be a whole number ≥ 0');
 
   const logLevel = get('LOG_LEVEL') || 'info';
@@ -135,7 +137,7 @@ function loadEnv(source = process.env) {
   }
 
   return Object.freeze({
-    nodeEnv, isProd, port, corsOrigins, cacheTtlMs, logLevel,
+    nodeEnv, isProd, port, corsOrigins, cacheTtlMs, archiveCacheTtlMs: Number.isInteger(archiveCacheTtlMs) && archiveCacheTtlMs >= 0 ? archiveCacheTtlMs : cacheTtlMs, logLevel,
     sheets: Object.freeze({ spreadsheetId, authSpreadsheetId, reminderSheetId: reminderSheetId || null, archiveSheetId: archiveSheetId || null, clientEmail, privateKey }),
     jwt: Object.freeze({ accessSecret: get('JWT_ACCESS_SECRET'), refreshSecret: get('JWT_REFRESH_SECRET') }),
     auth: Object.freeze({

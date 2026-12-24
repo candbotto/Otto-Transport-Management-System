@@ -8,8 +8,13 @@
  * Memory guard: the server has 512 MB and the big tabs are large, so when the heap passes `maxHeapBytes`
  * the copies used least recently are dropped first (they are simply read again when next needed).
  */
+/** Heap in use; 0 where the runtime does not report it (then nothing is dropped for memory). */
+function defaultHeapUsed() {
+  try { return typeof process !== 'undefined' && process.memoryUsage ? process.memoryUsage().heapUsed : 0; } catch { return 0; }
+}
+
 class TtlCache {
-  constructor({ ttlMs = 30000, now = () => Date.now(), maxHeapBytes = 300 * 1024 * 1024, heapUsed = () => process.memoryUsage().heapUsed } = {}) {
+  constructor({ ttlMs = 30000, now = () => Date.now(), maxHeapBytes = 300 * 1024 * 1024, heapUsed = defaultHeapUsed } = {}) {
     this.ttlMs = ttlMs;
     this.now = now;
     this.maxHeapBytes = maxHeapBytes;

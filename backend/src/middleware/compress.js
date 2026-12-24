@@ -9,7 +9,11 @@ const zlib = require('zlib');
  */
 const MIN_BYTES = 1024;
 
+// On Cloudflare the network compresses replies itself (and zlib is not needed there).
+const ON_CLOUDFLARE = typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
+
 function compressReplies() {
+  if (ON_CLOUDFLARE) return (req, res, next) => next();
   return (req, res, next) => {
     if (!/\bgzip\b/.test(String(req.headers['accept-encoding'] || '')) || req.method === 'HEAD') return next();
     const send = res.send.bind(res);

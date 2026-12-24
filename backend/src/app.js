@@ -157,7 +157,8 @@ function createApp({
   app.locals.dashboardService = dashboardService;
   // Storage and archive (C&B only): sheet sizes; rows older than 5 months move to the archive spreadsheet.
   const now = clock || (() => new Date());
-  const archiveDb = archiveClient ? createDb({ client: archiveClient, cacheTtlMs: db.cache.ttlMs, clock }) : null;
+  const archiveTtl = config.archiveCacheTtlMs === undefined ? db.cache.ttlMs : config.archiveCacheTtlMs;
+  const archiveDb = archiveClient ? createDb({ client: archiveClient, cacheTtlMs: archiveTtl, clock }) : null;
   let combined = null;
   const archive = createArchiveService({
     db, archiveClient, clock: now, logger,
@@ -166,7 +167,7 @@ function createApp({
   if (archiveDb) {
     // Reports for any year: when the period starts before the kept 5 months (or "All dates"), the report reads
     // the main sheet and the archive together. Daily entry, Expenses and the Dashboard stay on the main sheet.
-    combined = createCombinedDb({ main: db, archive: archiveDb, archived: Object.keys(ARCHIVED), cacheTtlMs: db.cache.ttlMs });
+    combined = createCombinedDb({ main: db, archive: archiveDb, archived: Object.keys(ARCHIVED), cacheTtlMs: archiveTtl });
     const allCtx = { cache: combined.cache, results: combined.results, clock: now };
     const all = {
       trips: createTripsService({ db: combined, clock }), fuel: createFuelService({ db: combined, clock, logger }),
