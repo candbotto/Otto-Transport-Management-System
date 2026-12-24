@@ -39,6 +39,14 @@ const { createAuditViewer } = require('./modules/audit/audit.viewer');
 const { overtimeRoutes, approvalsRoutes, auditRoutes } = require('./modules/overtime/overtime.routes');
 const { logger: defaultLogger } = require('./utils/logger');
 const { rememberMethods } = require('./db/remember');
+const { createArchiveService } = require('./modules/storage/archive.service');
+const { createStorageService } = require('./modules/storage/storage.service');
+const { storageRoutes } = require('./modules/storage/storage.routes');
+const { ARCHIVED } = require('./modules/storage/archive.service');
+const { createCombinedDb } = require('./db/combined');
+const { createDb } = require('./db');
+const { toIstDate } = require('./utils/dates');
+const { anyDate } = require('./modules/expenses/expense.common');
 
 /**
  * Builds the Express app. Middleware order matters:
@@ -47,7 +55,7 @@ const { rememberMethods } = require('./db/remember');
  * `db` is passed in (not created here) so tests can supply a fake.
  */
 function createApp({
-  config, db, logger = defaultLogger, googleVerify, passwordParams, clock, reminderClient = null,
+  config, db, logger = defaultLogger, googleVerify, passwordParams, clock, reminderClient = null, archiveClient = null,
 }) {
   const verify = googleVerify !== undefined ? googleVerify : createGoogleVerifier({
     clientId: config.auth.googleClientId, allowedDomains: config.auth.googleAllowedDomains,
@@ -147,6 +155,42 @@ function createApp({
   app.use('/api/v1/reports', requireUser, reportsRoutes({ service: reportsService }));
   app.use('/api/v1/dashboard', requireUser, dashboardRoutes({ service: dashboardService }));
   app.locals.dashboardService = dashboardService;
+  // Storage and archive (C&B only): sheet sizes; rows older than 5 months move to the archive spreadsheet.
+  const now = clock || (() => new Date());
+  const archiveDb = archiveClient ? createDb({ client: archiveClient, cacheTtlMs: db.cache.ttlMs, clock }) : null;
+  let combined = null;
+  const archive = createArchiveService({
+    db, archiveClient, clock: now, logger,
+    onFinished: () => { if (archiveDb) archiveDb.cache.clear(); if (combined) combined.results.clear(); },
+  });
+  if (archiveDb) {
+    // Reports for any year: when the period starts before the kept 5 months (or "All dates"), the report reads
+    // the main sheet and the archive together. Daily entry, Expenses and the Dashboard stay on the main sheet.
+    combined = createCombinedDb({ main: db, archive: archiveDb, archived: Object.keys(ARCHIVED), cacheTtlMs: db.cache.ttlMs });
+    const allCtx = { cache: combined.cache, results: combined.results, clock: now };
+    const all = {
+      trips: createTripsService({ db: combined, clock }), fuel: createFuelService({ db: combined, clock, logger }),
+      maintenance: createMaintenanceService({ db: combined, clock, logger }), fastag: createFastagService({ db: combined, clock }),
+      food: createFoodService({ db: combined, clock }),
+    };
+    for (const [k, svc] of Object.entries(all)) rememberMethods(allCtx, svc, `all.${k}`, ['list']);
+    const allReports = rememberMethods(allCtx, createReportsService({ db: combined, services: all, clock }), 'all.reports', ['vehicleCosts', 'moduleTotals']);
+    const allOvertime = rememberMethods(allCtx, createOvertimeService({ db: combined, clock }), 'all.overtime', ['report']);
+    const allCleaning = rememberMethods(allCtx, createCleaningService({ db: combined, clock }), 'all.cleaning', ['summary', 'months']);
+    const keptFrom = () => archive.cutoffFor(toIstDate(now()));
+    const needsArchive = (q) => { const from = anyDate((q || {}).from); return !from || from < keptFrom(); };
+    const main = { vc: reportsService.vehicleCosts, mt: reportsService.moduleTotals, ot: overtimeService.report, cs: cleaningService.summary };
+    reportsService.vehicleCosts = (q) => (needsArchive(q) ? allReports.vehicleCosts(q) : main.vc(q));
+    reportsService.moduleTotals = (m, q) => (needsArchive(q) ? allReports.moduleTotals(m, q) : main.mt(m, q));
+    overtimeService.report = (q) => (needsArchive(q) ? allOvertime.report(q) : main.ot.call(overtimeService, q));
+    cleaningService.summary = (month) => (`${month}-01` < keptFrom() ? allCleaning.summary(month) : main.cs.call(cleaningService, month));
+    cleaningService.months = () => allCleaning.months();
+    // Refresh clears the archive copy too.
+    const clearMain = db.cache.clear;
+    db.cache.clear = () => { clearMain(); archiveDb.cache.clear(); combined.results.clear(); };
+  }
+  app.locals.archive = archive;
+  app.use('/api/v1/storage', requireUser, storageRoutes({ service: createStorageService({ db, archiveClient, archive }), archive }));
   const documentSync = createDocumentSync({ db, source: reminderClient, clock: clock || (() => new Date()), logger });
   app.locals.documentSync = documentSync;
   app.use('/api/v1/documents', requireUser, documentsRoutes({ service: documentSync }));

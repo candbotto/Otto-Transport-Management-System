@@ -9,14 +9,17 @@
  *
  * To change what a role can do, edit this file — no sheet changes needed.
  *
+ * Storage (sheet size and the archive) is only for SUPER_ADMIN and CB_ADMIN (C&B's own people) – never the
+ * client's ADMIN.
+ *
  * Costs: every cost summary (by vehicle, by driver, monthly, cost per KM, cleaning amount…)
- * is behind reports:read, which only SUPER_ADMIN and ADMIN have. Entry screens show the
+ * is behind reports:read, which only SUPER_ADMIN, CB_ADMIN and ADMIN have. Entry screens show the
  * entries themselves (an operator types the bill amount) but no totals.
  */
 const MODULES = Object.freeze([
   'dashboard', 'vehicles', 'drivers', 'routes', 'vendors', 'fuelCards', 'otSlabs',
   'trips', 'fuel', 'maintenance', 'fastag', 'food', 'cleaning', 'overtime',
-  'approvals', 'reports', 'users', 'audit',
+  'approvals', 'reports', 'users', 'audit', 'storage',
 ]);
 const ACTIONS = Object.freeze(['read', 'create', 'update', 'delete', 'approve', 'export', 'manage']);
 
@@ -40,6 +43,17 @@ const ROLES = Object.freeze({
       ...each([...MASTERS, ...TRANSACTIONS], ['read', 'create', 'update', 'delete', 'manage']),
       ...each(APPROVABLE, ['approve']),
       'approvals:read', 'approvals:approve', 'reports:read', 'reports:export',
+    ],
+  },
+  CB_ADMIN: {
+    label: 'C&B Admin',
+    description: 'Everything an Admin has, plus Storage (sheet size, archive) – for C&B Consulting & Beyond only',
+    permissions: [
+      'dashboard:read', 'users:read', 'audit:read',
+      ...each([...MASTERS, ...TRANSACTIONS], ['read', 'create', 'update', 'delete', 'manage']),
+      ...each(APPROVABLE, ['approve']),
+      'approvals:read', 'approvals:approve', 'reports:read', 'reports:export',
+      'storage:read', 'storage:manage',
     ],
   },
   MANAGER: {

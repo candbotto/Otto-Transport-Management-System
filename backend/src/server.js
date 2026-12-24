@@ -25,8 +25,10 @@ function main() {
   const authClient = createSheetsClient({ spreadsheetId: authSpreadsheetId, clientEmail, privateKey });
   // Read-only use: document / licence expiry dates from the Otto Reminder Sheet.
   const reminderClient = reminderSheetId ? createSheetsClient({ spreadsheetId: reminderSheetId, clientEmail, privateKey }) : null;
+  // Archive spreadsheet: rows older than the kept 5 months (optional until it is set up).
+  const archiveClient = config.sheets.archiveSheetId ? createSheetsClient({ spreadsheetId: config.sheets.archiveSheetId, clientEmail, privateKey }) : null;
   const db = createDb({ client, authClient, cacheTtlMs: config.cacheTtlMs });
-  const app = createApp({ config, db, logger, reminderClient });
+  const app = createApp({ config, db, logger, reminderClient, archiveClient });
 
   const server = app.listen(config.port, () => {
     // The service-account address is not secret; logging it shows which
@@ -48,6 +50,10 @@ function main() {
       }
       try { if (app.locals.dashboardService) await app.locals.dashboardService.summary(); } catch (err) { logger.warn('warmup.failed', { entity: 'dashboard', message: err.message }); }
       logger.info('warmup.done', { bigTabs: loaded, heapMb: heapMb() });
+      // Archive: checked after start and every 3 hours; it only runs when rows are older than the kept 5 months,
+      // so in practice once a month (on the 1st, or the first time the server is awake after it).
+      const check = () => app.locals.archive.autoRun().catch((err) => logger.warn('archive.auto_failed', { message: err.message }));
+      if (archiveClient) { check(); setInterval(check, 3 * 60 * 60 * 1000).unref(); }
     })();
     if (process.env.STARTUP_IMPORT) {
       const drive = (process.env.FASTAG_FOLDER_ID || process.env.FOOD_FOLDER_ID) ? createDriveReader({ clientEmail, privateKey }) : null;

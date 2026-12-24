@@ -61,7 +61,7 @@ function periodScreen(outlet, { name = 'Report', title, note, draw, extraFilters
   const period = () => `${formatDate(state.from)} – ${formatDate(state.to)}`;
   const out = h('div', { class: 'tbl-tools report-out' }, h('span', { class: 'grow' }),
     ...reportButtons(() => body, () => ({ title: name, period: period(), file: `${name}-${state.from}-to-${state.to}` })));
-  mount(outlet, h('header', { class: 'filter-bar' }, filterBar(filters, setRange)), out, busy,
+  mount(outlet, h('header', { class: 'filter-bar' }, filterBar(filters, setRange, { years: true })), out, busy,
     title ? h('h2', { class: 'sec-title' }, title) : null, body, note ? h('p', { class: 'note' }, note) : null);
   return load();
 }

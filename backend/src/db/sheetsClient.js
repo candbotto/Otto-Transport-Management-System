@@ -95,6 +95,42 @@ function createSheetsClient({ spreadsheetId, clientEmail, privateKey, retryOptio
       }));
     },
 
+    /** Spreadsheet name and each tab's grid size (rows × columns count towards Google's cell limit). */
+    async getSheetInfo() {
+      const res = await call('meta', () => api.spreadsheets.get({
+        spreadsheetId, fields: 'properties.title,sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))',
+      }));
+      return {
+        title: res.data.properties ? res.data.properties.title : '',
+        sheets: (res.data.sheets || []).map((s) => ({
+          sheetId: s.properties.sheetId, title: s.properties.title,
+          rows: (s.properties.gridProperties || {}).rowCount || 0, cols: (s.properties.gridProperties || {}).columnCount || 0,
+        })),
+      };
+    },
+
+    /** Adds an empty tab (used by the archive for tabs it does not have yet). */
+    async addSheet(title, { rows = 1000, cols = 26 } = {}) {
+      const res = await call('addSheet', () => api.spreadsheets.batchUpdate({
+        spreadsheetId,
+        requestBody: { requests: [{ addSheet: { properties: { title, gridProperties: { rowCount: rows, columnCount: cols, frozenRowCount: 1 } } } }] },
+      }));
+      const reply = (res.data.replies || [])[0];
+      return reply && reply.addSheet ? reply.addSheet.properties.sheetId : undefined;
+    },
+
+    /**
+     * Removes whole rows (1-based, inclusive ranges) from one tab in a single request, bottom-up so the row numbers
+     * of the other ranges stay right. Used by the archive after the rows are safely copied.
+     */
+    async deleteRows(sheetId, ranges) {
+      const requests = [...ranges].sort((a, b) => b.start - a.start).map((r) => ({
+        deleteDimension: { range: { sheetId, dimension: 'ROWS', startIndex: r.start - 1, endIndex: r.end } },
+      }));
+      if (!requests.length) return;
+      await call('deleteRows', () => api.spreadsheets.batchUpdate({ spreadsheetId, requestBody: { requests } }));
+    },
+
     async getSheetTitles() {
       const res = await call('meta', () => api.spreadsheets.get({
         spreadsheetId, fields: 'sheets.properties.title',

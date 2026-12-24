@@ -97,6 +97,26 @@ function createFakeSheets(initial = {}) {
     async getSheetTitles() {
       return [...tabs.keys()];
     },
+    async getSheetInfo() {
+      return {
+        title: 'Fake spreadsheet',
+        sheets: [...tabs.keys()].map((title, i) => {
+          const rows = tabs.get(title);
+          return { sheetId: i, title, rows: Math.max(rows.length, 1), cols: Math.max(1, ...rows.map((r) => (r || []).length)) };
+        }),
+      };
+    },
+    async addSheet(title) {
+      calls.push(['addSheet', title]);
+      if (!tabs.has(title)) tabs.set(title, []);
+      return [...tabs.keys()].indexOf(title);
+    },
+    async deleteRows(sheetId, ranges) {
+      calls.push(['deleteRows', sheetId, ranges.length]);
+      const title = [...tabs.keys()][sheetId];
+      const rows = tabs.get(title);
+      for (const r of [...ranges].sort((a, b) => b.start - a.start)) rows.splice(r.start - 1, r.end - r.start + 1);
+    },
   };
 }
 

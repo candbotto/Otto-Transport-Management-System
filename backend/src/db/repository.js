@@ -71,6 +71,22 @@ class Repository {
     return { ...hit.record };
   }
 
+  /** For the archive: header and rows with their sheet row numbers (read-only records). */
+  async rowsWithPositions({ fresh = false } = {}) {
+    const table = await this._load({ fresh });
+    return { header: table.header.slice(), rows: table.rows.slice() };
+  }
+
+  /** Runs `fn` while holding this tab's lock (no app save can run on the tab meanwhile). */
+  locked(fn) {
+    return this.lock.run(this.def.tab, fn);
+  }
+
+  /** Drops the kept copy (after rows were removed outside the normal saves). */
+  drop() {
+    this._drop();
+  }
+
   // --------------------------------------------------------------- writes
 
   async insert(data, ctx = {}) {

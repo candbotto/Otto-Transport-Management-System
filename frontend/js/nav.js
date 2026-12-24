@@ -5,6 +5,7 @@
  *   Expenses    – Fuel · Maintenance · FASTag · Food allowance
  *   Reports     – every cost figure; reports:read = Super Admin and Admin only
  *   Admin       – Users · Audit log
+ *   Storage     – sheet sizes and the archive; C&B only (Super Admin, C&B Admin)
  */
 const view = (file, fn = 'render') => () => import(`./views/${file}`).then((m) => m[fn]);
 
@@ -57,6 +58,8 @@ export const NAV = [
   { name: 'approvals', label: 'Approvals', icon: 'check', perm: 'approvals:read' },
   { name: 'reports', label: 'Reports', icon: 'chart', perm: 'reports:read' },
   { name: 'admin', label: 'Admin', icon: 'users', perms: anyTab('admin') },
+  // C&B only (Super Admin and C&B Admin): sheet sizes and the archive.
+  { name: 'storage', label: 'Storage', icon: 'archive', perm: 'storage:read' },
 ];
 
 // Old addresses (#/trips, #/fuel …) open the same screen in its group.
@@ -73,6 +76,7 @@ export function buildRoutes() {
     'account/password': { title: 'Change password', view: () => import('./views/password.view.js') },
     masters: { title: 'Masters', perm: 'vehicles:read', view: () => import('./views/masters.view.js') },
     approvals: { title: 'Approvals', perm: 'approvals:read', view: () => import('./views/approvals.view.js') },
+    storage: { title: 'Storage', perm: 'storage:read', view: () => import('./views/storage.view.js') },
   };
   for (const [g, def] of Object.entries(GROUPS)) {
     const perm = def.tabs.map((t) => t.perm);

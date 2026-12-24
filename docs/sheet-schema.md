@@ -417,3 +417,20 @@ dashboard ran the whole trip calculation twice per open. Nothing in the sheets, 
   the start-up scripts are preloaded together (`modulepreload`, rewritten to `js-<commit>/` on publish).
 - Checked: 290 answers compared between the old and new code on the same data (lists with filters and pages,
   dashboard, reports, after saves, a delete and Refresh) – all identical.
+
+## Storage and archive (24 Dec 2026)
+- **New role `CB_ADMIN` (C&B Admin)**: everything Admin has, plus `storage:read` / `storage:manage`. The Storage
+  menu shows only for Super Admin and C&B Admin – never the client's Admin. Assign it in Admin → Users.
+- **Storage page** (`GET /api/v1/storage`): cells used per tab and in total for the main and archive spreadsheets
+  (Google's limit: 20 million cells per spreadsheet since Sept 2026, 10 million before), rows with data and date
+  range per tab, what the archive would move now, and the last run.
+- **Archive spreadsheet** (`ARCHIVE_SPREADSHEET_ID`; test: "OTMS ARCHIVE (TEST)", shared only with the owner and
+  the service account). Same tab names and columns as the main sheet, plus `Archive_Log`.
+- **Rule**: the main sheet keeps this month and the 4 before it. Older rows of Trips, Fuel, Maintenance, FASTag,
+  Food, Cleaning and Overtime move: copied → checked in the archive → checked still in place → removed from the
+  main sheet (one request per tab). Rows waiting for approval or without a readable date stay. A stopped run is
+  finished by the next one without duplicates. Automatic: checked after start and every 3 hours, runs when anything
+  is older than the kept months (so monthly, from the 1st); also the "Move old rows now" button.
+- **Reports for any year**: when a report's period starts before the kept months (or All dates), it reads the main
+  sheet and the archive together (`src/db/combined.js`; a row in both counts once). Financial years (April–March)
+  are in the Reports period list. Daily entry, Expenses and the Dashboard use the main sheet only.

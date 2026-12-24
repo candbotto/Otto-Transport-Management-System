@@ -88,6 +88,10 @@ function loadEnv(source = process.env) {
   // Optional: the transport team's "Otto Reminder Sheet" (document and licence expiry dates, read daily).
   const reminderSheetId = get('REMINDER_SHEET_ID');
   if (reminderSheetId && !/^[A-Za-z0-9_-]{20,}$/.test(reminderSheetId)) problems.push('REMINDER_SHEET_ID is invalid');
+  // Archive spreadsheet (rows older than the kept 5 months). Optional; must not be the main sheet.
+  const archiveSheetId = get('ARCHIVE_SPREADSHEET_ID');
+  if (archiveSheetId && !/^[A-Za-z0-9_-]{20,}$/.test(archiveSheetId)) problems.push('ARCHIVE_SPREADSHEET_ID is invalid');
+  else if (archiveSheetId && (archiveSheetId === spreadsheetId || archiveSheetId === authSpreadsheetId)) problems.push('ARCHIVE_SPREADSHEET_ID must be its own spreadsheet');
 
   for (const name of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET']) {
     if (get(name).length < 32) problems.push(`${name} is required and must be at least 32 characters`);
@@ -132,7 +136,7 @@ function loadEnv(source = process.env) {
 
   return Object.freeze({
     nodeEnv, isProd, port, corsOrigins, cacheTtlMs, logLevel,
-    sheets: Object.freeze({ spreadsheetId, authSpreadsheetId, reminderSheetId: reminderSheetId || null, clientEmail, privateKey }),
+    sheets: Object.freeze({ spreadsheetId, authSpreadsheetId, reminderSheetId: reminderSheetId || null, archiveSheetId: archiveSheetId || null, clientEmail, privateKey }),
     jwt: Object.freeze({ accessSecret: get('JWT_ACCESS_SECRET'), refreshSecret: get('JWT_REFRESH_SECRET') }),
     auth: Object.freeze({
       accessTtlSeconds: accessTtlMinutes * 60,

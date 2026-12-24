@@ -189,7 +189,7 @@ export function entryForm(opts) {
  * The other selects move under "More filters" (the button shows how many are in use).
  * setRange(from, to) is the screen's own date setter; leave it out for screens without a date range.
  */
-export function filterBar(filters, setRange) {
+export function filterBar(filters, setRange, { years = false } = {}) {
   const bar = h('div', { class: 'fbar' });
   const search = filters.querySelector('input[type=search]');
   if (search) bar.appendChild(h('div', { class: 'f-search' }, search));
@@ -202,9 +202,19 @@ export function filterBar(filters, setRange) {
     const presets = {
       month: [monthStart(), today], last: lastM, q3: [ymd(new Date(Date.UTC(y, m - 3, 1))), today], year: [`${y}-01-01`, today], all: ['', ''],
     };
-    const sel = h('select', { 'aria-label': 'Period' },
-      [['month', 'This month'], ['last', 'Last month'], ['q3', 'Last 3 months'], ['year', 'This year'], ['all', 'All dates'], ['custom', 'Custom dates…']]
-        .map(([v, t]) => h('option', { value: v }, t)));
+    const choices = [['month', 'This month'], ['last', 'Last month'], ['q3', 'Last 3 months'], ['year', 'This year']];
+    // Reports: financial years (April – March), this one and the five before it – older ones come from the archive.
+    if (years) {
+      const fyStart = m >= 4 ? y : y - 1;
+      for (let k = 0; k < 6; k += 1) {
+        const a = fyStart - k;
+        const key = `fy${a}`;
+        presets[key] = [`${a}-04-01`, k === 0 ? today : `${a + 1}-03-31`];
+        choices.push([key, `FY ${a}–${String(a + 1).slice(2)}${k === 0 ? ' (this year)' : ''}`]);
+      }
+    }
+    choices.push(['all', 'All dates'], ['custom', 'Custom dates…']);
+    const sel = h('select', { 'aria-label': 'Period', 'data-no-seg': '' }, choices.map(([v, t]) => h('option', { value: v }, t)));
     const dates = h('div', { class: 'f-dates' }, from.closest('label') || from, to.closest('label') || to);
     const refresh = () => {
       const hit = Object.entries(presets).find(([, [a, b]]) => a === from.value && b === to.value);
