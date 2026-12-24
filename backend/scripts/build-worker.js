@@ -156,6 +156,8 @@ function main() {
   const { code, count } = bundle();
   fs.mkdirSync(OUT, { recursive: true });
   fs.writeFileSync(path.join(OUT, 'worker.mjs'), code);
+  // Sheet IDs and allowed origins are set on the Worker in Cloudflare (kept across deploys by keep_vars), so they
+  // never go into this public repository. Environment variables of the same name override them when given.
   const vars = { NODE_ENV: 'production', ARCHIVE_CACHE_TTL_MS: '0' };
   for (const k of VARS) if (process.env[k]) vars[k] = process.env[k];
   const config = {
@@ -164,6 +166,7 @@ function main() {
     compatibility_date: '2026-12-01',
     compatibility_flags: ['nodejs_compat'],
     workers_dev: true,
+    keep_vars: true,
     observability: { enabled: true },
     durable_objects: { bindings: [{ name: 'OTMS', class_name: 'OtmsServer' }] },
     migrations: [{ tag: 'v1', new_sqlite_classes: ['OtmsServer'] }],
