@@ -29,6 +29,14 @@ jobs:
           rm -rf /tmp/site && cp -r frontend /tmp/site
           touch /tmp/site/.nojekyll
           cd /tmp/site
+          # Cache-busting: GitHub Pages lets browsers keep files for 10 minutes, and ES modules are
+          # then reused from cache even after a refresh. Each publish moves the scripts to js-<commit>/
+          # (all imports inside are relative, so they follow) and stamps the stylesheets, so one
+          # refresh always loads the new version.
+          V="${GITHUB_SHA::7}"
+          mv js "js-$V"
+          sed -i "s#src=\"js/app.js\"#src=\"js-$V/app.js\"#; s#\(href=\"assets/css/[a-z-]*\.css\)\"#\1?v=$V\"#g" index.html
+          grep -q "js-$V/app.js" index.html
           git init -q -b gh-pages
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

@@ -85,6 +85,10 @@ function fuelRoutes({ service }) {
     res.json({ data: await service.importFromTab({ dryRun: !(req.body && req.body.dryRun === false), ...metaOf(req) }) });
   });
   r.get('/hints', authorize('fuel:read'), async (req, res) => { res.json({ data: await service.hints(req.query) }); });
+  // New bunk typed on the fuel form → Vendor_Master (category Fuel).
+  r.post('/vendors', authorize('fuel:create'), async (req, res) => {
+    res.status(201).json({ data: await service.addVendor((req.body || {}).name, { userId: req.user.id, requestId: req.id }) });
+  });
   r.post('/', authorize('fuel:create'), async (req, res) => { res.status(201).json({ data: await service.create(req.body, metaOf(req)) }); });
   r.patch('/:id', authorize('fuel:update'), async (req, res) => {
     const body = req.body || {};
@@ -114,6 +118,10 @@ function maintenanceRoutes({ service }) {
     res.json({ data: await service.relinkVendors({ dryRun: !(req.body && req.body.dryRun === false), ...metaOf(req) }) });
   });
   r.get('/hints', authorize('maintenance:read'), async (req, res) => { res.json({ data: await service.hints(req.query) }); });
+  // New vendor typed on the maintenance form → Vendor_Master (category Maintenance).
+  r.post('/vendors', authorize('maintenance:create'), async (req, res) => {
+    res.status(201).json({ data: await service.addVendor((req.body || {}).name, { userId: req.user.id, requestId: req.id }) });
+  });
   r.post('/', authorize('maintenance:create'), async (req, res) => { res.status(201).json({ data: await service.create(req.body, metaOf(req)) }); });
   r.patch('/:id', authorize('maintenance:update'), async (req, res) => {
     const body = req.body || {};

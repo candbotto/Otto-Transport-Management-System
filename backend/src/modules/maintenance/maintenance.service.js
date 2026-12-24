@@ -10,6 +10,7 @@ const {
 } = require('../expenses/expense.common');
 const { createVendorMatcher } = require('./vendorMatch');
 const { buildEntry, DuplicateEntryError, fieldError } = require('../expenses/expense.entry');
+const { addVendor } = require('../expenses/expense.vendors');
 
 const WORK_CATEGORIES = ['Service', 'Spares', 'Tyres', 'Battery', 'Body work', 'Electrical', 'Hydraulic', 'Engine', 'Brakes', 'AC', 'Other'];
 /** Fields of the Add entry / Edit form. Maintenance_Date is the entry date; Bill_Date is the date on the bill. */
@@ -196,7 +197,31 @@ function createMaintenanceService({ db, clock = () => new Date(), logger }) {
         .sort((a, b) => b.Maintenance_Date.localeCompare(a.Maintenance_Date) || String(b.Maintenance_ID).localeCompare(String(a.Maintenance_ID)));
       const v = mine.find((r) => r.Vendor_ID);
       const km = mine.find((r) => toNum(r.Odometer_KM));
-      return { Vendor_ID: v ? v.Vendor_ID : '', Vendor_Name: v ? v.Vendor_Name : '', lastKm: km ? toNum(km.Odometer_KM) : null, lastDate: mine[0] ? mine[0].Maintenance_Date : null };
+      // Highest KM recorded for the vehicle in trips (closing KM) or fuel fills (odometer), shown under the
+      // odometer box so an odometer typed lower than that stands out.
+      const [trips, fills] = await Promise.all([
+        db.repo('trips').findAll().catch(() => []),
+        db.repo('fuel').findAll().catch(() => []),
+      ]);
+      let maxKm = null;
+      const consider = (km, date, source) => {
+        const n = toNum(km);
+        if (n && (!maxKm || n > maxKm.km)) maxKm = { km: n, date: String(date || '').slice(0, 10), source };
+      };
+      trips.filter((t) => t.Vehicle_ID === vehicle).forEach((t) => consider(t.Closing_KM, t.Trip_Date, 'trip'));
+      fills.filter((f) => f.Vehicle_ID === vehicle).forEach((f) => consider(f.Odometer_KM, f.Transaction_Date, 'fuel fill'));
+      return {
+        Vendor_ID: v ? v.Vendor_ID : '', Vendor_Name: v ? v.Vendor_Name : '', lastKm: km ? toNum(km.Odometer_KM) : null,
+        lastDate: mine[0] ? mine[0].Maintenance_Date : null, maxKm,
+      };
+    },
+
+    /**
+     * Adds a vendor typed on the maintenance form to Vendor_Master (category Maintenance, Active) and returns it.
+     * A name already in the master (same letters, ignoring case, spaces and dots) returns that vendor instead.
+     */
+    async addVendor(name, ctx = {}) {
+      return addVendor(db, name, { category: 'Maintenance' }, ctx);
     },
 
     async create(input, ctx = {}) {

@@ -27,10 +27,15 @@ const { createCleaningService } = require('./modules/cleaning/cleaning.service')
 const { cleaningRoutes } = require('./modules/cleaning/cleaning.routes');
 const { createReportsService } = require('./modules/reports/reports.service');
 const { createDashboardService } = require('./modules/reports/dashboard.service');
-const { reportsRoutes, dashboardRoutes } = require('./modules/reports/reports.routes');
+const { reportsRoutes, dashboardRoutes, documentsRoutes } = require('./modules/reports/reports.routes');
+const { createDocumentSync } = require('./modules/reports/documentSync.service');
 const { createFuelService } = require('./modules/fuel/fuel.service');
 const { createMaintenanceService } = require('./modules/maintenance/maintenance.service');
 const { fastagRoutes, foodRoutes, fuelRoutes, maintenanceRoutes } = require('./modules/expenses/expense.routes');
+const { createOvertimeService } = require('./modules/overtime/overtime.service');
+const { createApprovalsService } = require('./modules/approvals/approvals.service');
+const { createAuditViewer } = require('./modules/audit/audit.viewer');
+const { overtimeRoutes, approvalsRoutes, auditRoutes } = require('./modules/overtime/overtime.routes');
 const { logger: defaultLogger } = require('./utils/logger');
 
 /**
@@ -40,7 +45,7 @@ const { logger: defaultLogger } = require('./utils/logger');
  * `db` is passed in (not created here) so tests can supply a fake.
  */
 function createApp({
-  config, db, logger = defaultLogger, googleVerify, passwordParams, clock,
+  config, db, logger = defaultLogger, googleVerify, passwordParams, clock, reminderClient = null,
 }) {
   const verify = googleVerify !== undefined ? googleVerify : createGoogleVerifier({
     clientId: config.auth.googleClientId, allowedDomains: config.auth.googleAllowedDomains,
@@ -107,9 +112,28 @@ function createApp({
   app.use('/api/v1/fastag', requireUser, fastagRoutes({ service: fastagService }));
   app.use('/api/v1/food', requireUser, foodRoutes({ service: foodService }));
   app.use('/api/v1/cleaning', requireUser, cleaningRoutes({ service: cleaningService }));
+  // Refresh button (every screen): drop the server's short-lived copies of the sheet tabs so the next reads
+  // come straight from Google Sheets – e.g. after someone typed into the sheet directly. At most once every
+  // 15 seconds, to stay inside Google's read quota.
+  let lastRefresh = 0;
+  app.post('/api/v1/refresh', requireUser, (req, res) => {
+    const now = Date.now();
+    const done = now - lastRefresh >= 15000;
+    if (done) { lastRefresh = now; if (db.cache && db.cache.clear) db.cache.clear(); }
+    res.json({ data: { refreshed: done, nextInSeconds: done ? 15 : Math.ceil((15000 - (now - lastRefresh)) / 1000) } });
+  });
+
+  const overtimeService = createOvertimeService({ db, clock });
+  app.locals.overtimeService = overtimeService;
+  app.use('/api/v1/overtime', requireUser, overtimeRoutes({ service: overtimeService }));
+  app.use('/api/v1/approvals', requireUser, approvalsRoutes({ service: createApprovalsService({ db, clock, logger }) }));
+  app.use('/api/v1/audit', requireUser, auditRoutes({ service: createAuditViewer({ db }) }));
   const services = { trips: tripsService, fuel: fuelService, maintenance: maintenanceService, fastag: fastagService, food: foodService };
   app.use('/api/v1/reports', requireUser, reportsRoutes({ service: createReportsService({ db, services, clock }) }));
   app.use('/api/v1/dashboard', requireUser, dashboardRoutes({ service: createDashboardService({ db, services, clock }) }));
+  const documentSync = createDocumentSync({ db, source: reminderClient, clock: clock || (() => new Date()), logger });
+  app.locals.documentSync = documentSync;
+  app.use('/api/v1/documents', requireUser, documentsRoutes({ service: documentSync }));
 
   app.use(notFound());
   app.use(errorHandler({ logger }));

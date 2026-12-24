@@ -1,10 +1,11 @@
-import { h, mount, icon } from './core/dom.js';
+import { h, mount, icon, toast } from './core/dom.js';
 import { auth } from './core/auth.js';
 import { createRouter } from './core/router.js';
 import { renderLogin } from './views/login.view.js';
 import { NAV, buildRoutes } from './nav.js';
 import { API_BASE, COMPANY } from './config.js';
-import { lastConnectionError } from './core/api.js';
+import { lastConnectionError, api, onSlowRequest } from './core/api.js';
+import { watchSelects } from './core/segselect.js';
 
 /**
  * App start-up: try to continue the session; show the sign-in screen or the
@@ -28,12 +29,30 @@ function buildSidebar() {
       icon(item.icon), h('span', {}, item.label)));
   }
   mount(nav, items);
+  refreshApprovalBadge();
+}
+
+/** Approvers see how many overtime entries wait for them next to "Approvals" in the menu. */
+let badgeAt = 0;
+window.addEventListener('otms:approvals-changed', () => refreshApprovalBadge(true));
+async function refreshApprovalBadge(force = false) {
+  if (!auth.can('approvals:approve') || (!force && Date.now() - badgeAt < 20000)) return;
+  badgeAt = Date.now();
+  const link = document.querySelector('#nav .nav-btn[data-name="approvals"]');
+  if (!link) return;
+  const counts = await api.get('/api/v1/approvals/count').catch(() => null);
+  const n = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : 0;
+  let badge = link.querySelector('.nav-badge');
+  if (!badge) { badge = h('span', { class: 'nav-badge', 'aria-label': 'waiting for approval' }); link.appendChild(badge); }
+  badge.textContent = n ? String(n) : '';
+  badge.hidden = !n;
 }
 
 function setActive({ name, title }) {
   $('page-title').textContent = title;
   document.title = `${title} · OTMS`;
   const top = String(name || '').split('/')[0];
+  refreshApprovalBadge();
   // The Otto logo, company name and C&B logo show on the Dashboard only.
   $('app-masthead').hidden = top !== 'dashboard';
   document.querySelectorAll('#nav .nav-btn').forEach((a) => {
@@ -77,16 +96,65 @@ auth.onChange((user) => {
   wasSignedIn = Boolean(user);
 });
 
-$('toggle').addEventListener('click', () => {
-  const sb = $('sidebar');
-  sb.classList.toggle('collapsed');
-  $('toggle').setAttribute('aria-expanded', String(!sb.classList.contains('collapsed')));
-});
+// Menu: in the top bar on wide screens; on phones / small tablets ☰ slides it in over the page.
+function setDrawer(open) {
+  document.body.classList.toggle('nav-open', open);
+  $('nav-backdrop').hidden = !open;
+  $('toggle').setAttribute('aria-expanded', String(open));
+  $('toggle').setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+  if (open) { const first = document.querySelector('#nav .nav-btn.active') || document.querySelector('#nav .nav-btn'); if (first) first.focus(); }
+}
 $('toggle').prepend(icon('menu'));
+$('toggle').addEventListener('click', () => setDrawer(!document.body.classList.contains('nav-open')));
+$('nav-close').addEventListener('click', () => { setDrawer(false); $('toggle').focus(); });
+$('nav-backdrop').addEventListener('click', () => setDrawer(false));
+$('nav').addEventListener('click', (e) => { if (e.target.closest('.nav-btn')) setDrawer(false); });
+// Name button → Change password / Sign out.
+function setUserMenu(open) {
+  $('user-pop').hidden = !open;
+  $('user-btn').setAttribute('aria-expanded', String(open));
+}
+$('user-btn').addEventListener('click', (e) => { e.stopPropagation(); setUserMenu($('user-pop').hidden); });
+document.addEventListener('click', (e) => { if (!e.target.closest('.user-menu')) setUserMenu(false); });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (document.body.classList.contains('nav-open')) { setDrawer(false); $('toggle').focus(); }
+  if (!$('user-pop').hidden) { setUserMenu(false); $('user-btn').focus(); }
+});
+window.addEventListener('hashchange', () => { setDrawer(false); setUserMenu(false); });
+// Refresh (every screen): ask the server to re-read the sheet, then reload the current screen.
+// Keep the server awake while OTMS is open: Render's free plan sleeps after 15 minutes without requests,
+// and waking takes 30–60 s. A tiny health ping every 5 minutes (no data, no Google call) prevents that.
+setInterval(() => {
+  if (shell.classList.contains('hidden')) return;
+  fetch(`${API_BASE}/api/v1/health`, { cache: 'no-store' }).catch(() => {});
+}, 5 * 60 * 1000);
+// A request taking longer than 4 s: tell the user the server is waking up rather than leaving them guessing.
+let slowCount = 0;
+const slowNote = h('div', { class: 'slow-note', role: 'status', hidden: true }, 'Server is waking up… this can take up to a minute.');
+document.body.appendChild(slowNote);
+onSlowRequest((on) => {
+  slowCount = Math.max(0, slowCount + (on ? 1 : -1));
+  slowNote.hidden = slowCount === 0;
+});
+// Dropdowns with 3 choices or fewer become buttons, on every screen and in every form.
+watchSelects(document.body);
+$('btn-refresh').prepend(icon('refresh'));
+$('btn-refresh').addEventListener('click', async () => {
+  const btn = $('btn-refresh');
+  if (btn.disabled || !router) return;
+  btn.disabled = true; btn.classList.add('spinning');
+  try {
+    await api.post('/api/v1/refresh', {}).catch(() => null);
+    badgeAt = 0;
+    await router.render();
+    toast('Refreshed with the latest data');
+  } finally { btn.disabled = false; btn.classList.remove('spinning'); }
+});
 $('btn-password').prepend(icon('key'));
-$('btn-password').addEventListener('click', () => { window.location.hash = '#/account/password'; });
+$('btn-password').addEventListener('click', () => { setUserMenu(false); window.location.hash = '#/account/password'; });
 $('btn-logout').prepend(icon('logout'));
-$('btn-logout').addEventListener('click', async () => { wasSignedIn = false; await auth.logout(); showLogin('You have signed out.'); });
+$('btn-logout').addEventListener('click', async () => { setUserMenu(false); wasSignedIn = false; await auth.logout(); showLogin('You have signed out.'); });
 
 /** Shown while the first request is in flight (a sleeping server can take a minute to wake). */
 function showConnecting() {

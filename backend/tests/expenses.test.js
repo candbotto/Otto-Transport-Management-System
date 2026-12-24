@@ -312,3 +312,21 @@ test('food: link entries to the Driver master by employee no, then exact name', 
   const e = await svc.create({ Allowance_Date: '2026-12-02', Driver_ID: 'DRV-9001', Employee_No: '1234', Allowance_Amount: 50 }, ctx);
   assert.equal(e.Employee_No, '9001'); // a master driver always carries the master's employee number
 });
+
+test('fastag: statement rows already entered daily are skipped and listed, each daily entry matches once', async () => {
+  const { fastag } = setup();
+  const daily = await fastag.create({ Transaction_Date: '2026-11-01', Transaction_Time: '09:55', Vehicle_ID: 'VEH-9001', Transaction_Status: 'Toll', Amount: 100, Plaza_Name: 'Test Plaza' }, ctx);
+  const rows = [
+    st(), // same vehicle, date, type, amount as the daily entry
+    st({ 'Unique Transaction ID': 'TESTUID2', 'Transaction Date Time': '01/11/2026 18:00:00' }), // a second equal toll that day: new
+    st({ 'Unique Transaction ID': 'TESTUID3', 'Amount(DR)': '120.00' }), // different amount: new
+  ];
+  const pre = await fastag.importStatement(rows, { dryRun: true, ...ctx });
+  assert.deepEqual([pre.toImport, pre.enteredDaily], [2, 1]);
+  assert.equal(pre.daily[0].dailyId, daily.FASTag_Transaction_ID);
+  assert.equal(pre.daily[0].reference, 'TESTUID1');
+  const run = await fastag.importStatement(rows, { dryRun: false, ...ctx });
+  assert.equal(run.imported, 2);
+  const list = await fastag.list({ from: '2026-11-01', to: '2026-11-30' });
+  assert.equal(list.summary.tolls, 320); // 100 daily + 100 + 120, not counted twice
+});

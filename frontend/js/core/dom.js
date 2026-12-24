@@ -40,6 +40,7 @@ export function mount(el, ...children) {
 
 /** Simple line icons drawn as SVG paths (own artwork). */
 const ICONS = {
+  refresh: 'M20 11a8 8 0 10-2.3 5.7M20 4v7h-7',
   menu: 'M3 6h18M3 12h18M3 18h18',
   home: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',
   database: 'M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6',

@@ -37,6 +37,10 @@ export function setSession(data) {
   if (data && data.user) listeners.session(data.user);
 }
 
+const slowListeners = new Set();
+/** fn(true) when a request has taken more than 4 s, fn(false) when it ends. */
+export function onSlowRequest(fn) { slowListeners.add(fn); return () => slowListeners.delete(fn); }
+
 // A sleeping free-tier server can take about a minute to wake up; give up after 90 s.
 const TIMEOUT_MS = 90 * 1000;
 
@@ -46,6 +50,9 @@ async function rawFetch(path, { method = 'GET', body, token } = {}) {
   if (token) headers.Authorization = `Bearer ${token}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  // A request still running after 4 s usually means the server is waking up: say so instead of a silent wait.
+  let wasSlow = false;
+  const slow = setTimeout(() => { wasSlow = true; slowListeners.forEach((fn) => fn(true)); }, 4000);
   try {
     const res = await fetch(`${API_BASE}${path}`, {
       method, headers, credentials: 'include', cache: 'no-store', signal: controller.signal,
@@ -65,6 +72,8 @@ async function rawFetch(path, { method = 'GET', body, token } = {}) {
         : 'Cannot reach the OTMS server. Check your connection and try again.',
     });
   } finally {
+    clearTimeout(slow);
+    if (wasSlow) slowListeners.forEach((fn) => fn(false));
     clearTimeout(timer);
   }
 }

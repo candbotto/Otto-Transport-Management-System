@@ -78,7 +78,7 @@ Password hashes and sessions are **not** stored in this workbook. They live in a
 | 3 trips with negative `Total_KM` | Review by the transport team |
 | `Trip_Transactions` grid has ~280,000 empty rows (~7.8M of 10M cells used) | Delete empty rows below the data |
 | `Cleaning_Transactions` / `Cleaning_Monthly_Summary` pre-filled formula rows | Backend calculates these; formula rows to be removed after approval |
-| `OT_Slab_Master`: `To_Hours`, `Effective_To` empty | Review by the owner of OT rates before OT goes live |
+| `OT_Slab_Master`: `To_Hours`, `Effective_To` empty | Not needed: rules are per trip / load / meal; an empty Effective_To means still in force |
 | START_HERE mentions GitHub Pages | Hosting is now Render (static site + web service) |
 
 ## Trips (Phase 4)
@@ -146,7 +146,7 @@ Vehicle-wise reports count vehicles in the vehicle master only; entries without 
 
 | Column | Rule |
 |---|---|
-| Shift | Chosen on the trip form. When blank (old trips): route name starting with **OTTO FACTORY** → Morning; any other route → Evening (rule from 22 Dec 2026; the name is read before From/To) |
+| Shift | Chosen on the trip form. When blank (old trips): route name ending at **OTTO FACTORY** ("ANAGAPUTHUR TO OTTO FACTORY") → Morning; starting at OTTO FACTORY → Evening; neither → no shift. Corrected 23 Dec 2026 (the 22 Dec rule was the wrong way round); the name is read before From/To. The trip form offers Morning: routes ending at the factory, Evening: routes starting there; routes that do neither appear in both |
 | Factory_Reach_Time | 24-hour `HH:MM`, typed on the form (Start/End time are no longer entered; for old trips: Morning = End time, Evening = Start time) |
 | Arrival_Status | Morning: **On time** if reached by 09:10, else **Late**. Evening: **On time** if by 17:50, else **Late** |
 | Seating_Capacity | Seats of the vehicle from the vehicle master (`55+1` → 55) |
@@ -266,3 +266,134 @@ Food entries linked to the Driver master by employee no, then exact name (startu
 A driver picked from the Driver master always carries the master's Employee_ID into Employee_No (the form fills
 and locks it); typed only for "Other" drivers. The `food-drivers` step also fills Employee_No on entries already linked.
 Driver_Master licence expiry updated for 8 inactive drivers from the reminder sheet's DL Renewal tab (Updated_By = DL-IMPORT).
+
+### Expiry dates synced from the Otto Reminder Sheet
+`REMINDER_SHEET_ID` (Render) = the transport team's "Otto Reminder Sheet". Every morning after 6 AM IST (checked every
+30 minutes while the server is awake) and on "Sync now" (Dashboard, users who may edit vehicles), OTMS reads its
+Vehicles tab (FC / INS / PERMIT / PCC / TAX DUE DATE) and DL Renewal tab (EMP CODE, LIC NO, LIC DUE DATE) and writes
+only the dates that differ into Vehicle_Master / Driver_Master (Updated_By = DOC-SYNC, audit entry). The reminder
+sheet is the master copy for these dates; blank or unreadable cells never clear a date. Read-only: the sheet must be
+shared as Viewer with the service account otto-worker@otto-transport.iam.gserviceaccount.com.
+
+## Overtime, Approvals, Audit log (Phases 5–7, 23 Dec 2026)
+
+### Overtime (Daily entry › Overtime)
+Rules come from `OT_Slab_Master`, read from their own wording (no slab is hard-coded): rate from `OT_Rate`;
+"Up to / Above N KM" in the category = KM band; `From_Hours` = earliest start time (times before 06:00 count as the
+same night); "Beyond N" = only loads above N are paid; Rate_Type "One Day Salary" = the day salary typed on the entry;
+"Maximum Cap" = the daily cap; Remarks "Max OT cap" = the rule counts towards the cap; "No OT if vehicle reaches
+factory before 8.30 PM" = a back-at-factory time of 20:30 or later is required. The server works out
+`Applied_Rate` and `Calculated_OT_Amount`; nobody types an amount. Duplicate = same driver, vehicle, rule, date and
+start time.
+
+`OT_Transactions` gained these columns after the system columns (test sheet updated 23 Dec 2026; add the same to
+the live sheet): `Quantity, Trip_KM, Start_Time, Back_Time, Day_Salary, Approval_Status, Approved_By, Approved_At,
+Approval_Comment`. `Duty_Start/End_DateTime` and the `*_Hours` columns are not used (OT is per trip / load / meal).
+Clock times are stored as text ("21:30"). On screen and in the CSV: OT No, OT Date, Emp Id (from the Driver master), Driver Name, Vehicle No, From Place, To Place, Purpose, In Time (Start_Time), Out Time (Back_Time), OT Rule, Amount.
+
+Owner's decisions (23 Dec 2026): the day salary is typed on the OT entry (no salary in the Driver master); the cap
+is per driver per day: all capped rules together ≤ max(cap in OT-014, highest day salary typed that day); outstation
+night OT, tea and food are outside the cap; every OT entry needs approval.
+
+### Approvals
+New and edited OT is **Pending**. Approvers (Super Admin, Admin, Manager, Supervisor) approve or reject (reason
+required) on the Approvals screen; approved entries are locked; Reopen sends one back to Pending. Nobody approves
+their own entry except a Super Admin. The decision is on the OT row (Approval_* columns) and every decision is appended
+to the `Approvals` tab (system columns added to its row 1 on the test sheet; add them on the live sheet too). The menu
+shows how many entries wait.
+
+### Reports › Overtime (Super Admin / Admin)
+Approved OT per driver for the period: before cap, cut by the cap, payable, pending and rejected; totals by rule;
+the driver-days cut by the cap. CSV and print.
+
+### Admin › Audit log (Super Admin, Admin, Manager)
+Read-only view of `Audit_Log`: filters by date, module, user and action; changed fields shown as before → after;
+Details shows the full record before and after.
+
+## Fuel cards (23 Dec 2026)
+Owner's rules: fuel cards are **pool cards for GV outstation trips**. Any active card can be used by any GV;
+buses and every other vehicle type fill without a card (the server refuses a card on a non-GV fill, and the
+form shows the card field only for GVs). The vehicle number in `Fuel_Card_Master` is just what is printed on the
+card (10 of the 15 cards carry bus numbers) and is not checked. The outstation trip is not checked either.
+Reports › Fuel lists card fills per card with the GVs that used it.
+
+The 15 cards typed into `Fuel_Card_Master` on 23 Dec 2026 were completed so OTMS can read them: Card_ID
+FCD-0001…0015, Vehicle_ID matched from the vehicle number, system columns (Created/Updated by CARD-SETUP,
+Is_Deleted FALSE, Version 1). New cards should be added from Masters › Fuel cards, which fills these itself.
+Fuel entry (23 Dec 2026): a "Card number" box sits next to the date (type to search the card number); it is greyed
+out once a bus or other non-GV vehicle is picked. The fuel list and CSV show "Card No" right after the date.
+
+## FASTag monthly statement import (23 Dec 2026)
+Expenses › FASTag › **Import statement** (anyone with fastag:create): upload the bank's monthly FASTag statement
+(.xls as downloaded – an HTML table –, .xlsx or .csv; several months at once). Preview first; nothing is saved
+until Import. Skipped: rows already imported (same Unique Transaction ID) and rows already typed in daily (same
+vehicle, date, type and amount; each daily entry matches one statement row) – the daily matches are listed in the
+preview. Old binary .xls (Excel 97) must be saved as .xlsx first. Data Entry sees counts only, no expense total.
+
+## Delete, report downloads and Refresh (23 Dec 2026)
+- **Delete**: Super Admin (all), Admin and Transport Manager only. Data Entry Operator, Supervisor and Viewer
+  never see Delete on any screen, and the server refuses it. Data Entry can view, add, edit and download (CSV).
+- **Reports**: every report tab has **PDF** (a clean page with the company header, report name, period, every table
+  and "printed by"; the browser saves it with "Save as PDF") and **Download (Excel / CSV)** (every table and summary
+  box on the tab in one file; amounts as plain numbers). The per-table "Export CSV" buttons stay.
+- **Refresh** (top bar, every screen): `POST /api/v1/refresh` drops the server's 30-second copy of the sheet tabs
+  (at most once every 15 seconds) and the screen reloads – use it after typing into the Google Sheet directly.
+
+## Form changes (23 Dec 2026, evening)
+- **Maintenance › Add entry**: no "Vendor name (if not in the list)" box. Typing a name that is not in the vendor list
+  offers "+ Add … as a new vendor"; `POST /api/v1/maintenance/vendors` (maintenance:create) adds it to `Vendor_Master`
+  in capitals, category Maintenance, Active (a name already there – ignoring case, spaces and dots – is picked instead).
+  Under Odometer KM: the vehicle's highest KM so far from trips (closing KM) or fuel fills (odometer), with date.
+  "Total bill amount" and the rules note are bold.
+- **Fuel › Add entry**: the amount box fills itself with litres × rate and stays editable (the server accepts an amount
+  within ₹2 or 1% of litres × rate).
+- **Cleaning checks**: the three checks are tick boxes on one line (ticked = OK, not ticked = Not OK); the daily sheet
+  has tick boxes and a "tick all" box per column. "+ Add a vehicle not in trips" no longer offers vehicles already on
+  the sheet, and an added line's driver list leaves out drivers already on the sheet.
+- **Overtime**: From / To place replaced by **Start KM / End KM** (new columns `Start_KM`, `End_KM` after
+  Approval_Comment; test sheet updated – add them on the live sheet). Distance = End − Start (server side too).
+  The OT rule is picked automatically from the vehicle type (Bus → bus rules; Gv / Car / Auto → Auto / Car / GV rules;
+  Tractor → tractor rule), the in time (the latest rule start time already passed; times before 06:00 count as the
+  same night) and the distance (KM bands); a rule the user picks themselves is kept. Screen and CSV show Start KM /
+  End KM in place of From / To place.
+- **Fuel › Add entry** (23 Dec 2026, late): no "Bunk name (if not in the list)" box. Typing a bunk that is not in the
+  list offers "+ Add … as a new bunk"; `POST /api/v1/fuel/vendors` (fuel:create) adds it to `Vendor_Master` in
+  capitals, category **Fuel**, Active. A name already there as a Fuel vendor is picked; a name already there with
+  another category is refused with a message to change its category in Masters › Vendors. The Bunk and the
+  maintenance Vendor boxes are always typeable. Both use the shared `expense.vendors.js` helper.
+- **Food allowance › Add entry** (23 Dec 2026): Allowance type is four buttons – **Food · Petrol · Sunday Halt · Others** (new
+  entries start on Food). Others shows an optional box for what it was; blank is saved as "Others". Older typed types
+  open as Others with their text. Stored in `Allocation_Type` as before.
+- **Menu**: the module you are in is shown with an orange fill, bold dark text and a darker bar on the left.
+- **Copy last entry** button removed from Fuel, Maintenance, FASTag, Food allowance and Overtime (23 Dec 2026).
+- **Short dropdowns as buttons** (23 Dec 2026): any dropdown with 3 choices or fewer is shown as a row of buttons on every screen and form (core/segselect.js). The hidden <select> keeps the value and events; a list that grows past 3 turns back into a dropdown. Not applied inside tables, to type-to-search boxes, or to a select marked data-no-seg (e.g. the cleaning sheet "+ Add a vehicle not in trips").
+
+## Layout on every screen size (23 Dec 2026)
+- **Menu in the top bar**: logo · Dashboard · Daily entry · Expenses · Masters · Approvals · Reports · Admin ·
+  Refresh · your name (opens Change password / Sign out). The page uses the full width. Under 1,240 px the menu shows
+  names only; under 1,100 px (tablets, phones) it moves behind ☰ and slides in from the left (closes on a pick, a tap
+  outside or Esc).
+- **Phones / tablets**: nothing scrolls sideways; module tabs are one swipeable row; filters stack (search full width);
+  list buttons share a row; tables scroll inside their box; forms open full-screen in one column with Save / Cancel
+  fixed at the bottom; text boxes use 16 px so phones do not zoom in.
+- Security review findings (S1–S10) were reported to the owner on 23 Dec 2026; none applied yet (owner to decide).
+
+## View (24 Dec 2026)
+Every row in Trips, Cleaning checks, Overtime, Fuel, Maintenance, FASTag and Food allowance has a **View** button
+(all roles, including read-only Viewers): every detail of the entry, read-only, plus "Entered by … · date/time",
+"Last changed by … · date/time" and how many times it was saved. Super Admin / Admin / Manager also get
+"Show change history" (field-by-field changes from Audit_Log). Names come from `GET /api/v1/users/names`
+(any signed-in user; display names only – no usernames, roles or status).
+
+## Speed (24 Dec 2026)
+- **Saves, edits and deletes no longer read the whole tab.** The kept copy finds the row; that one row is re-read
+  fresh for the version check and the "before" values (if the row moved, the whole tab is re-read once). After the
+  write the copy is updated in place, so the list that reloads next needs no read. New rows are appended by the
+  Sheets API (which finds the real end of the table) with IDs from Counters, so the copy is safe for inserts too.
+- **Kept copy lasts 3 minutes** (was 30 s; `CACHE_TTL_MS`), with a memory guard: above 300 MB heap the least recently
+  used copies are dropped (512 MB server, peak seen 375 MB). The Refresh button clears it.
+- **Warm-up**: the small lists (vehicles, drivers, routes, vendors, fuel cards, OT rules, users) load right after start.
+- **Keep-awake**: each GitHub run pings every 4 minutes for up to 3 hours (scheduled runs were arriving about hourly),
+  05:30–23:30 IST every day; a newer run replaces the older one. The open app also pings every 5 minutes. A request
+  still running after 4 s shows "Server is waking up…".
+- Render's free plan still sleeps outside those hours; a paid instance (Starter) would never sleep.

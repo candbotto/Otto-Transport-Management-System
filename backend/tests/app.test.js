@@ -261,3 +261,68 @@ test('cleaning: permissions, duplicate 409, working days and monthly report', { 
     assert.equal((await call('/api/v1/cleaning/summary/2026-2', { token: admin.token })).status, 400);
   });
 });
+
+test('overtime, approvals and audit log: permissions over HTTP', { skip }, async () => {
+  await withServer(async ({ login, f, call }) => {
+    await f.addUser({ username: 'test.operator', role: 'OPERATOR', password: PW });
+    await f.addUser({ username: 'test.supervisor', role: 'SUPERVISOR', password: PW });
+    await f.addUser({ username: 'test.admin', role: 'ADMIN', password: PW });
+    const opr = await login('test.operator');
+    const sup = await login('test.supervisor');
+    const admin = await login('test.admin');
+    const veh = await call('/api/v1/vehicles', { method: 'POST', token: admin.token, body: { Vehicle_No: 'TEST 0020' } });
+    const { Vehicle_ID } = (await veh.json()).data;
+    const drv = await call('/api/v1/drivers', { method: 'POST', token: admin.token, body: { Driver_Name: 'TEST OT DRIVER' } });
+    const { Driver_ID } = (await drv.json()).data;
+
+    const rules = await (await call('/api/v1/overtime/rules', { token: opr.token })).json();
+    assert.equal(rules.data.rules[0].id, 'OT-001');
+    const body = { OT_Date: '2026-02-20', Driver_ID, Vehicle_ID, Applied_Slab_ID: 'OT-001', Trip_KM: 20 };
+    const made = await call('/api/v1/overtime', { method: 'POST', token: opr.token, body });
+    assert.equal(made.status, 201);
+    const ot = (await made.json()).data;
+    assert.equal(ot.Calculated_OT_Amount, 75);
+    assert.equal((await call('/api/v1/overtime', { method: 'POST', token: opr.token, body })).status, 409);
+
+    // operators enter but do not approve, and see no OT report or audit log
+    assert.equal((await call('/api/v1/approvals', { token: opr.token })).status, 403);
+    assert.equal((await call('/api/v1/overtime/report?month=2026-02', { token: opr.token })).status, 403);
+    assert.equal((await call('/api/v1/overtime/report?month=2026-02', { token: sup.token })).status, 403);
+    assert.equal((await call('/api/v1/audit', { token: opr.token })).status, 403);
+
+    const list = await (await call('/api/v1/approvals', { token: sup.token })).json();
+    assert.equal(list.data[0].id, ot.OT_ID);
+    const dec = await (await call('/api/v1/approvals/decide', { method: 'POST', token: sup.token, body: { entity: 'overtime', action: 'approve', items: [{ id: ot.OT_ID, version: ot.Version }] } })).json();
+    assert.deepEqual(dec.data.done, [ot.OT_ID]);
+    const rep = await (await call('/api/v1/overtime/report?month=2026-02', { token: admin.token })).json();
+    assert.equal(rep.data.totals.payable, 75);
+    const audit = await (await call('/api/v1/audit?entity=overtime', { token: admin.token })).json();
+    assert.ok(audit.total >= 2);
+  });
+});
+
+test('refresh: signed-in users can drop the sheet cache, at most once every 15 seconds', { skip }, async () => {
+  await withServer(async ({ login, f, call }) => {
+    await f.addUser({ username: 'test.operator2', role: 'OPERATOR', password: PW });
+    const opr = await login('test.operator2');
+    assert.equal((await call('/api/v1/refresh', { method: 'POST' })).status, 401);
+    const first = await (await call('/api/v1/refresh', { method: 'POST', token: opr.token })).json();
+    assert.equal(first.data.refreshed, true);
+    const second = await (await call('/api/v1/refresh', { method: 'POST', token: opr.token })).json();
+    assert.equal(second.data.refreshed, false);
+  });
+});
+
+test('user names: any signed-in user gets display names only (no usernames or roles)', { skip }, async () => {
+  await withServer(async ({ login, f, call }) => {
+    await f.addUser({ username: 'test.viewer9', role: 'VIEWER', password: PW });
+    const v = await login('test.viewer9');
+    assert.equal((await call('/api/v1/users/names')).status, 401);
+    const res = await (await call('/api/v1/users/names', { token: v.token })).json();
+    const me = res.data.find((u) => u.name === 'Test test.viewer9');
+    assert.ok(me && me.id);
+    assert.deepEqual(Object.keys(me).sort(), ['id', 'name']);
+    assert.equal((await call('/api/v1/users', { token: v.token })).status, 403);
+  });
+});
+

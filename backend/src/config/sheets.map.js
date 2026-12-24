@@ -108,7 +108,13 @@ const TABS = Object.freeze({
     columns: ['OT_ID', 'OT_Date', 'OT_Category', 'Driver_ID', 'Driver_Name', 'Vehicle_ID', 'Vehicle_No',
       'Purpose_Conference_Name', 'From_Location', 'To_Location', 'Duty_Start_DateTime', 'Duty_End_DateTime',
       'Normal_Duty_Hours', 'Actual_Duty_Hours', 'Eligible_OT_Hours', 'Applied_Slab_ID', 'Applied_Rate',
-      'Calculated_OT_Amount', 'Entered_By_User_ID', 'Remarks'],
+      'Calculated_OT_Amount', 'Entered_By_User_ID', 'Remarks',
+      // Phase 5 (added after the system columns): what the rule needs, and the approval.
+      // Duty_Start/End and the *_Hours columns are not used – OT here is per trip / load / meal, not per hour.
+      'Quantity', 'Trip_KM', 'Start_Time', 'Back_Time', 'Day_Salary',
+      'Approval_Status', 'Approved_By', 'Approved_At', 'Approval_Comment',
+      // 23 Dec 2026: odometer at the start and end of the OT duty (Trip_KM = End − Start).
+      'Start_KM', 'End_KM'],
   },
 
   // ---------- Reports (read-only through the API) ----------
@@ -134,7 +140,8 @@ const TABS = Object.freeze({
       'After_JSON', 'Request_ID'],
   },
   approvals: {
-    tab: 'Approvals', kind: 'system', idColumn: 'Approval_ID', idPrefix: 'APR', idPad: 6,
+    // The tab is itself a history, so its own inserts are not copied into Audit_Log.
+    tab: 'Approvals', kind: 'system', idColumn: 'Approval_ID', idPrefix: 'APR', idPad: 6, audit: false,
     columns: ['Approval_ID', 'Entity', 'Record_ID', 'Requested_By', 'Requested_At', 'Status', 'Decided_By',
       'Decided_At', 'Comment'],
   },

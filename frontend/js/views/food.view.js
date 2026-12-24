@@ -1,9 +1,10 @@
 import { h, mount, clear, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
+import { viewButton } from './entry.view.js';
 import { auth } from '../core/auth.js';
 import { dialog, confirmDialog } from '../core/dialog.js';
 import {
-  money, monthStart, pager, downloadCsv, toast, autoLatestMonth, filterBar, latestEntry,
+  money, monthStart, pager, downloadCsv, toast, autoLatestMonth, filterBar,
 } from './expense.parts.js';
 
 const OTHER = '__other__';
@@ -56,7 +57,6 @@ export async function render(outlet) {
 
   function draw(res) {
     const s = res.summary;
-    const actions = can.update || can.delete;
     clear(tbody);
     if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 8, class: 'empty' }, 'No food allowance entries match these filters.')));
     for (const r of res.data) {
@@ -68,18 +68,11 @@ export async function render(outlet) {
         h('td', { class: 'nowrap' }, r.Vehicle_No || h('span', { class: 'pill muted' }, 'No vehicle')),
         h('td', {}, r.Purpose_Of_Work, r.Remarks ? h('div', { class: 's' }, r.Remarks) : null),
         h('td', { class: 'num' }, money(r.Allowance_Amount)),
-        actions ? h('td', { class: 'actions' },
+        h('td', { class: 'actions' }, viewButton('food', r),
           can.update ? h('button', { class: 'btn small', onclick: () => openForm(r) }, 'Edit') : null,
-          can.delete ? h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete') : null) : null));
+          can.delete ? h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete') : null)));
     }
     pager(pagerBox, { page: res.page, pages: res.pages, total: res.total, noun: 'entries', go: (p) => { state.page = p; load(); } });
-  }
-
-  async function copyLast() {
-    const last = await latestEntry('/api/v1/food').catch(() => null);
-    if (!last) { toast('No entry yet', 'warn'); return; }
-    openForm(null, { Allowance_Date: todayIst(), Driver_ID: last.Driver_ID, Driver_Name: last.Driver_ID ? '' : last.Driver_Name, Employee_No: last.Employee_No,
-      Vehicle_ID: last.Vehicle_ID, Purpose_Of_Work: last.Purpose_Of_Work, Allocation_Type: last.Allocation_Type, Allowance_Amount: last.Allowance_Amount });
   }
 
   function openForm(record, prefill) {
@@ -103,7 +96,21 @@ export async function render(outlet) {
       activeVehicles.map((v) => h('option', { value: v.Vehicle_ID, selected: src.Vehicle_ID === v.Vehicle_ID }, v.Vehicle_No)));
     if (src.Vehicle_ID && !activeVehicles.some((v) => v.Vehicle_ID === src.Vehicle_ID)) veh.appendChild(h('option', { value: src.Vehicle_ID, selected: true }, `${src.Vehicle_No} (inactive)`));
     const purpose = h('input', { id: 'f-purpose', maxlength: 120, value: src.Purpose_Of_Work || '', placeholder: 'Route or work, e.g. Avadi route, Kanchipuram OT' });
-    const type = h('input', { id: 'f-type', maxlength: 40, value: src.Allocation_Type || '', placeholder: 'e.g. Breakfast, Lunch, OT' });
+    // Allowance type: buttons Food · Petrol · Sunday Halt · Others (new entries start on Food). "Others" opens a box for what it
+    // was; left blank it is saved as "Others". An older typed type (e.g. "Breakfast") opens as Others with its text.
+    const TYPES = ['Food', 'Petrol', 'Sunday Halt', 'Others'];
+    const startType = src.Allocation_Type === undefined || src.Allocation_Type === null || src.Allocation_Type === ''
+      ? (editing ? '' : 'Food') : String(src.Allocation_Type);
+    let chosen = TYPES.find((t) => t.toLowerCase() === startType.toLowerCase()) || (startType ? 'Others' : '');
+    const otherText = h('input', { id: 'f-type-other', maxlength: 40, placeholder: 'What was it? (optional)', value: chosen === 'Others' && startType.toLowerCase() !== 'others' ? startType : '' });
+    const typeBtns = TYPES.map((t) => h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': 'false', onclick: () => { chosen = t; syncType(); if (t === 'Others') otherText.focus(); } }, t));
+    function syncType() {
+      typeBtns.forEach((b, i) => { const on = TYPES[i] === chosen; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+      otherText.hidden = chosen !== 'Others';
+    }
+    const type = h('div', { id: 'f-type', class: 'seg-wrap' }, h('div', { class: 'seg', role: 'group', 'aria-label': 'Allowance type' }, typeBtns), otherText);
+    Object.defineProperty(type, 'value', { get() { return chosen === 'Others' ? (otherText.value.trim() || 'Others') : chosen; } });
+    syncType();
     const amount = h('input', { id: 'f-amt', type: 'number', min: 1, step: '0.01', inputmode: 'decimal', value: src.Allowance_Amount ?? '' });
     const remarks = h('textarea', { id: 'f-rem', rows: 2, maxlength: 500 }, src.Remarks || '');
     // Fill from what is already entered: driver → emp no; driver + date → vehicle and route from that day's trip; last amount.
@@ -139,7 +146,7 @@ export async function render(outlet) {
       field('Employee_No', 'Employee no', emp, false, h('div', { class: 's' }, 'Filled from the Driver master when you pick a driver; type it only for "Other".')),
       field('Vehicle_ID', 'Vehicle', veh, false, h('div', { class: 's' }, 'Needed for the vehicle-wise report.')),
       field('Purpose_Of_Work', 'Purpose / route', purpose),
-      field('Allocation_Type', 'Allowance type', type),
+      field('Allocation_Type', 'Allowance type', type, true),
       h('div', { class: 'wide' }, field('Remarks', 'Remarks', remarks)),
       h('div', { class: 'wide' }, hintLine),
       h('p', { class: 'note wide' }, 'No duplicates: the same driver, date, purpose and amount cannot be entered twice.')),
@@ -204,11 +211,10 @@ export async function render(outlet) {
     h('header', { class: 'filter-bar' }, filterBar(filters, setRange)),
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Entries ', h('small', {}, ' latest entered first')),
       exportBtn,
-      can.create ? h('button', { class: 'btn', onclick: copyLast, title: 'Open a new entry with the driver, vehicle and amount of the last one entered' }, 'Copy last entry') : null,
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['ID', 'Date', 'Driver', 'Emp no', 'Vehicle', 'Purpose'].map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'), (can.update || can.delete) ? h('th', {}, '') : null)),
+      h('thead', {}, h('tr', {}, ['ID', 'Date', 'Driver', 'Emp no', 'Vehicle', 'Purpose'].map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'), h('th', {}, ''))),
       tbody)),
     pagerBox,
     h('p', { class: 'note' }, 'Vehicle-wise and driver-wise totals are in Reports. Saved in the Food_Allowance sheet; deleted entries stay there marked as deleted.'));

@@ -121,8 +121,35 @@ test('update detects rows moved by hand in the sheet', async () => {
     }
     return realGet(range);
   };
+  // The row is found again in its new place and re-read, so the change lands on the right row, never another one.
+  await repo.update('VEH-0001', { Status: 'X' }, { expectedVersion: 1 });
+  const rows = sheets.tabs.get('Vehicle_Master');
+  const byId = (id) => rows.find((r) => r[VEH.columns.indexOf('Vehicle_ID')] === id);
+  assert.equal(byId('VEH-0001')[VEH.columns.indexOf('Status')], 'X');
+  assert.equal(byId('VEH-0002')[VEH.columns.indexOf('Status')], 'Active');
+});
+
+test('saves keep the kept copy current: no full re-read of the tab after a save', async () => {
+  const { repo, sheets } = setup([fakeVehicle('VEH-0001', 'TEST-001'), fakeVehicle('VEH-0002', 'TEST-002')]);
+  await repo.findAll(); // fills the copy
+  const full = [];
+  const realGet = sheets.getValues.bind(sheets);
+  sheets.getValues = async (range) => { if (/!A:ZZ$/.test(range)) full.push(range); return realGet(range); };
+  await repo.update('VEH-0001', { Status: 'Inactive' }, { expectedVersion: 1 });
+  const added = await repo.insert({ Vehicle_No: 'TEST-003', Vehicle_Type: 'Bus' });
+  await repo.softDelete('VEH-0002', { expectedVersion: 1 });
+  const list = await repo.findAll();
+  assert.deepEqual(full, []); // all of that without reading the whole tab
+  assert.deepEqual(list.map((r) => [r.Vehicle_ID, r.Status]).sort(), [['VEH-0001', 'Inactive'], [added.Vehicle_ID, added.Status]].sort());
+  assert.equal((await repo.findById('VEH-0001')).Version, 2);
+});
+
+test('a version changed straight in the sheet is still caught (row re-read before saving)', async () => {
+  const { repo, sheets } = setup([fakeVehicle('VEH-0001', 'TEST-001')]);
+  await repo.findAll();
+  const tab = sheets.tabs.get('Vehicle_Master');
+  tab[1][tab[0].indexOf('Version')] = 2; // someone saved it meanwhile
   await assert.rejects(repo.update('VEH-0001', { Status: 'X' }, { expectedVersion: 1 }), { code: 'CONFLICT' });
-  assert.equal(sheets.tabs.get('Vehicle_Master')[2][VEH.columns.indexOf('Status')], 'Active');
 });
 
 test('softDelete hides the record but keeps the row', async () => {

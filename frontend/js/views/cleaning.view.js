@@ -1,5 +1,6 @@
 import { h, mount, clear, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
+import { viewButton } from './entry.view.js';
 import { auth } from '../core/auth.js';
 import { dialog, confirmDialog } from '../core/dialog.js';
 import { pager, downloadCsv, toast, filterBar } from './expense.parts.js';
@@ -69,7 +70,6 @@ export async function render(outlet) {
   function drawChecks(res) {
     const s = res.summary;
     mount(driverChip, null);
-    const actions = can.update || can.delete;
     clear(tbody);
     if (!res.data.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 10, class: 'empty' }, `No checks match these filters in ${monthName(state.month)}.`)));
     for (const r of res.data) {
@@ -81,9 +81,9 @@ export async function render(outlet) {
         h('td', {}, r.Route_Name || h('span', { class: 's' }, '—'), r.Remarks ? h('div', { class: 's' }, r.Remarks) : null),
         CHECKS.map(([k]) => h('td', {}, statusPill(r[k]))),
         h('td', {}, r.Eligible === 'Yes' ? h('span', { class: 'pill good' }, 'Eligible') : h('span', { class: 'pill muted' }, 'Not eligible')),
-        actions ? h('td', { class: 'actions' },
+        h('td', { class: 'actions' }, viewButton('cleaning', r),
           can.update ? h('button', { class: 'btn small', onclick: () => openForm(r) }, 'Edit') : null,
-          can.delete ? h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete') : null) : null));
+          can.delete ? h('button', { class: 'btn small', onclick: () => remove(r) }, 'Delete') : null)));
     }
     pager(pagerBox, { page: res.page, pages: res.pages, total: res.total, noun: 'checks', go: (p) => { state.page = p; load(); } });
   }
@@ -91,12 +91,16 @@ export async function render(outlet) {
   const keyOf = (r) => r.Driver_ID || `NAME:${String(r.Driver_Name || '').toUpperCase().replace(/[^A-Z]/g, '')}`;
 
   // ---------------- entry
-  const okSelect = (id, value) => h('select', { id }, h('option', { value: '' }, '— Choose —'),
-    ['OK', 'Not OK'].map((v) => h('option', { value: v, selected: value === v }, v)));
+  // A tick box per check: ticked = OK, not ticked = Not OK. `.value` reads like the old select did.
+  const okTick = (id, value) => {
+    const box = h('input', { id, type: 'checkbox', class: 'ok-tick', checked: value === 'OK' });
+    Object.defineProperty(box, 'value', { get() { return box.checked ? 'OK' : 'Not OK'; } });
+    return box;
+  };
 
   function openForm(record) {
     const editing = Boolean(record);
-    const src = record || { Cleaning_Date: todayIst(), Cleaning_Status: 'OK', Alcohol_Check: 'OK', Uniform_Check: 'OK' };
+    const src = record || { Cleaning_Date: todayIst(), Cleaning_Status: '', Alcohol_Check: '', Uniform_Check: '' };
     const errs = {};
     const field = (key, label, el, req, hint) => {
       errs[key] = h('div', { class: 'field-error' });
@@ -115,11 +119,11 @@ export async function render(outlet) {
     drv.addEventListener('change', syncDrv); syncDrv();
     const rte = h('select', { id: 'c-rte' }, h('option', { value: '' }, '— No route —'),
       routes.filter((r) => r.Status !== 'Inactive' || r.Route_ID === src.Route_ID).map((r) => h('option', { value: r.Route_ID, selected: src.Route_ID === r.Route_ID }, r.Route_Name)));
-    const selects = Object.fromEntries(CHECKS.map(([k]) => [k, okSelect(`c-${k}`, src[k])]));
+    const selects = Object.fromEntries(CHECKS.map(([k]) => [k, okTick(`c-${k}`, src[k])]));
     const result = h('div', { class: 'cln-result', role: 'status' });
     const showResult = () => {
       const vals = CHECKS.map(([k]) => selects[k].value);
-      mount(result, vals.some((v) => !v) ? null : (vals.every((v) => v === 'OK')
+      mount(result, (vals.every((v) => v === 'OK')
         ? h('span', { class: 'pill good' }, 'Eligible for the cleaning amount today')
         : h('span', { class: 'status-red' }, 'Not eligible today')));
     };
@@ -145,7 +149,13 @@ export async function render(outlet) {
       field('Vehicle_ID', 'Vehicle no', veh, true, hint),
       field('Driver_ID', 'Driver name', h('div', { class: 'stack' }, drv, drvName), true),
       field('Route_ID', 'Route', rte),
-      CHECKS.map(([k, l]) => field(k, l === 'Cleaning' ? 'Cleaning status' : l, selects[k], true)),
+      // The three checks on one line, each with its tick box below the name.
+      h('div', { class: 'wide tick-row' }, CHECKS.map(([k, l]) => {
+        errs[k] = h('div', { class: 'field-error' });
+        return h('div', { class: 'tick-cell' }, h('label', { for: `c-${k}` }, l === 'Cleaning' ? 'Cleaning status' : l, h('span', { class: 'req' }, ' *')),
+          h('label', { class: 'tick-box' }, selects[k], h('span', {}, 'OK')), errs[k]);
+      })),
+      h('p', { class: 's wide' }, 'Tick = OK · not ticked = Not OK.'),
       h('div', { class: 'wide' }, result),
       h('div', { class: 'wide' }, field('Remarks', 'Remarks', remarks)),
       h('p', { class: 'note wide' }, 'One check per driver per day. Eligible only when all three are OK.')),
@@ -187,43 +197,61 @@ export async function render(outlet) {
     const list = h('div', { class: 'tbl-wrap scroll day-sheet' });
     const info = h('div', { class: 's' });
     let lines = [];
-    const addVeh = h('select', { 'aria-label': 'Add vehicle' }, h('option', { value: '' }, '+ Add a vehicle not in trips'),
+    const addVeh = h('select', { 'aria-label': 'Add vehicle', 'data-no-seg': '' }, h('option', { value: '' }, '+ Add a vehicle not in trips'),
       activeVehicles.map((v) => h('option', { value: v.Vehicle_ID }, v.Vehicle_No)));
     async function loadDay() {
       mount(list, h('p', { class: 's' }, 'Loading…'));
       try {
         const d = await api.get(`/api/v1/cleaning/day?date=${dateInput.value}`);
-        lines = d.lines.map((l) => ({ ...l, sel: Object.fromEntries(CHECKS.map(([k]) => [k, l.check ? l.check[k] : 'OK'])) }));
+        lines = d.lines.map((l) => ({ ...l, sel: Object.fromEntries(CHECKS.map(([k]) => [k, l.check ? l.check[k] : 'Not OK'])) }));
         info.textContent = `${formatNumber(d.lines.length)} drivers from that day's trips · ${formatNumber(d.entered)} already entered (shown greyed, not saved again).`;
         drawDay();
       } catch (err) { mount(list, h('p', { class: 'status error' }, err.message)); }
     }
     function drawDay() {
+      // Drivers already on another line of this sheet are not offered again.
+      const usedDrivers = new Set(lines.map((x) => x.Driver_ID).filter(Boolean));
       const drvOptions = (l) => {
-        const s = h('select', { 'aria-label': 'Driver', onchange: (e) => { const d = drivers.find((x) => x.Driver_ID === e.target.value); l.Driver_ID = e.target.value; l.Driver_Name = d ? d.Driver_Name : ''; } },
-          h('option', { value: '' }, '— Driver —'), drivers.map((d) => h('option', { value: d.Driver_ID, selected: l.Driver_ID === d.Driver_ID }, d.Driver_Name)));
+        const s = h('select', { 'aria-label': 'Driver', onchange: (e) => { const d = drivers.find((x) => x.Driver_ID === e.target.value); l.Driver_ID = e.target.value; l.Driver_Name = d ? d.Driver_Name : ''; drawDay(); } },
+          h('option', { value: '' }, '— Driver —'), drivers.filter((d) => d.Driver_ID === l.Driver_ID || !usedDrivers.has(d.Driver_ID))
+            .map((d) => h('option', { value: d.Driver_ID, selected: l.Driver_ID === d.Driver_ID }, d.Driver_Name)));
         return s;
       };
+      // "+ Add a vehicle not in trips" offers only vehicles that are not on the sheet yet.
+      const onSheet = new Set(lines.map((x) => x.Vehicle_ID));
+      while (addVeh.options.length > 1) addVeh.remove(1);
+      activeVehicles.filter((v) => !onSheet.has(v.Vehicle_ID)).forEach((v) => addVeh.appendChild(h('option', { value: v.Vehicle_ID }, v.Vehicle_No)));
+      addVeh.value = '';
       mount(list, h('table', {},
-        h('thead', {}, h('tr', {}, ['Vehicle', 'Driver', 'Route', 'Cleaning', 'Alcohol', 'Uniform', ''].map((x) => h('th', {}, x)))),
+        h('thead', {}, h('tr', {}, ['Vehicle', 'Driver', 'Route'].map((x) => h('th', {}, x)),
+          CHECKS.map(([k, l]) => {
+            const open = lines.filter((x) => !x.check);
+            const all = h('input', {
+              type: 'checkbox', class: 'ok-tick', title: `Tick ${l} OK for every line`, 'aria-label': `${l} OK for every line`,
+              checked: open.length > 0 && open.every((x) => x.sel[k] === 'OK'),
+              onchange: (e) => { open.forEach((x) => { x.sel[k] = e.target.checked ? 'OK' : 'Not OK'; }); drawDay(); },
+            });
+            return h('th', { class: 'tick-col' }, h('label', { class: 'tick-box' }, all, h('span', {}, l === 'Alcohol check' ? 'Alcohol' : l)));
+          }), h('th', {}, ''))),
         h('tbody', {}, lines.length ? lines.map((l, i) => h('tr', { class: l.check ? 'done' : '' },
           h('td', { class: 'nowrap' }, h('b', {}, l.Vehicle_No)),
-          h('td', {}, l.check || l.Driver_ID || l.Driver_Name ? l.Driver_Name || '—' : drvOptions(l)),
+          h('td', {}, l.check || (l.Driver_Name && !l.added) ? l.Driver_Name || '—' : drvOptions(l)),
           h('td', { class: 's' }, l.Route_Name || '—'),
-          CHECKS.map(([k]) => h('td', {}, l.check ? statusPill(l.check[k]) : h('select', { 'aria-label': k, class: l.sel[k] === 'OK' ? '' : 'bad-select', onchange: (e) => { l.sel[k] = e.target.value; e.target.className = e.target.value === 'OK' ? '' : 'bad-select'; } },
-            ['OK', 'Not OK'].map((v) => h('option', { value: v, selected: l.sel[k] === v }, v))))),
+          CHECKS.map(([k, lbl]) => h('td', { class: 'tick-col' }, l.check ? statusPill(l.check[k]) : h('input', {
+            type: 'checkbox', class: 'ok-tick', 'aria-label': `${lbl} OK – ${l.Vehicle_No}`, checked: l.sel[k] === 'OK',
+            onchange: (e) => { l.sel[k] = e.target.checked ? 'OK' : 'Not OK'; },
+          }))),
           h('td', {}, l.check ? h('span', { class: 's' }, l.check.Cleaning_ID) : h('button', { class: 'link', type: 'button', title: 'Leave out', onclick: () => { lines.splice(i, 1); drawDay(); } }, '✕'))))
           : h('tr', {}, h('td', { colspan: 7, class: 'empty' }, 'No trips on this day. Add vehicles below.')))));
     }
     addVeh.addEventListener('change', () => {
       const v = activeVehicles.find((x) => x.Vehicle_ID === addVeh.value);
-      if (v) { lines.push({ Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Driver_ID: '', Driver_Name: '', Route_ID: '', Route_Name: '', sel: { Cleaning_Status: 'OK', Alcohol_Check: 'OK', Uniform_Check: 'OK' } }); drawDay(); }
-      addVeh.value = '';
+      if (v) { lines.push({ Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Driver_ID: '', Driver_Name: '', Route_ID: '', Route_Name: '', added: true, sel: { Cleaning_Status: 'Not OK', Alcohol_Check: 'Not OK', Uniform_Check: 'Not OK' } }); drawDay(); }
     });
     dateInput.addEventListener('change', loadDay);
     dialog('Daily cleaning sheet', h('div', {},
       h('div', { class: 'cln-setup' }, h('label', {}, h('b', {}, 'Date '), dateInput), info),
-      h('p', { class: 's' }, 'Everything starts as OK – change only what was Not OK, then save.'),
+      h('p', { class: 's' }, 'Tick each check that is OK (not ticked = Not OK). The box in a column heading ticks that check for every line.'),
       list, addVeh),
     async (setError) => {
       const todo = lines.filter((l) => !l.check);
@@ -270,7 +298,7 @@ export async function render(outlet) {
       can.create ? h('button', { class: 'btn', onclick: openDaySheet }, 'Daily sheet') : null,
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     h('div', { class: 'tbl-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['ID', 'Date', 'Vehicle no', 'Driver name', 'Route', 'Cleaning', 'Alcohol check', 'Uniform', 'Result'].map((x) => h('th', {}, x)), (can.update || can.delete) ? h('th', {}, '') : null)),
+      h('thead', {}, h('tr', {}, ['ID', 'Date', 'Vehicle no', 'Driver name', 'Route', 'Cleaning', 'Alcohol check', 'Uniform', 'Result'].map((x) => h('th', {}, x)), h('th', {}, ''))),
       tbody)),
     pagerBox,
     busy,

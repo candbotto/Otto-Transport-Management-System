@@ -1,16 +1,20 @@
 'use strict';
 
 /**
- * Small in-memory cache with a time-to-live. Used to avoid re-reading whole
- * tabs on every request (Google limits read calls per minute). Any write to a
- * tab clears that tab's entry, so readers never see stale data after a save
- * made by this server.
+ * In-memory copy of sheet tabs with a time-to-live, so lists do not re-read whole tabs on every request
+ * (Google limits read calls, and a big tab takes seconds to read). Saves made by this server update the copy
+ * in place (see Repository._keep); the Refresh button clears it for edits typed straight into the sheet.
+ *
+ * Memory guard: the server has 512 MB and the big tabs are large, so when the heap passes `maxHeapBytes`
+ * the copies used least recently are dropped first (they are simply read again when next needed).
  */
 class TtlCache {
-  constructor({ ttlMs = 30000, now = () => Date.now() } = {}) {
+  constructor({ ttlMs = 30000, now = () => Date.now(), maxHeapBytes = 300 * 1024 * 1024, heapUsed = () => process.memoryUsage().heapUsed } = {}) {
     this.ttlMs = ttlMs;
     this.now = now;
-    this.store = new Map();
+    this.maxHeapBytes = maxHeapBytes;
+    this.heapUsed = heapUsed;
+    this.store = new Map(); // insertion order = least recently used first
   }
 
   get(key) {
@@ -20,12 +24,26 @@ class TtlCache {
       this.store.delete(key);
       return undefined;
     }
+    this.store.delete(key); // mark as most recently used
+    this.store.set(key, hit);
     return hit.value;
   }
 
   set(key, value) {
-    if (this.ttlMs > 0) this.store.set(key, { value, expires: this.now() + this.ttlMs });
+    if (this.ttlMs <= 0) return value;
+    this.store.delete(key);
+    this.store.set(key, { value, expires: this.now() + this.ttlMs });
+    this.trim(key);
     return value;
+  }
+
+  /** Drops the least recently used copies while memory is above the limit (never the one just stored). */
+  trim(keep) {
+    if (!this.maxHeapBytes) return;
+    for (const key of [...this.store.keys()]) {
+      if (this.heapUsed() <= this.maxHeapBytes || this.store.size <= 1) break;
+      if (key !== keep) this.store.delete(key);
+    }
   }
 
   invalidate(key) {

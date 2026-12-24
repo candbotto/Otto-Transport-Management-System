@@ -2,7 +2,7 @@
 
 const { randomUUID } = require('node:crypto');
 const { quoteTab, rowRange, firstRowOf, columnLetter } = require('./a1');
-const { sanitizeCell } = require('./sanitize');
+const { sanitizeCell, readBack } = require('./sanitize');
 const { maxExistingNumber, formatId } = require('./idGenerator');
 const { getTab, SYSTEM_COLUMNS } = require('../config/sheets.map');
 const { ConfigError, ConflictError, NotFoundError, ValidationError } = require('../utils/errors');
@@ -73,7 +73,9 @@ class Repository {
     this._assertWritable();
     this._checkFields(data, this.insertFields);
     return this.lock.run(this.def.tab, async () => {
-      const table = await this._load({ fresh: true });
+      // The kept copy is enough here: the Sheets "append" call finds the real end of the table itself, and new
+      // IDs come from the Counters tab, so a row typed straight into the sheet can never be overwritten.
+      const table = await this._load();
       this._assertSystemColumns(table.header);
       this._assertHeaderHas(table.header, Object.keys(data));
       if (ctx.guard) await ctx.guard(this._active(table));
@@ -93,7 +95,8 @@ class Repository {
       const res = await this.client.appendRow(this.def.tab, table.header.map((h) => sanitizeCell(record[h])));
       const row = firstRowOf(res && res.updatedRange);
       if (row !== undefined && row < 2) throw new ConfigError(`Append to ${this.def.tab} landed on the header row`);
-      this.cache.invalidate(this.def.tab);
+      // Keep the copy current (no full re-read for the list that reloads next).
+      if (row !== undefined) this._keep(table, row, record); else this.cache.invalidate(this.def.tab);
 
       await this._audit('CREATE', id, null, record, ctx);
       return record;
@@ -290,30 +293,50 @@ class Repository {
     return this.cache.set(this.def.tab, { header, rows });
   }
 
+  /**
+   * The row to change, with its values read fresh from the sheet. The kept copy is used only to find where
+   * the row is; the row itself is always re-read, so the version check and the "before" values are current.
+   * If the row has moved (rows inserted or sorted in Google Sheets), the whole tab is re-read once.
+   */
   async _loadForWrite(id) {
     const key = clean(id);
     if (!key) throw new ValidationError('An ID is required');
-    const table = await this._load({ fresh: true });
-    this._assertSystemColumns(table.header);
-    const hits = table.rows.filter((r) => clean(r.record[this.def.idColumn]) === key);
-    if (hits.length > 1) throw new ConfigError(`Duplicate ID ${key} found in ${this.def.tab}`);
-    if (hits.length === 0 || isTrue(hits[0].record.Is_Deleted)) throw new NotFoundError();
-    return { table, hit: hits[0] };
+    for (const fresh of [false, true]) {
+      const table = await this._load({ fresh });
+      this._assertSystemColumns(table.header);
+      const hits = table.rows.filter((r) => clean(r.record[this.def.idColumn]) === key);
+      if (hits.length > 1) throw new ConfigError(`Duplicate ID ${key} found in ${this.def.tab}`);
+      if (hits.length === 0) { if (fresh) throw new NotFoundError(); continue; }
+      const live = await this._readRow(table, hits[0].rowNumber);
+      if (clean(live[this.def.idColumn]) !== key) { if (fresh) throw new ConflictError('The sheet was rearranged while saving. Reload and try again.'); continue; }
+      if (isTrue(live.Is_Deleted)) throw new NotFoundError();
+      return { table, hit: { rowNumber: hits[0].rowNumber, record: live } };
+    }
+    throw new NotFoundError();
+  }
+
+  async _readRow(table, rowNumber) {
+    const cells = (await this.client.getValues(rowRange(this.def.tab, rowNumber, table.header.length)))[0] || [];
+    const record = {};
+    table.header.forEach((h, c) => { if (h) record[h] = cells[c] === undefined ? '' : cells[c]; });
+    return record;
   }
 
   async _writeRow(table, hit, record) {
-    const width = table.header.length;
-    const range = rowRange(this.def.tab, hit.rowNumber, width);
-    // Someone may have inserted or sorted rows directly in Google Sheets since
-    // we read the tab. Re-check that the row still holds this record.
-    const idIndex = table.header.indexOf(this.def.idColumn);
-    const current = await this.client.getValues(range);
-    if (clean((current[0] || [])[idIndex]) !== clean(hit.record[this.def.idColumn])) {
-      this.cache.invalidate(this.def.tab);
-      throw new ConflictError('The sheet was rearranged while saving. Reload and try again.');
-    }
+    const range = rowRange(this.def.tab, hit.rowNumber, table.header.length);
     await this.client.updateRange(range, [table.header.map((h) => sanitizeCell(record[h]))]);
-    this.cache.invalidate(this.def.tab);
+    this._keep(table, hit.rowNumber, record);
+  }
+
+  /** Puts a just-written row into the kept copy (as the sheet will read it back), instead of dropping the copy. */
+  _keep(table, rowNumber, record) {
+    const cached = this.cache.get(this.def.tab);
+    if (!cached || cached !== table) { this.cache.invalidate(this.def.tab); return; }
+    const stored = {};
+    table.header.forEach((h) => { if (h) stored[h] = readBack(record[h]); });
+    const at = table.rows.findIndex((r) => r.rowNumber === rowNumber);
+    if (at >= 0) table.rows[at] = { rowNumber, record: stored };
+    else table.rows.push({ rowNumber, record: stored });
   }
 
   _project(header, source) {
