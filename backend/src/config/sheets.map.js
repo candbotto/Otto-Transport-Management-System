@@ -34,12 +34,17 @@ const TABS = Object.freeze({
     columns: ['Vehicle_ID', 'Vehicle_No', 'Vehicle_Type', 'Fuel_Type', 'Capacity', 'Make_Model',
       'Registration_Date', 'Status', 'Vehicle_Ageing', 'Notes',
       // Added 22 Dec 2026 (after the system columns in the test sheet): over-fill check and expiry alerts.
-      'Tank_Capacity', 'Insurance_Expiry', 'FC_Expiry', 'Permit_Expiry', 'PUC_Expiry', 'Road_Tax_Expiry'],
+      'Tank_Capacity', 'Insurance_Expiry', 'FC_Expiry', 'Permit_Expiry', 'PUC_Expiry', 'Road_Tax_Expiry',
+      // Added 24 Dec 2026 (Fleet MIS, empty until filled): ownership, targets and fixed costs.
+      'Ownership', 'Branch', 'Benchmark_KMPL', 'Monthly_Target_KM', 'Purchase_Date', 'Purchase_Cost',
+      'EMI_Lease_Monthly', 'Insurance_Annual_Cost', 'Road_Tax_Annual_Cost', 'Permit_Annual_Cost'],
   },
   drivers: {
     tab: 'Driver_Master', kind: 'master', idColumn: 'Driver_ID', idPrefix: 'DRV', idPad: 4,
     columns: ['Driver_ID', 'Employee_ID', 'Driver_Name', 'Mobile', 'License_No', 'License_Expiry',
-      'Employment_Type', 'Status'],
+      'Employment_Type', 'Status',
+      // Added 24 Dec 2026 (Fleet MIS, empty until filled): employee cost per KM.
+      'Joining_Date', 'Monthly_Salary', 'Monthly_Benefits'],
   },
   routes: {
     tab: 'Route_Master', kind: 'master', idColumn: 'Route_ID', idPrefix: 'RTE', idPad: 4,
@@ -72,20 +77,24 @@ const TABS = Object.freeze({
       'Seating_Capacity', 'Load_Status', // server-filled: seats from the vehicle master, Overloaded / Within capacity
       'Start_Time', 'End_Time',
       'Shift', 'Factory_Reach_Time', 'Arrival_Status', // server-filled: Morning/Evening, 24-hour HH:MM, On time / Late
-      'Driver_ID', 'Vehicle_ID', 'Route_ID', 'Entered_By_User_ID', 'Entry_Timestamp', 'Remarks'],
+      'Driver_ID', 'Vehicle_ID', 'Route_ID', 'Entered_By_User_ID', 'Entry_Timestamp', 'Remarks',
+      'Empty_KM'], // 24 Dec 2026: KM run without passengers (dead KM %), optional
   },
   fuel: {
     tab: 'Fuel_Transactions', kind: 'transaction', idColumn: 'Fuel_ID', idPrefix: 'FUL', idPad: 6,
     columns: ['Vendor_ID', 'Bunk_Vendor_Name', 'Fuel_ID', 'Fuel_Card_ID', 'Transaction_Date', 'Driver_ID',
       'Driver_Name', 'Vehicle_ID', 'Vehicle_No', 'Vehicle_Type', 'Odometer_KM', 'Product_Type', 'Quantity',
-      'Rate_Per_Unit', 'Total_Amount', 'Invoice_Receipt_No', 'Attachment_URL', 'Entered_By_User_ID', 'Remarks'],
+      'Rate_Per_Unit', 'Total_Amount', 'Invoice_Receipt_No', 'Attachment_URL', 'Entered_By_User_ID', 'Remarks',
+      'Full_Tank'], // 24 Dec 2026: Yes / No – full-to-full KM per litre
   },
   maintenance: {
     tab: 'Maintenance_Transactions', kind: 'transaction', idColumn: 'Maintenance_ID', idPrefix: 'MNT', idPad: 6,
     columns: ['Maintenance_ID', 'Maintenance_Date', 'Bill_No', 'Bill_Date', 'Vendor_ID', 'Vendor_Name',
       'Vehicle_ID', 'Vehicle_No', 'Odometer_KM', 'Driver_ID', 'Driver_Name', 'Work_Category',
       'Work_Description', 'Spare_Amount', 'Labour_Amount', 'Other_Amount', 'Total_Amount', 'Attachment_URL',
-      'Entered_By_User_ID', 'Remarks'],
+      'Entered_By_User_ID', 'Remarks',
+      // 24 Dec 2026: Preventive / Breakdown and workshop days (downtime, availability).
+      'Service_Type', 'Workshop_In', 'Workshop_Out'],
   },
   fastag: {
     tab: 'FASTag_Transactions', kind: 'transaction', idColumn: 'FASTag_Transaction_ID', idPrefix: 'FTG', idPad: 6,

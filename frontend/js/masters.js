@@ -2,7 +2,8 @@
  * Screen definitions for the master-data pages. The server applies the real
  * rules (masters.config.js on the backend); these only drive the forms/tables.
  *
- * Form field types: text | upper | number | date | status | suggest | vehicle | textarea
+ * Form field types: text | upper | number | date | status | suggest | vehicle | textarea | choice
+ *   choice  – one of `values` (3 or fewer show as buttons), with "Not set"
  *   suggest – free text with suggestions taken from values already used
  *   vehicle – pick from active vehicles
  * `expiry` – a date column shown as Valid / Expiring / Expired, with a filter.
@@ -38,6 +39,17 @@ export const MASTER_SCREENS = {
       { key: 'Permit_Expiry', label: 'Permit expiry', type: 'date' },
       { key: 'PUC_Expiry', label: 'PUC (pollution) expiry', type: 'date' },
       { key: 'Road_Tax_Expiry', label: 'Road tax expiry', type: 'date' },
+      // Fleet MIS (optional – fill when available): used for cost per KM, targets and alerts in Reports.
+      { key: 'Ownership', label: 'Ownership', type: 'choice', values: ['Own', 'Leased', 'Hired'] },
+      { key: 'Branch', label: 'Branch / site', type: 'suggest', max: 60 },
+      { key: 'Benchmark_KMPL', label: 'Benchmark KM per litre', type: 'number', min: 0.5, max: 50, step: 0.1, hint: 'Expected mileage – used for excess fuel and low-mileage alerts.' },
+      { key: 'Monthly_Target_KM', label: 'Monthly target KM', type: 'number', min: 0, max: 100000, step: 1, hint: 'For KM utilization %.' },
+      { key: 'Purchase_Date', label: 'Purchase date', type: 'date' },
+      { key: 'Purchase_Cost', label: 'Purchase cost (₹)', type: 'number', min: 0, step: 1 },
+      { key: 'EMI_Lease_Monthly', label: 'EMI / lease / hire per month (₹)', type: 'number', min: 0, step: 1, hint: 'Fixed cost each month.' },
+      { key: 'Insurance_Annual_Cost', label: 'Insurance per year (₹)', type: 'number', min: 0, step: 1, hint: 'Spread evenly over 12 months.' },
+      { key: 'Road_Tax_Annual_Cost', label: 'Road tax per year (₹)', type: 'number', min: 0, step: 1, hint: 'Spread evenly over 12 months.' },
+      { key: 'Permit_Annual_Cost', label: 'Permit per year (₹)', type: 'number', min: 0, step: 1, hint: 'Spread evenly over 12 months.' },
       { key: 'Status', label: 'Status', type: 'status' },
       { key: 'Notes', label: 'Notes', type: 'textarea', max: 500 },
     ],
@@ -62,6 +74,10 @@ export const MASTER_SCREENS = {
       { key: 'License_No', label: 'Driving licence number', type: 'upper', max: 30 },
       { key: 'License_Expiry', label: 'Licence expiry', type: 'date' },
       { key: 'Employment_Type', label: 'Employment type', type: 'suggest', max: 30 },
+      // Fleet MIS (optional – fill when available): employee cost per KM in Reports.
+      { key: 'Joining_Date', label: 'Joining date', type: 'date' },
+      { key: 'Monthly_Salary', label: 'Monthly salary (₹)', type: 'number', min: 0, step: 1 },
+      { key: 'Monthly_Benefits', label: 'Monthly benefits – PF, ESI, bonus share (₹)', type: 'number', min: 0, step: 1 },
       { key: 'Status', label: 'Status', type: 'status' },
     ],
   },

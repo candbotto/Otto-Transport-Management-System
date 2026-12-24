@@ -39,6 +39,17 @@ const MASTERS = Object.freeze({
       Permit_Expiry: { type: 'date' },
       PUC_Expiry: { type: 'date' },
       Road_Tax_Expiry: { type: 'date' },
+      // Fleet MIS (24 Dec 2026), all optional: ownership, targets and fixed costs (yearly costs are spread over 12 months).
+      Ownership: { type: 'enum', values: ['Own', 'Leased', 'Hired'] },
+      Branch: { type: 'text', max: 60 },
+      Benchmark_KMPL: { type: 'number', min: 0.5, max: 50 },
+      Monthly_Target_KM: { type: 'number', min: 0, max: 100000 },
+      Purchase_Date: { type: 'date', notFuture: true },
+      Purchase_Cost: { type: 'number', min: 0, max: 100000000 },
+      EMI_Lease_Monthly: { type: 'number', min: 0, max: 10000000 },
+      Insurance_Annual_Cost: { type: 'number', min: 0, max: 10000000 },
+      Road_Tax_Annual_Cost: { type: 'number', min: 0, max: 10000000 },
+      Permit_Annual_Cost: { type: 'number', min: 0, max: 10000000 },
     },
     // Age in years, worked out from Registration_Date on every save and read.
     computed: { Vehicle_Ageing: (r, today) => yearsBetween(r.Registration_Date, today) },
@@ -53,6 +64,10 @@ const MASTERS = Object.freeze({
       License_Expiry: { type: 'date' },
       Employment_Type: { type: 'text', max: 30 },
       Status: STATUS,
+      // Fleet MIS (24 Dec 2026), optional: employee cost per KM.
+      Joining_Date: { type: 'date', notFuture: true },
+      Monthly_Salary: { type: 'number', min: 0, max: 10000000 },
+      Monthly_Benefits: { type: 'number', min: 0, max: 10000000 },
     },
   },
   routes: {

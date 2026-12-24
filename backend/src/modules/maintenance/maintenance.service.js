@@ -31,6 +31,10 @@ const ENTRY_FIELDS = {
   Labour_Amount: { type: 'number', min: 0, max: 10000000 },
   Other_Amount: { type: 'number', min: 0, max: 10000000 },
   Remarks: { type: 'text', max: 500 },
+  // Fleet MIS: preventive or breakdown, and the days the vehicle was in the workshop (downtime, availability).
+  Service_Type: { type: 'enum', options: ['Preventive', 'Breakdown'] },
+  Workshop_In: { type: 'date' },
+  Workshop_Out: { type: 'date' },
 };
 
 /**
@@ -79,6 +83,8 @@ function createMaintenanceService({ db, clock = () => new Date(), logger }) {
     const res = await buildEntry(input, ENTRY_FIELDS, { db, today: toIstDate(clock()), creating, current });
     const m = res.merged;
     if (m.Bill_Date && m.Maintenance_Date && m.Bill_Date > m.Maintenance_Date) throw fieldError('Bill_Date', 'cannot be after the entry date');
+    const wIn = anyDate(m.Workshop_In); const wOut = anyDate(m.Workshop_Out);
+    if (wIn && wOut && wOut < wIn) throw fieldError('Workshop_Out', 'cannot be before the workshop in date');
     const total = round2((toNum(m.Spare_Amount) || 0) + (toNum(m.Labour_Amount) || 0) + (toNum(m.Other_Amount) || 0));
     if (total <= 0) throw fieldError('Spare_Amount', 'enter the spares, labour or other amount');
     res.data.Total_Amount = total;

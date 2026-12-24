@@ -10,11 +10,18 @@ const MODULES = ['fuel', 'maintenance', 'fastag', 'food'];
  * /api/v1/reports – every cost figure. reports:read = Super Admin and Admin only.
  *   GET /vehicle-costs?from&to          cost per vehicle, cost per KM / employee, KM per litre, control flags
  *   GET /fuel|maintenance|fastag|food   that module's cost tables for the filters (by vehicle, by driver, monthly…)
+ *   GET /mis?from&to                    Fleet MIS (see mis.service.js)
+ *   GET /alerts?from&to&<limits>        alerts with the problem, rupee impact and an action
  */
-function reportsRoutes({ service }) {
+function reportsRoutes({ service, mis }) {
   const r = express.Router();
   r.use(authorize('reports:read'));
   r.get('/vehicle-costs', async (req, res) => { res.json({ data: await service.vehicleCosts(req.query) }); });
+  // Fleet MIS: cost and cost per KM, KMPL, utilization, trend, top 10 (GET /mis) and alerts with insights (GET /alerts).
+  if (mis) {
+    r.get('/mis', async (req, res) => { res.json({ data: await mis.summary(req.query) }); });
+    r.get('/alerts', async (req, res) => { res.json({ data: await mis.alerts(req.query) }); });
+  }
   r.get('/:module', async (req, res) => {
     if (!MODULES.includes(req.params.module)) throw new ValidationError('Unknown report');
     res.json({ data: await service.moduleTotals(req.params.module, req.query) });

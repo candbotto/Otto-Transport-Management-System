@@ -106,6 +106,7 @@ export async function render(outlet) {
         { key: 'Vendor_ID', label: 'Bunk', type: 'select', options: vendors.filter((v) => /fuel/i.test(v.Vendor_Category || '') && v.Status !== 'Inactive').map((v) => [v.Vendor_ID, v.Vendor_Name]), emptyLabel: '— Pick or type a bunk —', missingLabel: (r) => r.Bunk_Vendor_Name, hint: 'Fuel vendors from the Vendor master – type a new name to add it' },
         { key: 'Driver_ID', label: 'Driver', type: 'select', options: drivers.map((d) => [d.Driver_ID, d.Driver_Name]), missingLabel: (r) => r.Driver_Name },
         { key: 'Odometer_KM', label: 'Odometer KM', type: 'number', step: '1', required: !record, hint: '' },
+        { key: 'Full_Tank', label: 'Full tank?', type: 'select', options: [['Yes', 'Yes'], ['No', 'No']], emptyLabel: 'Not set', hint: 'Full-tank fills give the exact KM per litre' },
         { key: 'Invoice_Receipt_No', label: 'Bill no', max: 40 },
         { key: 'Remarks', label: 'Remarks', type: 'textarea', wide: true },
       ],

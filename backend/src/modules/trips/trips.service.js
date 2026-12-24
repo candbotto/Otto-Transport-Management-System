@@ -20,6 +20,7 @@ const MAX_EXPORT = 20000;
 const INPUT_FIELDS = new Set([
   'Trip_Date', 'Vehicle_ID', 'Driver_ID', 'Driver_Name', 'Route_ID', 'Route_Name', 'Start_KM', 'Closing_KM',
   'Trip_Type', 'Employees_Travelled', 'Start_Time', 'End_Time', 'Remarks', 'Shift', 'Factory_Reach_Time',
+  'Empty_KM', // Fleet MIS: KM run without passengers (dead KM %), optional
 ]);
 
 class DuplicateTripError extends AppError {
@@ -64,7 +65,7 @@ function createTripsService({ db, clock = () => new Date() }) {
     const out = { ...r };
     const d = normalizeDate(out.Trip_Date);
     out.Trip_Date = d === null ? String(out.Trip_Date) : d;
-    for (const k of ['Start_KM', 'Closing_KM', 'Total_KM', 'Employees_Travelled']) {
+    for (const k of ['Start_KM', 'Closing_KM', 'Total_KM', 'Employees_Travelled', 'Empty_KM']) {
       const n = toNum(out[k]);
       out[k] = n === null ? '' : n;
     }
@@ -123,6 +124,14 @@ function createTripsService({ db, clock = () => new Date() }) {
       if (emp === '') data.Employees_Travelled = '';
       else if (n === null || !Number.isInteger(n) || n < 0 || n > 200) errors.Employees_Travelled = 'must be a whole number (0–200)';
       else data.Employees_Travelled = n;
+    }
+
+    const empty = take('Empty_KM');
+    if (empty !== undefined) {
+      const n = toNum(empty);
+      if (empty === '') data.Empty_KM = '';
+      else if (n === null || n < 0 || n > 3000) errors.Empty_KM = 'must be KM between 0 and 3,000';
+      else data.Empty_KM = n;
     }
 
     const type = take('Trip_Type');
@@ -194,6 +203,10 @@ function createTripsService({ db, clock = () => new Date() }) {
     }
     if (m.Trip_Type === 'Regular Route' && !String(m.Route_ID || '').trim() && !String(m.Route_Name || '').trim() && !errors.Route_ID) {
       errors.Route_ID = 'pick a route or type it';
+    }
+    const emptyKm = toNum(data.Empty_KM !== undefined ? data.Empty_KM : m.Empty_KM);
+    if (emptyKm !== null && emptyKm > 0 && Number.isFinite(close - start) && emptyKm > close - start && !errors.Empty_KM) {
+      errors.Empty_KM = 'cannot be more than the trip KM';
     }
     if (Object.keys(errors).length) throw new ValidationError('Please check the highlighted fields', { fields: errors });
 

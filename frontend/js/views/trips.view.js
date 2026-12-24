@@ -323,6 +323,7 @@ export async function render(outlet) {
     const close = num('t-close', src.Closing_KM);
     const total = h('div', { class: 'trip-total', 'aria-live': 'polite' });
     const employees = num('t-emp', src.Employees_Travelled, { max: 200 });
+    const emptyKm = num('t-empty', src.Empty_KM, { max: 3000 });
     const shiftSel = h('select', { id: 't-shift' },
       h('option', { value: '' }, '— Choose shift —'), ['Morning', 'Evening'].map((x) => h('option', { value: x, selected: (src.Shift || '') === x }, x === 'Morning' ? 'Morning – reach factory by 9:10 AM' : 'Evening – reach factory by 5:50 PM')));
     const reach = h('input', { id: 't-reach', type: 'time', value: src.Factory_Reach_Time || '' });
@@ -406,6 +407,7 @@ export async function render(outlet) {
       field('Start_KM', 'Start KM', start, { req: true }),
       field('Closing_KM', 'Closing KM', close, { req: true, hint: total }),
       field('Employees_Travelled', 'Passengers (employees travelled)', employees, { hint: loadInfo }),
+      field('Empty_KM', 'Empty KM (no passengers)', emptyKm, { hint: h('div', { class: 's' }, 'Optional – KM run empty, for dead KM %') }),
       field('Factory_Reach_Time', 'Factory reach time', reach, { hint: reachInfo }),
       field('Remarks', 'Remarks', remarks, { wide: true }),
       h('p', { class: 'note wide' }, 'No duplicates: a trip is refused if its KM overlap another trip of the same vehicle (the same trip entered twice, or a wrong KM). Morning and evening trips that follow on are fine.'),
@@ -425,6 +427,7 @@ export async function render(outlet) {
         Start_KM: start.value === '' ? '' : Number(start.value),
         Closing_KM: close.value === '' ? '' : Number(close.value),
         Employees_Travelled: employees.value === '' ? '' : Number(employees.value),
+        Empty_KM: emptyKm.value === '' ? '' : Number(emptyKm.value),
         Remarks: remarks.value.trim(),
         Shift: shiftSel.value, Factory_Reach_Time: reach.value,
       };

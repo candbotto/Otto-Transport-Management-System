@@ -27,6 +27,7 @@ const { createFoodService } = require('./modules/food/food.service');
 const { createCleaningService } = require('./modules/cleaning/cleaning.service');
 const { cleaningRoutes } = require('./modules/cleaning/cleaning.routes');
 const { createReportsService } = require('./modules/reports/reports.service');
+const { createMisService } = require('./modules/reports/mis.service');
 const { createDashboardService } = require('./modules/reports/dashboard.service');
 const { reportsRoutes, dashboardRoutes, documentsRoutes } = require('./modules/reports/reports.routes');
 const { createDocumentSync } = require('./modules/reports/documentSync.service');
@@ -152,7 +153,8 @@ function createApp({
   const services = { trips: tripsService, fuel: fuelService, maintenance: maintenanceService, fastag: fastagService, food: foodService };
   const reportsService = rememberMethods(keepCtx, createReportsService({ db, services, clock }), 'reports', ['vehicleCosts', 'moduleTotals']);
   const dashboardService = rememberMethods(keepCtx, createDashboardService({ db, services, clock }), 'dashboard', ['summary']);
-  app.use('/api/v1/reports', requireUser, reportsRoutes({ service: reportsService }));
+  const misService = rememberMethods(keepCtx, createMisService({ db, overtime: overtimeService, clock }), 'mis', ['summary', 'alerts']);
+  app.use('/api/v1/reports', requireUser, reportsRoutes({ service: reportsService, mis: misService }));
   app.use('/api/v1/dashboard', requireUser, dashboardRoutes({ service: dashboardService }));
   app.locals.dashboardService = dashboardService;
   // Storage and archive (C&B only): sheet sizes; rows older than 5 months move to the archive spreadsheet.
@@ -183,6 +185,9 @@ function createApp({
     const main = { vc: reportsService.vehicleCosts, mt: reportsService.moduleTotals, ot: overtimeService.report, cs: cleaningService.summary };
     reportsService.vehicleCosts = (q) => (needsArchive(q) ? allReports.vehicleCosts(q) : main.vc(q));
     reportsService.moduleTotals = (m, q) => (needsArchive(q) ? allReports.moduleTotals(m, q) : main.mt(m, q));
+    const allMis = rememberMethods(allCtx, createMisService({ db: combined, overtime: allOvertime, clock }), 'all.mis', ['summary']);
+    const mainMis = misService.summary;
+    misService.summary = (q) => (needsArchive(q) ? allMis.summary(q) : mainMis(q));
     overtimeService.report = (q) => (needsArchive(q) ? allOvertime.report(q) : main.ot.call(overtimeService, q));
     cleaningService.summary = (month) => (`${month}-01` < keptFrom() ? allCleaning.summary(month) : main.cs.call(cleaningService, month));
     cleaningService.months = () => allCleaning.months();

@@ -148,6 +148,9 @@ export async function render(outlet, { route }) {
         if (editing && value && !opts.some((v) => v.Vehicle_ID === value)) opts.unshift({ Vehicle_ID: value, Vehicle_No: `${record.Vehicle_No || value} (inactive)` });
         input = h('select', { id }, h('option', { value: '' }, '— Not linked —'),
           opts.map((v) => h('option', { value: v.Vehicle_ID, selected: value === v.Vehicle_ID }, `${v.Vehicle_No} (${v.Vehicle_ID})`)));
+      } else if (f.type === 'choice') {
+        input = h('select', { id }, h('option', { value: '', selected: !value }, 'Not set'),
+          f.values.map((s) => h('option', { value: s, selected: value === s }, s)));
       } else if (f.type === 'textarea') {
         input = h('textarea', { id, rows: 2, maxlength: f.max }, String(value));
       } else {

@@ -434,3 +434,29 @@ dashboard ran the whole trip calculation twice per open. Nothing in the sheets, 
 - **Reports for any year**: when a report's period starts before the kept months (or All dates), it reads the main
   sheet and the archive together (`src/db/combined.js`; a row in both counts once). Financial years (April–March)
   are in the Reports period list. Daily entry, Expenses and the Dashboard use the main sheet only.
+
+## Fleet MIS (24 Dec 2026)
+
+New columns, added at the right-hand end of the **test** sheet and left **empty** until the team fills them
+(**live sheet migration needed** – add the same headers there before switching):
+
+| Tab | New columns | Used for |
+|---|---|---|
+| Vehicle_Master | Ownership (Own / Leased / Hired), Branch, Benchmark_KMPL, Monthly_Target_KM, Purchase_Date, Purchase_Cost, EMI_Lease_Monthly, Insurance_Annual_Cost, Road_Tax_Annual_Cost, Permit_Annual_Cost | Fixed cost, own vs hired, excess fuel, KM utilization |
+| Driver_Master | Joining_Date, Monthly_Salary, Monthly_Benefits | Employee cost per KM |
+| Fuel_Transactions | Full_Tank (Yes / No) | Full-to-full KM per litre |
+| Maintenance_Transactions | Service_Type (Preventive / Breakdown), Workshop_In, Workshop_Out | Downtime, availability, repeat repairs |
+| Trip_Transactions | Empty_KM | Dead KM % |
+
+All are optional in the forms; choices of three or fewer show as buttons with "Not set".
+
+**Reports › Fleet MIS** (Super Admin / Admin): overall, operating, fixed and employee cost and each per KM, KM per
+litre (fleet and full-tank), vehicle and KM utilization, dead KM, downtime / availability, cost per trip and per employee
+carried – each with the change from the last period; cost by category, own vs hired, cost per KM month by month,
+top 10 costliest vehicles by cost per KM (at least 100 KM), vehicle-wise table, and "Figures waiting for data".
+Formulas: `backend/src/modules/reports/mis.formulas.js` (unit tests in `tests/mis.test.js`). N/A when the base is zero
+or the input is empty. Fleet figures are totals ÷ totals. Yearly costs are spread evenly over their months.
+
+**Reports › Alerts**: low mileage (vs benchmark, or the vehicle-type average), cost per KM above the 3-month average,
+idle vehicles, dead KM, documents and licences expiring, repeat repairs and over-fills – each with the problem, the
+rupee impact and an action. Limits can be changed on the screen for that session.

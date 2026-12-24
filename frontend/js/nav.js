@@ -3,7 +3,7 @@
  * Related screens are grouped as tabs (like Masters):
  *   Daily entry – Trips · Cleaning checks · Overtime
  *   Expenses    – Fuel · Maintenance · FASTag · Food allowance
- *   Reports     – every cost figure; reports:read = Super Admin and Admin only
+ *   Reports     – Fleet MIS · Alerts · every cost figure; reports:read = Super Admin and Admin only
  *   Admin       – Users · Audit log
  *   Storage     – sheet sizes and the archive; C&B only (Super Admin, C&B Admin)
  */
@@ -30,6 +30,8 @@ export const GROUPS = {
   reports: {
     title: 'Reports',
     tabs: [
+      { key: 'mis', label: 'Fleet MIS', perm: 'reports:read', load: view('mis.view.js', 'renderMis') },
+      { key: 'alerts', label: 'Alerts', perm: 'reports:read', load: view('mis.view.js', 'renderAlerts') },
       { key: 'costs', label: 'Cost summary', perm: 'reports:read', load: view('reports.view.js', 'renderCosts') },
       { key: 'fuel', label: 'Fuel', perm: 'reports:read', load: view('reports.view.js', 'renderFuel') },
       { key: 'maintenance', label: 'Maintenance', perm: 'reports:read', load: view('reports.view.js', 'renderMaintenance') },

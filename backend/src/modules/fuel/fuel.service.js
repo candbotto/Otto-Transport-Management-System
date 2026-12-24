@@ -60,6 +60,8 @@ const ENTRY_FIELDS = {
   Odometer_KM: { type: 'number', min: 0, max: 5000000, required: true, requiredMessage: 'is required – needed for mileage' },
   Invoice_Receipt_No: { type: 'text', max: 40 },
   Remarks: { type: 'text', max: 500 },
+  // Fleet MIS: a full-tank fill closes a full-to-full mileage window (KM per litre per vehicle).
+  Full_Tank: { type: 'enum', options: ['Yes', 'No'] },
 };
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 

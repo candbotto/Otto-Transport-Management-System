@@ -16,13 +16,13 @@ const dash = h.bind(null, 'span', { class: 's' }, '—');
 const num = (v, f = formatNumber) => (v === null || v === undefined || v === 0 ? dash() : f(v));
 const r2 = (n) => Math.round(n * 100) / 100;
 const share = (part, whole) => (whole ? `${((part / whole) * 100).toFixed(1)}%` : '—');
-const table = (head, rows, foot) => h('div', { class: 'tbl-wrap scroll' }, h('table', {},
+export const table = (head, rows, foot) => h('div', { class: 'tbl-wrap scroll' }, h('table', {},
   h('thead', {}, h('tr', {}, head.map(([t, isNum]) => h('th', { class: isNum ? 'num' : null }, t)))),
   h('tbody', {}, rows.length ? rows : h('tr', {}, h('td', { colspan: head.length, class: 'empty' }, 'Nothing in this period.')), foot || null)));
-const td = (v, isNum) => h('td', { class: isNum ? 'num' : null }, v);
+export const td = (v, isNum) => h('td', { class: isNum ? 'num' : null }, v);
 
 /** Period filter (This month / Last month / … / Custom) shared by the report tabs. */
-function periodScreen(outlet, { name = 'Report', title, note, draw, extraFilters = [] }) {
+export function periodScreen(outlet, { name = 'Report', title, note, draw, extraFilters = [] }) {
   const state = { from: monthStart(), to: todayIst() };
   const body = h('div');
   const busy = h('div', { class: 'progress', hidden: true }, h('i'));
@@ -65,7 +65,7 @@ function periodScreen(outlet, { name = 'Report', title, note, draw, extraFilters
     title ? h('h2', { class: 'sec-title' }, title) : null, body, note ? h('p', { class: 'note' }, note) : null);
   return load();
 }
-const qs = (state, extra = {}) => new URLSearchParams(Object.entries({ ...state, ...extra }).filter(([, v]) => v !== '' && v !== undefined)).toString();
+export const qs = (state, extra = {}) => new URLSearchParams(Object.entries({ ...state, ...extra }).filter(([, v]) => v !== '' && v !== undefined)).toString();
 
 // ---------------------------------------------------------------- Cost summary
 export async function renderCosts(outlet) {
