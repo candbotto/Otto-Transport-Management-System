@@ -1,7 +1,6 @@
 'use strict';
 
 const express = require('express');
-const { timingSafeEqual } = require('node:crypto');
 const helmet = require('helmet');
 const cors = require('cors');
 const { rateLimit } = require('express-rate-limit');
@@ -194,24 +193,6 @@ function createApp({
   app.use('/api/v1/storage', requireUser, storageRoutes({ service: createStorageService({ db, archiveClient, archive }), archive }));
   const documentSync = createDocumentSync({ db, source: reminderClient, clock: clock || (() => new Date()), logger });
   app.locals.documentSync = documentSync;
-  // POST /api/v1/jobs/daily (header X-Jobs-Token) – the daily Reminder-sheet sync and the monthly archive check,
-  // done while the request is open. Called by the GitHub keep-awake job; needed on Cloud Run (no work between
-  // requests there). Off unless JOBS_TOKEN is set; never needs a user sign-in.
-  app.post('/api/v1/jobs/daily', async (req, res) => {
-    const want = config.jobsToken;
-    const got = String(req.get('x-jobs-token') || '');
-    const ok = want && got.length === want.length && timingSafeEqual(Buffer.from(got), Buffer.from(want));
-    if (!ok) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Endpoint not found' } });
-    const out = {};
-    const last = documentSync.status();
-    const today = toIstDate(now());
-    const hour = Number(new Date(now().getTime() + 330 * 60000).toISOString().slice(11, 13));
-    if (reminderClient && hour >= 6 && (!last || last.date !== today || !last.ok)) {
-      out.reminderSync = await documentSync.run({ trigger: 'job' }).then((r) => ({ ok: r.ok })).catch((err) => ({ ok: false, message: err.message }));
-    }
-    if (archiveClient) out.archive = await archive.autoRun().then((r) => (r ? { moved: r.moved, ok: r.ok } : { moved: 0 })).catch((err) => ({ ok: false, message: err.message }));
-    return res.json({ data: out });
-  });
   app.use('/api/v1/documents', requireUser, documentsRoutes({ service: documentSync }));
 
   app.use(notFound());

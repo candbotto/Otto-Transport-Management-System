@@ -23,17 +23,14 @@ const SCOPES = ['https://www.googleapis.com/auth/spreadsheets'];
  * Reads use UNFORMATTED_VALUE (numbers come back as numbers) with dates as
  * formatted strings, so the sheet's own date format is preserved.
  */
-function createSheetsClient({ spreadsheetId, clientEmail, privateKey, runtimeIdentity = false, retryOptions = {}, google } = {}) {
-  if (!spreadsheetId || (!runtimeIdentity && (!clientEmail || !privateKey))) {
+function createSheetsClient({ spreadsheetId, clientEmail, privateKey, retryOptions = {}, google } = {}) {
+  if (!spreadsheetId || !clientEmail || !privateKey) {
     throw new ConfigError('Google Sheets credentials are not configured');
   }
   // Loaded lazily so unit tests never need the googleapis package.
   // eslint-disable-next-line global-require
   const g = google || require('googleapis').google;
-  // runtimeIdentity: on Google Cloud Run the server runs as the service account itself – no key needed.
-  const auth = runtimeIdentity && !privateKey
-    ? new g.auth.GoogleAuth({ scopes: SCOPES })
-    : new g.auth.JWT({ email: clientEmail, key: privateKey, scopes: SCOPES });
+  const auth = new g.auth.JWT({ email: clientEmail, key: privateKey, scopes: SCOPES });
   const api = g.sheets({ version: 'v4', auth });
 
   const call = (label, fn) => withRetry(fn, {

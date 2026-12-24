@@ -17,9 +17,9 @@ const silent = { debug() {}, info() {}, warn() {}, error() {} };
 const PW = 'Test-pass-123';
 const ORIGIN = 'https://otms-test.example.com';
 
-async function withServer(fn, configExtra = {}) {
+async function withServer(fn) {
   const f = createAuthFixture();
-  const app = createApp({ config: { ...f.config, ...configExtra }, db: f.db, logger: silent, googleVerify: null, passwordParams: f.passwordParams, clock: f.clock });
+  const app = createApp({ config: f.config, db: f.db, logger: silent, googleVerify: null, passwordParams: f.passwordParams, clock: f.clock });
   const server = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = (path, { method = 'GET', body, token, cookie, headers = {} } = {}) => fetch(`${base}${path}`, {
@@ -350,19 +350,5 @@ test('storage: only Super Admin and C&B Admin – never the client Admin or othe
     assert.equal((await call('/api/v1/storage/archive', { method: 'POST', token: cb.token, body: { confirm: true } })).status, 400); // not set up
     const me = await call('/api/v1/auth/me', { token: cb.token });
     if (me.status === 200) assert.ok((await me.json()).data.permissions.includes('storage:read'));
-  });
-});
-
-test('daily jobs endpoint: hidden without the right token; runs with it', { skip }, async () => {
-  const token = 'fake-jobs-token-for-tests-only-0123456789';
-  await withServer(async ({ call }) => {
-    assert.equal((await call('/api/v1/jobs/daily', { method: 'POST' })).status, 404);
-    assert.equal((await call('/api/v1/jobs/daily', { method: 'POST', headers: { 'X-Jobs-Token': 'wrong' } })).status, 404);
-    const ok = await call('/api/v1/jobs/daily', { method: 'POST', headers: { 'X-Jobs-Token': token } });
-    assert.equal(ok.status, 200);
-    assert.deepEqual((await ok.json()).data, {}); // no reminder or archive sheet in this test: nothing to do
-  }, { jobsToken: token });
-  await withServer(async ({ call }) => {
-    assert.equal((await call('/api/v1/jobs/daily', { method: 'POST', headers: { 'X-Jobs-Token': token } })).status, 404); // off when not set
   });
 });

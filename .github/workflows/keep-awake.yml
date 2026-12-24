@@ -22,23 +22,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 190
     steps:
-      - name: Daily jobs (Reminder-sheet sync, monthly archive check)
-        # Only when the JOBS_TOKEN secret is set (needed on Cloud Run; harmless on Render).
-        env:
-          JOBS_TOKEN: ${{ secrets.JOBS_TOKEN }}
-          BACKEND: ${{ vars.BACKEND_URL || 'https://otms-backend-test.onrender.com' }}
-        run: |
-          if [ -z "$JOBS_TOKEN" ]; then echo "No JOBS_TOKEN secret – skipped."; exit 0; fi
-          curl -fsS -X POST -H "X-Jobs-Token: $JOBS_TOKEN" --max-time 290 "$BACKEND/api/v1/jobs/daily" -o /dev/null -w "jobs: %{http_code} in %{time_total}s\n" || echo "Jobs call failed (will try on the next run)."
       - name: Ping the health check every 4 minutes
-        env:
-          BACKEND: ${{ vars.BACKEND_URL || 'https://otms-backend-test.onrender.com' }}
         run: |
           end=$(( $(date +%s) + 3*60*60 ))
           while [ "$(date +%s)" -lt "$end" ]; do
             hour=$(date -u +%H)
             if [ "$hour" -ge 18 ]; then echo "Outside working hours – stopping."; break; fi
             curl -fsS -o /dev/null -w "%{http_code} in %{time_total}s\n" --max-time 90 \
-              "$BACKEND/api/v1/health" || echo "Backend did not answer (it may be waking up)."
+              https://otms-backend-test.onrender.com/api/v1/health || echo "Backend did not answer (it may be waking up)."
             sleep 240
           done
