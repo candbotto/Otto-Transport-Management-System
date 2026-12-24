@@ -134,7 +134,7 @@ test('role checks on /users and /roles', { skip }, async () => {
 
     const roles = await call('/api/v1/roles', { token: op.token });
     assert.equal(roles.status, 200);
-    assert.equal((await roles.json()).data.length, 6); // Super Admin, Admin, Manager, Supervisor, Operator, Viewer
+    assert.equal((await roles.json()).data.length, 7); // Super Admin, Admin, C&B Admin, Manager, Supervisor, Operator, Viewer
   });
 });
 
@@ -326,3 +326,29 @@ test('user names: any signed-in user gets display names only (no usernames or ro
   });
 });
 
+
+test('storage: only Super Admin and C&B Admin – never the client Admin or others', { skip }, async () => {
+  await withServer(async ({ login, f, call }) => {
+    await f.addUser({ username: 'test.super', role: 'SUPER_ADMIN', password: PW });
+    await f.addUser({ username: 'test.cb', role: 'CB_ADMIN', password: PW });
+    await f.addUser({ username: 'test.admin', role: 'ADMIN', password: PW });
+    await f.addUser({ username: 'test.op', role: 'OPERATOR', password: PW });
+    for (const [who, status] of [['test.super', 200], ['test.cb', 200], ['test.admin', 403], ['test.op', 403]]) {
+      const { token } = await login(who);
+      const res = await call('/api/v1/storage', { token });
+      assert.equal(res.status, status, who);
+      if (status === 200) {
+        const d = (await res.json()).data;
+        assert.ok(d.main.cells > 0);
+        assert.equal(d.status.configured, false); // no archive sheet in this test
+      }
+    }
+    const cb = await login('test.cb');
+    const admin = await login('test.admin');
+    assert.equal((await call('/api/v1/storage/archive', { method: 'POST', token: admin.token, body: { confirm: true } })).status, 403);
+    assert.equal((await call('/api/v1/storage/archive', { method: 'POST', token: cb.token, body: {} })).status, 400);
+    assert.equal((await call('/api/v1/storage/archive', { method: 'POST', token: cb.token, body: { confirm: true } })).status, 400); // not set up
+    const me = await call('/api/v1/auth/me', { token: cb.token });
+    if (me.status === 200) assert.ok((await me.json()).data.permissions.includes('storage:read'));
+  });
+});

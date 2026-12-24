@@ -15,6 +15,7 @@ function storageRoutes({ service, archive }) {
   r.get('/status', authorize('storage:read'), (req, res) => { res.json({ data: archive.status() }); });
   r.post('/archive', authorize('storage:manage'), async (req, res) => {
     if (!req.body || req.body.confirm !== true) throw new ValidationError('Confirm the archive run first');
+    if (!archive.status().configured) throw new ValidationError('The archive sheet is not set up yet (ARCHIVE_SPREADSHEET_ID)');
     const started = !archive.status().running;
     archive.run({ trigger: 'manual', userId: req.user.id, requestId: req.id }).catch(() => {});
     res.status(202).json({ data: { started, ...archive.status() } });
