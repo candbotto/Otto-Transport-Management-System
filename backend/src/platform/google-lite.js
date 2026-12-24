@@ -61,7 +61,7 @@ class JWT {
       body: `grant_type=${encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer')}&assertion=${head}.${claims}.${b64url(sig)}`,
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.access_token) throw httpError(res.status === 200 ? 401 : res.status, 'Google sign-in for the service account failed', { error: data.error });
+    if (!res.ok || !data.access_token) throw httpError(res.status === 200 ? 401 : res.status, `Google sign-in for the service account failed (${[data.error, data.error_description].filter(Boolean).join(': ') || 'no reason given'})`, { error: data.error });
     this.token = data.access_token;
     this.expires = Date.now() + (Number(data.expires_in) || 3600) * 1000;
     return this.token;
