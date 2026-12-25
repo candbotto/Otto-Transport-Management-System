@@ -179,3 +179,38 @@ test('deactivating a user ends their sessions immediately', async () => {
   await s.usersService.update(u.User_ID, { status: 'Inactive', expectedVersion: 1 }, { actor: { id: admin.User_ID }, meta });
   assert.equal(await s.authService.resolveSession(s.claims(r)), null);
 });
+
+test('reset code: typed in the private auth sheet, works once, forces a new password, then is gone', async () => {
+  const s = setup();
+  const u = await s.addUser({ username: 'test.reset', password: PW });
+  const creds = s.db.repo('credentials');
+  await creds.update(u.User_ID, { Reset_Code: 'Reset2026x' }, { userId: 'TEST', expectedVersion: Number((await creds.findById(u.User_ID, { fresh: true })).Version) });
+  // a wrong code or the old password still behave as before
+  await assert.rejects(s.authService.login({ identifier: 'test.reset', password: 'Reset2026y', meta }), { code: 'UNAUTHORIZED' });
+  const r = await s.authService.login({ identifier: 'test.reset', password: 'Reset2026x', meta });
+  assert.equal(r.user.mustChangePassword, true);
+  assert.equal((await creds.findById(u.User_ID, { fresh: true })).Reset_Code, '');
+  // the code is now the temporary password; the old password no longer works
+  await assert.rejects(s.authService.login({ identifier: 'test.reset', password: PW, meta }), { code: 'UNAUTHORIZED' });
+  const again = await s.authService.login({ identifier: 'test.reset', password: 'Reset2026x', meta });
+  assert.equal(again.user.mustChangePassword, true);
+  assert.ok(s.auditActions().includes('LOGIN_SUCCESS'));
+});
+
+test('reset code for a new user with no password yet; weak codes are ignored', async () => {
+  const s = setup();
+  const u = await s.addUser({ username: 'test.new' });
+  const creds = s.db.repo('credentials');
+  await creds.insert({ User_ID: u.User_ID, Reset_Code: 'abc12' }, { userId: 'TEST' }); // too short
+  await assert.rejects(s.authService.login({ identifier: 'test.new', password: 'abc12', meta }), { code: 'UNAUTHORIZED' });
+  await creds.update(u.User_ID, { Reset_Code: 'Welcome2027' }, { userId: 'TEST', expectedVersion: Number((await creds.findById(u.User_ID, { fresh: true })).Version) });
+  const r = await s.authService.login({ identifier: 'test.new', password: 'Welcome2027', meta });
+  assert.equal(r.user.mustChangePassword, true);
+});
+
+test('Approver role: dashboard and approvals only', async () => {
+  const { permissionsFor, hasPermission } = require('../src/config/roles');
+  const p = permissionsFor('Approver');
+  assert.ok(p.includes('dashboard:read') && p.includes('approvals:approve') && p.includes('overtime:approve'));
+  for (const no of ['trips:create', 'trips:read', 'reports:read', 'users:read', 'fuel:update']) assert.equal(hasPermission('APPROVER', no), false, no);
+});

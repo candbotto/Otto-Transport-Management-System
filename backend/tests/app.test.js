@@ -134,7 +134,7 @@ test('role checks on /users and /roles', { skip }, async () => {
 
     const roles = await call('/api/v1/roles', { token: op.token });
     assert.equal(roles.status, 200);
-    assert.equal((await roles.json()).data.length, 7); // Super Admin, Admin, C&B Admin, Manager, Supervisor, Operator, Viewer
+    assert.equal((await roles.json()).data.length, 8); // Super Admin, Admin, C&B Admin, Manager, Supervisor, Approver, Operator, Viewer
   });
 });
 

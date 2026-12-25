@@ -1,5 +1,7 @@
 'use strict';
 
+const { timingSafeEqual } = require('node:crypto');
+
 const {
   hashPassword, verifyPassword, needsRehash, burnTime, checkPasswordPolicy, DEFAULT_PARAMS,
 } = require('../auth/password');
@@ -137,6 +139,22 @@ function createAuthService({
     const fail = new UnauthorizedError('Incorrect username or password');
     const user = await findUserByIdentifier(identifier);
     const cred = user ? await credentials.findById(user.User_ID, { fresh: true }) : null;
+
+    // One-time reset code (Credentials › Reset_Code, typed by the owner of the private auth sheet): sign in with it
+    // once → it becomes a temporary password that must be changed straight away, and the code is wiped.
+    const code = cred ? String(cred.Reset_Code ?? '').trim() : '';
+    if (user && cred && code && isActive(user) && code.length >= 8 && /[A-Za-z]/.test(code) && /\d/.test(code) && safeEqual(String(password), code)) {
+      if (!normalizeRole(user.Role)) throw new ForbiddenError('Your account has no valid role. Contact an administrator.');
+      const hash = await hashPassword(code, passwordParams);
+      const updatedCred = await updateLatest(credentials, user.User_ID, () => ({
+        Password_Hash: hash, Password_Updated_At: nowIso(), Must_Change_Password: true, Failed_Attempts: 0, Locked_Until: '',
+        Last_Login_At: nowIso(), Reset_Code: '',
+      }), { userId: user.User_ID, requestId: meta.requestId });
+      await revokeUserSessions(user.User_ID, { reason: 'reset_code_used', meta });
+      const result = await startSession(user, updatedCred, 'reset_code', meta);
+      await audit('LOGIN_SUCCESS', user.User_ID, { method: 'reset_code', ip: meta.ip }, meta);
+      return result;
+    }
 
     if (!user || !cred || !cred.Password_Hash || !isActive(user)) {
       await burnTime(passwordParams);

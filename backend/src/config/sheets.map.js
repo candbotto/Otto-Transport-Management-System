@@ -200,7 +200,10 @@ const TABS = Object.freeze({
     tab: 'Credentials', kind: 'system', store: 'auth', audit: false,
     idColumn: 'User_ID', idStrategy: 'provided',
     columns: ['User_ID', 'Password_Hash', 'Password_Updated_At', 'Must_Change_Password', 'Failed_Attempts',
-      'Locked_Until', 'Last_Login_At'],
+      'Locked_Until', 'Last_Login_At',
+      // 25 Dec 2026: a one-time code typed here by the owner of this private sheet (forgotten password, new user).
+      // Signing in with it once replaces the password with it, wipes it, and forces a new password at once.
+      'Reset_Code'],
   },
   sessions: {
     tab: 'Sessions', kind: 'system', store: 'auth', audit: false,

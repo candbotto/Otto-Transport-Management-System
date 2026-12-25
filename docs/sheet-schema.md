@@ -494,3 +494,13 @@ budget vs actual, top 10 by cost per KM, KM per litre vs benchmark, daily fleet 
 vehicle to its entries. Cards show short Indian amounts (₹50K, ₹2.03 L, ₹2.03 Cr); tables show exact amounts.
 
 **New alerts:** odometer gaps, preventive service due (by KM or date), over budget. Limits from Admin › Alert settings.
+
+## Sign-in help (25 Dec 2026)
+
+- **Reset_Code** (Auth sheet › Credentials, column N): for a forgotten password or a new user. The owner of the private
+  Auth sheet types a one-time code (8+ characters, a letter and a number) on that user's row – or adds a row with just
+  the User_ID and the code. The user signs in with the code once; it then becomes a temporary password, is wiped from
+  the sheet, and the app makes them set their own password (10+ characters, a letter and a number, not the username).
+- **APPROVER** role: Dashboard and Approvals only (no entries, no costs).
+- A row typed straight into any tab with an empty Version counts as version 1, so it can be edited in the app.
+- Choices are read without regard to capitals ("OWN" = "Own").

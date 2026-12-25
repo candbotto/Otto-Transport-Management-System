@@ -323,6 +323,7 @@ class Repository {
       if (!cells.some((c) => c !== '' && c !== null && c !== undefined)) continue;
       const record = {};
       header.forEach((h, c) => { if (h) record[h] = cells[c] === undefined ? '' : keep(cells[c]); });
+      if (record.Version === '') record.Version = 1; // a row typed straight into the sheet counts as version 1
       rows.push({ rowNumber: i + 1, record: Object.freeze(record) });
     }
     values = null;
@@ -366,6 +367,7 @@ class Repository {
     const cells = (await this.client.getValues(rowRange(this.def.tab, rowNumber, table.header.length)))[0] || [];
     const record = {};
     table.header.forEach((h, c) => { if (h) record[h] = cells[c] === undefined ? '' : cells[c]; });
+    if (record.Version === '') record.Version = 1;
     return record;
   }
 

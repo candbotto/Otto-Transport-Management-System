@@ -66,9 +66,12 @@ function createMasterService({ db, key, clock = () => new Date() }) {
         if (f.notFuture && d > today()) { errors[name] = 'cannot be in the future'; return undefined; }
         return d;
       }
-      case 'enum':
-        if (!f.values.includes(v)) { errors[name] = `must be one of: ${f.values.join(', ')}`; return undefined; }
-        return v;
+      case 'enum': {
+        // Capitals do not matter ("OWN" typed in the sheet = "Own"); the listed spelling is stored.
+        const hit = f.values.find((x) => x.toLowerCase() === String(v).trim().toLowerCase());
+        if (!hit) { errors[name] = `must be one of: ${f.values.join(', ')}`; return undefined; }
+        return hit;
+      }
       case 'phone': {
         const digits = String(v).replace(/[\s()-]/g, '').replace(/^(\+91|0091|91(?=\d{10}$)|0(?=\d{10}$))/, '');
         if (!/^[6-9]\d{9}$/.test(digits)) { errors[name] = 'must be a 10-digit Indian mobile number'; return undefined; }

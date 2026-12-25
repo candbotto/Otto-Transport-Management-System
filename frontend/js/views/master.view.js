@@ -164,8 +164,9 @@ export async function render(outlet, { route }) {
         input = h('select', { id }, h('option', { value: '' }, '— Not linked —'),
           opts.map((d) => h('option', { value: d.Driver_ID, selected: value === d.Driver_ID }, d.Driver_Name)));
       } else if (f.type === 'choice') {
+        const cur = String(value).trim().toLowerCase(); // "OWN" typed in the sheet selects "Own"
         input = h('select', { id }, h('option', { value: '', selected: !value }, 'Not set'),
-          f.values.map((s) => h('option', { value: s, selected: value === s }, s)));
+          f.values.map((s) => h('option', { value: s, selected: cur === s.toLowerCase() }, s)));
       } else if (f.type === 'textarea') {
         input = h('textarea', { id, rows: 2, maxlength: f.max }, String(value));
       } else {

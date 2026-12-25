@@ -84,6 +84,16 @@ const ROLES = Object.freeze({
       'approvals:read', 'approvals:approve',
     ],
   },
+  // 25 Dec 2026: head of factory / final authorization – sees the dashboard and approves; no entries, no costs.
+  APPROVER: {
+    label: 'Approver (dashboard and approvals only)',
+    description: 'Sees the dashboard and approves or rejects pending entries; cannot add, edit or delete entries',
+    permissions: [
+      'dashboard:read',
+      ...each(APPROVABLE, ['approve']),
+      'approvals:read', 'approvals:approve',
+    ],
+  },
   OPERATOR: {
     label: 'Data Entry Operator',
     description: 'Enters transactions; cannot delete or approve',

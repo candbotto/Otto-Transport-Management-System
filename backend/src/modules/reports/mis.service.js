@@ -50,6 +50,8 @@ const r2 = F.round2;
 const key = (v) => String(v || '').trim().toUpperCase();
 const dmy = (iso) => iso.split('-').reverse().join('/');
 const nameKey = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** Ownership as listed (Own / Leased / Hired) whatever the capitals typed in the sheet. */
+const ownershipOf = (v) => ['Own', 'Leased', 'Hired'].find((x) => x.toLowerCase() === String(v || '').trim().toLowerCase()) || String(v || '').trim();
 
 function createMisService({ db, overtime, clock = () => new Date() }) {
   /** All rows of a tab, or [] when the tab is not in this spreadsheet yet (e.g. the live sheet before migration). */
@@ -118,7 +120,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
   }
 
   const matches = (v, f) => (!f.branch || String(v.Branch || '') === f.branch) && (!f.vtype || String(v.Vehicle_Type || '') === f.vtype)
-    && (!f.ownership || (String(v.Ownership || '') || 'Not set') === f.ownership) && (!f.vehicle || key(v.Vehicle_ID) === key(f.vehicle));
+    && (!f.ownership || (ownershipOf(v.Ownership) || 'Not set') === f.ownership) && (!f.vehicle || key(v.Vehicle_ID) === key(f.vehicle));
 
   /** Every figure for one period. */
   async function compute(data, from, to, filters = {}) {
@@ -133,7 +135,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       if (!matches(v, filters)) continue;
       const id = key(v.Vehicle_ID);
       rows.set(id, {
-        Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Vehicle_Type: v.Vehicle_Type || '', Ownership: v.Ownership || '', Branch: v.Branch || '',
+        Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Vehicle_Type: v.Vehicle_Type || '', Ownership: ownershipOf(v.Ownership), Branch: v.Branch || '',
         active: v.Status !== 'Inactive', tank: F.num(v.Tank_Capacity), benchmark: F.num(v.Benchmark_KMPL), targetKm: F.num(v.Monthly_Target_KM),
         emiMonthly: F.num(v.EMI_Lease_Monthly) || 0, yearlyMonthly: ((F.num(v.Insurance_Annual_Cost) || 0) + (F.num(v.Road_Tax_Annual_Cost) || 0) + (F.num(v.Permit_Annual_Cost) || 0)) / 12,
         trips: 0, km: 0, pax: 0, emptyKm: 0, kmWithEmpty: 0, runDays: new Set(),
