@@ -3,7 +3,7 @@ name: Publish frontend to GitHub Pages
 # The frontend is plain HTML/CSS/JS, so it is published as-is from frontend/ to the gh-pages branch
 # on every push to develop. Site: https://candbotto.github.io/Otto-Transport-Management-System/
 # (Settings › Pages › Build and deployment: "Deploy from a branch", branch gh-pages, folder / root.)
-# No secrets are involved: the frontend holds none; the backend stays on Render.
+# No secrets are involved: the frontend holds none; the backend runs on Cloudflare.
 
 on:
   push:
@@ -37,6 +37,13 @@ jobs:
           mv js "js-$V"
           sed -i "s#src=\"js/app.js\"#src=\"js-$V/app.js\"#; s#href=\"js/#href=\"js-$V/#g; s#\(href=\"assets/css/[a-z-]*\.css\)\"#\1?v=$V\"#g" index.html
           grep -q "js-$V/app.js" index.html
+          # Keep the scripts of the last 5 publishes too: a page that was open before this publish still loads
+          # its screens (it asks for js-<old>/views/…) instead of failing until the user refreshes.
+          if git clone -q --depth 1 -b gh-pages "https://github.com/${GITHUB_REPOSITORY}.git" /tmp/old 2>/dev/null; then
+            for d in $(ls -dt /tmp/old/js-* 2>/dev/null | head -5); do
+              b=$(basename "$d"); [ "$b" = "js-$V" ] || cp -r "$d" "./$b"
+            done
+          fi
           git init -q -b gh-pages
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

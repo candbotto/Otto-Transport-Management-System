@@ -8,7 +8,18 @@
  *   Admin       – Users · Audit log · Month lock · Alert settings
  *   Storage     – sheet sizes and the archive; C&B only (Super Admin, C&B Admin)
  */
-const view = (file, fn = 'render') => () => import(`./views/${file}`).then((m) => m[fn]);
+// If a screen's script cannot be loaded (the site was updated while this page was open), reload the page once
+// to pick up the new version instead of showing an error. A second failure within a minute shows the error.
+const view = (file, fn = 'render') => () => import(`./views/${file}`).then((m) => m[fn]).catch((err) => {
+  let last = 0;
+  try { last = Number(sessionStorage.getItem('otms-reloaded-at')) || 0; } catch { /* storage blocked */ }
+  if (Date.now() - last > 60000) {
+    try { sessionStorage.setItem('otms-reloaded-at', String(Date.now())); } catch { /* storage blocked */ }
+    window.location.reload();
+    return new Promise(() => {}); // the page is reloading
+  }
+  throw err;
+});
 
 export const GROUPS = {
   daily: {
