@@ -228,6 +228,10 @@ async function printPack(month, screen) {
       { total: true, cells: ['Total', 'Estimated leakage this month', '', money0(p.leakTotal)] }]) : h('p', {}, 'No leakage signals this month.'),
     h('h3', { class: 'sec-title' }, '6. Recommendations – process audit for cost control'),
     T([['Area'], ['Finding'], ['Recommendation'], ['Owner'], ['Expected saving', true]], p.recommendations.map((x) => [h('b', {}, x.area), rich(x.finding), rich(x.action), x.owner, x.saving ? money0(x.saving) : '—'])),
+    h('h3', { class: 'sec-title' }, '7. Case list – date, vehicle and driver for each finding', h('small', {}, ` ${formatNumber(p.cases.length)} case${p.cases.length === 1 ? '' : 's'} · check each against the entry ID in the sheet`)),
+    p.cases.length ? T([['S.no', true], ['Date'], ['Vehicle No'], ['Driver operated'], ['Entry ID'], ['Finding'], ['Detail'], ['₹', true]],
+      p.cases.map((c, i) => [String(i + 1), String(c.date || '').split('|').filter(Boolean).map(formatDate).join(' – ') || '—', h('b', {}, c.vehicle || '—'), c.driver || '—', c.entry || '—', h('b', {}, c.finding), c.detail, c.amount ? money0(c.amount) : '—']), 'cases')
+      : h('p', {}, 'No cases this month.'),
     h('p', { class: 'note' }, 'Estimates are worked out from this month\'s entries in OTMS (benchmarks, 3-month averages, budgets and fixed costs); they show where to look, not proven losses.'),
     printedLine());
   const sheet = h('div', { class: 'print-sheet mis-pack' }, page1, page2, page3);

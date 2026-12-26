@@ -324,4 +324,8 @@ test('mis pack: month, 3-month comparison, quarter, gaps, leakages and recommend
   assert.ok(p.leaks.some((l) => l.leak.startsWith('Excess fuel') && l.amount > 0));
   assert.ok(p.recommendations.some((r) => r.area === 'Fuel control'));
   assert.ok(p.recommendations.some((r) => /Month lock/.test(r.action)));
+  // every case carries a date, a vehicle and the driver who operated it, so it can be checked in the sheet
+  assert.ok(p.cases.length > 0);
+  const fill = p.cases.find((c) => c.finding.startsWith('Low mileage'));
+  assert.ok(fill && /^\d{4}-\d{2}-\d{2}$/.test(fill.date) && fill.vehicle && fill.driver && fill.entry);
 });

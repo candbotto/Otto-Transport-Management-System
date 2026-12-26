@@ -578,6 +578,7 @@ body.printing .print-ack { display: grid; }
 @media print {
   .mis-pack .pg.vis { zoom: .74; }
   .mis-pack .pg.audit { zoom: .8; }
+  .mis-pack .pay-table.cases td { font-size: 10px; }
   .mis-pack .pg.vis .tiles, .mis-pack .pg.vis .gauges { margin: 4px 0 8px; break-inside: avoid; }
   .mis-pack .pg.vis .chart-grid { display: grid; gap: 10px; margin-top: 6px; }
   .mis-pack .pg.vis .chart-grid.pack-2 { grid-template-columns: 1fr 1fr; }

@@ -61,6 +61,8 @@ function experienceText(from, to) {
 /** Ownership as listed (Own / Leased / Hired) whatever the capitals typed in the sheet. */
 const ownershipOf = (v) => ['Own', 'Leased', 'Hired'].find((x) => x.toLowerCase() === String(v || '').trim().toLowerCase()) || String(v || '').trim();
 
+const formatKm = (n) => Math.round(n).toLocaleString('en-IN');
+
 function createMisService({ db, overtime, clock = () => new Date() }) {
   /** All rows of a tab, or [] when the tab is not in this spreadsheet yet (e.g. the live sheet before migration). */
   async function rowsOf(entity) {
@@ -755,12 +757,67 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     add('Controls', '**Segregation of duties**', '**Entry** by data entry, **approval** by Manager – Fleet / Sr. Manager – Admin, **final authorization** by Head – Factory & WH – on every payment sheet.', 'All');
     if (byType('Document expiry').length) add('Compliance', `**${n(byType('Document expiry').length, 'document')}** due within ${al.limits.docDays} days`, 'Renew **before expiry**; keep the Otto Reminder Sheet up to date.', 'Sr. Manager – Admin');
 
+    // ---- Case list: every finding with its date, vehicle, the driver who operated it and the entry ID to check.
+    const vById = new Map(data.vehicles.map((v) => [key(v.Vehicle_ID), v]));
+    const vNoOf = (id) => (vById.get(id) || {}).Vehicle_No || id;
+    const tripsOf = new Map();
+    for (const t of data.T) { const a = tripsOf.get(t.v) || []; a.push(t); tripsOf.set(t.v, a); }
+    for (const a of tripsOf.values()) a.sort((x, y) => x.d.localeCompare(y.d));
+    const uniq = (a) => [...new Set(a.filter(Boolean))];
+    /** Who drove vehicle v on date d; when nobody did, the last driver before that day. */
+    const driverOn = (v, d) => {
+      const list = tripsOf.get(v) || [];
+      const same = uniq(list.filter((t) => t.d === d).map((t) => t.driverName));
+      if (same.length) return same.join(', ');
+      const last = [...list].reverse().find((t) => t.d < d && t.driverName);
+      return last ? `${last.driverName} (last trip ${dmy(last.d)})` : '—';
+    };
+    const driversIn = (v, a, b) => uniq((tripsOf.get(v) || []).filter((t) => t.d >= a && t.d <= b).map((t) => t.driverName)).join(', ') || '—';
+    const inMonth = (d) => d >= mFrom && d <= mTo;
+    const cases = [];
+    const addCase = (c) => cases.push({ date: '', vehicle: '', driver: '', entry: '', finding: '', detail: '', amount: null, ...c });
+    const lowSet = new Set(byType('Low mileage').map((a) => a.vehicle));
+    for (const f of data.Fu) {
+      if (!inMonth(f.d) || !f.v) continue;
+      const v = vById.get(f.v) || {}; const tank = F.num(v.Tank_Capacity);
+      if (tank && f.litres > tank) addCase({ date: f.d, vehicle: vNoOf(f.v), driver: driverOn(f.v, f.d), entry: f.id, finding: 'Fill larger than the tank', detail: `${f.litres} L filled, tank ${tank} L${f.bill ? ` · bill ${f.bill}` : ''}`, amount: f.amount });
+      else if (lowSet.has(vNoOf(f.v))) addCase({ date: f.d, vehicle: vNoOf(f.v), driver: driverOn(f.v, f.d), entry: f.id, finding: 'Low mileage – fill to check', detail: `${f.litres} L${f.km !== null ? ` at ${formatKm(f.km)} KM` : ''}${f.full ? ' · full tank' : ''}${f.bill ? ` · bill ${f.bill}` : ''}`, amount: f.amount });
+    }
+    const noTripSet = new Set(noTrips.map((v) => key(v.Vehicle_ID)));
+    for (const f of data.Fu) if (inMonth(f.d) && noTripSet.has(f.v)) addCase({ date: f.d, vehicle: vNoOf(f.v), driver: driverOn(f.v, f.d), entry: f.id, finding: 'Fuel but no trips', detail: `${f.litres} L${f.bill ? ` · bill ${f.bill}` : ''}`, amount: f.amount });
+    for (const v of noFuel) {
+      const list = (tripsOf.get(key(v.Vehicle_ID)) || []).filter((t) => inMonth(t.d));
+      addCase({ date: list.length ? `${list[0].d}|${list[list.length - 1].d}` : mFrom, vehicle: v.Vehicle_No, driver: driversIn(key(v.Vehicle_ID), mFrom, mTo), entry: `${list.length} trips`, finding: 'Ran without a fuel bill', detail: `${formatKm(v.km)} KM run, no fuel entered this month` });
+    }
+    for (const m of data.M) {
+      if (!inMonth(m.d) || !m.v) continue;
+      const a = byType('Repeat repair').find((x) => x.vehicle === vNoOf(m.v) && x.problem.includes(dmy(m.d)));
+      if (a) { const prior = (a.problem.match(/\(([^)]+)\)\.?$/) || [])[1] || ''; addCase({ date: m.d, vehicle: vNoOf(m.v), driver: driverOn(m.v, m.d), entry: m.id, finding: 'Repeat repair', detail: `${m.cat || m.type}${m.desc ? ` – ${m.desc}` : ''}${prior ? ` · earlier bill ${prior}` : ''}`, amount: m.amount }); }
+    }
+    for (const [v, list] of tripsOf) {
+      const sorted = list.filter((t) => t.start !== null && t.close !== null).sort((x, y) => x.start - y.start || x.d.localeCompare(y.d));
+      for (let i = 1; i < sorted.length; i += 1) {
+        const t = sorted[i]; if (!inMonth(t.d)) continue;
+        const gap = t.start - sorted[i - 1].close;
+        if (gap > al.limits.odometerGapKm) addCase({ date: t.d, vehicle: vNoOf(v), driver: t.driverName || '—', entry: t.id, finding: 'Odometer gap', detail: `${formatKm(gap)} KM not covered – trip starts ${formatKm(t.start)}, earlier trip ${sorted[i - 1].id} closed ${formatKm(sorted[i - 1].close)}` });
+      }
+    }
+    for (const a of byType('Idle vehicle')) {
+      const id = [...vById.keys()].find((k) => vNoOf(k) === a.vehicle); const last = [...(tripsOf.get(id) || [])].reverse()[0];
+      addCase({ date: last ? last.d : '', vehicle: a.vehicle, driver: last ? last.driverName || '—' : '—', entry: last ? last.id : '', finding: 'Idle vehicle', detail: a.problem.replace(`${a.vehicle} `, ''), amount: a.impact });
+    }
+    for (const a of byType('Cost per KM up')) { const id = [...vById.keys()].find((k) => vNoOf(k) === a.vehicle); addCase({ date: `${mFrom}|${mTo}`, vehicle: a.vehicle, driver: driversIn(id, mFrom, mTo), finding: 'Cost per KM up', detail: a.problem.replace(`${a.vehicle} `, ''), amount: a.impact }); }
+    for (const a of byType('High dead KM')) { const id = [...vById.keys()].find((k) => vNoOf(k) === a.vehicle); addCase({ date: `${mFrom}|${mTo}`, vehicle: a.vehicle, driver: driversIn(id, mFrom, mTo), finding: 'High dead KM', detail: a.problem.replace(`${a.vehicle} `, ''), amount: a.impact }); }
+    for (const a of byType('Document expiry')) addCase({ date: a.due, vehicle: vById.size && [...vById.values()].some((v) => v.Vehicle_No === a.vehicle) ? a.vehicle : '', driver: [...vById.values()].some((v) => v.Vehicle_No === a.vehicle) ? '' : a.vehicle, finding: 'Document expiry', detail: a.problem });
+    const firstDate = (c) => String(c.date).split('|')[0] || '9999';
+    cases.sort((x, y) => x.finding.localeCompare(y.finding) || firstDate(x).localeCompare(firstDate(y)) || x.vehicle.localeCompare(y.vehicle));
+
     const pickKpis = (f) => ({ overall: f.kpis.overallCost, operating: f.kpis.operatingCost, fixed: f.kpis.fixedCost, employee: f.kpis.employeeCost, km: f.kpis.totalKm, trips: f.kpis.trips, costPerKm: f.kpis.overallCostPerKm, operatingPerKm: f.kpis.operatingCostPerKm, kmpl: f.kpis.kmpl, utilization: f.kpis.dayUtilization, cat: f.cat });
     return {
       month, from: mFrom, to: mTo, current: { ...pickKpis(cur), top: cur.vehicles.filter((v) => v.km >= MIN_KM_FOR_RANK && v.costPerKm !== null).sort((a, b) => b.costPerKm - a.costPerKm).slice(0, 8).map((v) => ({ Vehicle_No: v.Vehicle_No, km: v.km, overall: v.overall, costPerKm: v.costPerKm, kmpl: v.kmpl })) },
       months: months.map((m) => ({ month: m.month, ...pickKpis(m) })),
       quarter: { current: { name: quarter.current.name, from: quarter.current.from, to: quarter.current.to, ...pickKpis(quarter.current) }, previous: { name: quarter.previous.name, from: quarter.previous.from, to: quarter.previous.to, ...pickKpis(quarter.previous) } },
-      categories: CATEGORIES, gaps, leaks, leakTotal, recommendations: rec, alertCounts: al.counts,
+      categories: CATEGORIES, gaps, leaks, leakTotal, recommendations: rec, alertCounts: al.counts, cases,
     };
   }
 
