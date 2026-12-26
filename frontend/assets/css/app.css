@@ -586,3 +586,36 @@ body.printing .print-ack { display: grid; }
   .mis-pack .pg.vis .chart-card { break-inside: avoid; }
   .mis-pack .pg.vis .tile, .mis-pack .pg.vis .card, .mis-pack .pg.vis .gauge { box-shadow: none; }
 }
+
+/* Vehicle → driver suggestion under the driver box (26 Dec 2026) */
+.vd-box:empty { display: none; }
+.vd-hint { display: inline; line-height: 1.9; }
+.chip { display: inline-block; border: 1px solid var(--line); background: var(--band); color: var(--ink); border-radius: 999px; padding: 2px 10px; margin: 2px 4px 2px 0; font: inherit; font-size: 12px; cursor: pointer; min-height: 28px; }
+.chip:hover, .chip:focus-visible { border-color: var(--brand); background: var(--brand-soft); outline: none; }
+
+/* ---- Touch and tablet fixes (26 Dec 2026) ---- */
+/* A row of choice buttons stays inside its form column (it wraps instead of sliding under the next field). */
+.field { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.seg.seg-auto { width: auto; }
+/* Phones and tablets (finger, not mouse): boxes and buttons at least 40px tall, easier to tap. Mouse screens unchanged. */
+@media (pointer: coarse) {
+  .btn, button.btn, .seg-btn, .chip, .pager button, select,
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), .ss-input { min-height: 40px; }
+  .btn.small, .tabs a, .tabs button { min-height: 36px; }
+  input[type="checkbox"].ok-tick { width: 22px; height: 22px; }
+  .chip { padding: 6px 12px; }
+}
+/* Phones: 16px text in boxes so iPhone does not zoom the page on every tap. */
+@media (pointer: coarse) and (max-width: 760px) {
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea, .ss-input { font-size: 16px; }
+}
+/* Phones: wide tables scroll sideways with the first column (ID / name) kept in view. */
+@media (max-width: 760px) {
+  .tbl-wrap > table th:first-child, .tbl-wrap > table td:first-child { position: sticky; left: 0; z-index: 1; background: #fff; box-shadow: 2px 0 0 var(--line); }
+  .tbl-wrap > table thead th:first-child { background: var(--brand); z-index: 2; }
+  .tbl-wrap > table tr.total td:first-child { background: var(--brand-soft); }
+  .tbl-wrap > table tr.group td:first-child { background: var(--ink); }
+  .tbl-wrap > table tr.sub td:first-child { background: var(--band); }
+  .tbl-tools { flex-wrap: wrap; }
+  .tbl-tools > .grow { flex-basis: 100%; }
+}

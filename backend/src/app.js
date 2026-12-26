@@ -31,6 +31,7 @@ const { createCleaningService } = require('./modules/cleaning/cleaning.service')
 const { cleaningRoutes } = require('./modules/cleaning/cleaning.routes');
 const { createReportsService } = require('./modules/reports/reports.service');
 const { createMisService } = require('./modules/reports/mis.service');
+const { vehicleDriverHandler } = require('./modules/trips/vehicle-driver');
 const { createDashboardService } = require('./modules/reports/dashboard.service');
 const { reportsRoutes, dashboardRoutes, documentsRoutes } = require('./modules/reports/reports.routes');
 const { createDocumentSync } = require('./modules/reports/documentSync.service');
@@ -127,6 +128,7 @@ function createApp({
   app.use('/api/v1/fastag', requireUser, fastagRoutes({ service: fastagService }));
   app.use('/api/v1/payments', requireUser, paymentsRoutes({ db, clock }));
   app.get('/api/v1/signatories', requireUser, signatoriesHandler({ db }));
+  app.get('/api/v1/vehicle-driver', requireUser, vehicleDriverHandler({ db, clock }));
   app.use('/api/v1/duty-plan', requireUser, dutyRoutes({ service: createDutyService({ db, clock }) }));
   app.use('/api/v1/food', requireUser, foodRoutes({ service: foodService }));
   app.use('/api/v1/cleaning', requireUser, cleaningRoutes({ service: cleaningService }));

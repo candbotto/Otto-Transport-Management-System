@@ -1,5 +1,6 @@
 import { h, mount, clear, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
+import { wireVehicleDriver, driverFor } from '../core/vehicle-driver.js';
 import { viewButton } from './entry.view.js';
 import { auth } from '../core/auth.js';
 import { dialog, confirmDialog } from '../core/dialog.js';
@@ -142,12 +143,15 @@ export async function render(outlet) {
       } catch { /* optional help only */ }
     }
     date.addEventListener('change', fillFromTrip); veh.addEventListener('change', fillFromTrip);
+    // No trip that day → the vehicle's usual driver (26 Dec 2026).
+    const vdHint = h('div', { class: 'vd-box' });
+    wireVehicleDriver({ vehicle: veh, date, driver: drv, hint: vdHint, editing });
     const remarks = h('textarea', { id: 'c-rem', rows: 2, maxlength: 500 }, src.Remarks || '');
 
     dialog(editing ? `Edit ${record.Cleaning_ID}` : 'Add cleaning check', h('div', { class: 'form-grid' },
       field('Cleaning_Date', 'Date', date, true),
       field('Vehicle_ID', 'Vehicle no', veh, true, hint),
-      field('Driver_ID', 'Driver name', h('div', { class: 'stack' }, drv, drvName), true),
+      field('Driver_ID', 'Driver name', h('div', { class: 'stack' }, drv, drvName), true, vdHint),
       field('Route_ID', 'Route', rte),
       // The three checks on one line, each with its tick box below the name.
       h('div', { class: 'wide tick-row' }, CHECKS.map(([k, l]) => {
@@ -246,7 +250,16 @@ export async function render(outlet) {
     }
     addVeh.addEventListener('change', () => {
       const v = activeVehicles.find((x) => x.Vehicle_ID === addVeh.value);
-      if (v) { lines.push({ Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Driver_ID: '', Driver_Name: '', Route_ID: '', Route_Name: '', added: true, sel: { Cleaning_Status: 'Not OK', Alcohol_Check: 'Not OK', Uniform_Check: 'Not OK' } }); drawDay(); }
+      if (v) {
+        const line = { Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Driver_ID: '', Driver_Name: '', Route_ID: '', Route_Name: '', added: true, sel: { Cleaning_Status: 'Not OK', Alcohol_Check: 'Not OK', Uniform_Check: 'Not OK' } };
+        lines.push(line); drawDay();
+        // Its usual driver (not one already on the sheet), changeable in the line's driver box.
+        driverFor(v.Vehicle_ID, dateInput.value).then((r) => {
+          const used = new Set(lines.map((x) => x.Driver_ID).filter(Boolean));
+          const d = r && [r.driver, ...r.others].find((x) => x && !used.has(x.Driver_ID) && drivers.some((y) => y.Driver_ID === x.Driver_ID));
+          if (d && !line.Driver_ID) { line.Driver_ID = d.Driver_ID; line.Driver_Name = d.Driver_Name; drawDay(); }
+        });
+      }
     });
     dateInput.addEventListener('change', loadDay);
     dialog('Daily cleaning sheet', h('div', {},

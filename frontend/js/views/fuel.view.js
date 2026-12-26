@@ -1,5 +1,6 @@
 import { h, mount, clear, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
+import { wireVehicleDriver } from '../core/vehicle-driver.js';
 import { viewButton } from './entry.view.js';
 import { searchable } from '../core/searchselect.js';
 import { auth } from '../core/auth.js';
@@ -168,13 +169,16 @@ export async function render(outlet) {
           if (!x) return;
           if (fromVehicle) {
             if (!els.Vendor_ID.value && x.Vendor_ID) els.Vendor_ID.value = x.Vendor_ID;
-            if (!els.Driver_ID.value && x.Driver_ID) els.Driver_ID.value = x.Driver_ID;
             kmHint.textContent = x.lastKm ? `Last odometer ${formatNumber(x.lastKm)} KM on ${formatDate(x.lastKmDate)}` : 'No earlier odometer for this vehicle.';
             if (!els.Vendor_ID.value || x.Vendor_ID === els.Vendor_ID.value) return hint(false);
           }
           if (!rateTouched && x.rate) { els.Rate_Per_Unit.value = String(x.rate); calc(); out.textContent += `  ·  rate from ${x.rateFrom === 'bunk' ? 'this bunk' : 'the latest fill'} on ${formatDate(x.rateDate)}`; }
           return null;
         };
+        // Driver and emp no from the trips: who drove the vehicle on the fill date, else who drives it most.
+        const vdHint = h('div', { class: 'vd-box' });
+        els.Driver_ID.closest('.field').appendChild(vdHint);
+        wireVehicleDriver({ vehicle: els.Vehicle_ID, date: els.Transaction_Date, driver: els.Driver_ID, hint: vdHint });
         els.Vehicle_ID.addEventListener('change', () => hint(true));
         els.Vendor_ID.addEventListener('change', () => hint(false));
         els.Product_Type.addEventListener('change', () => { rateTouched = false; hint(false); });

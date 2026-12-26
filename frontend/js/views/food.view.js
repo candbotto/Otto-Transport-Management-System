@@ -1,5 +1,6 @@
 import { h, mount, clear, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
+import { wireVehicleDriver } from '../core/vehicle-driver.js';
 import { viewButton } from './entry.view.js';
 import { auth } from '../core/auth.js';
 import { dialog, confirmDialog } from '../core/dialog.js';
@@ -138,13 +139,16 @@ export async function render(outlet) {
     drv.addEventListener('change', fillHints);
     date.addEventListener('change', fillHints);
     drvName.addEventListener('change', fillHints);
+    // Vehicle first → driver and emp no from the trips (that day's driver, else the usual one).
+    const vdHint = h('div', { class: 'vd-box' });
+    wireVehicleDriver({ vehicle: veh, date, driver: drv, emp, hint: vdHint, editing });
 
     const dlg = dialog(editing ? `Edit ${record.Food_ID}` : 'Add food allowance', h('div', { class: 'form-grid' },
       field('Allowance_Date', 'Date', date, true),
       field('Allowance_Amount', 'Amount (₹)', amount, true),
-      field('Driver_ID', 'Driver', h('div', { class: 'stack' }, drv, drvName), true),
+      field('Vehicle_ID', 'Vehicle', veh, false, h('div', { class: 's' }, 'Pick it first – the driver and emp no fill in. Needed for the vehicle-wise report.')),
+      field('Driver_ID', 'Driver', h('div', { class: 'stack' }, drv, drvName), true, vdHint),
       field('Employee_No', 'Employee no', emp, false, h('div', { class: 's' }, 'Filled from the Driver master when you pick a driver; type it only for "Other".')),
-      field('Vehicle_ID', 'Vehicle', veh, false, h('div', { class: 's' }, 'Needed for the vehicle-wise report.')),
       field('Purpose_Of_Work', 'Purpose / route', purpose),
       field('Allocation_Type', 'Allowance type', type, true),
       h('div', { class: 'wide' }, field('Remarks', 'Remarks', remarks)),

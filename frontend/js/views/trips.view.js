@@ -1,5 +1,6 @@
 import { h, mount, clear, toast, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
+import { wireVehicleDriver } from '../core/vehicle-driver.js';
 import { viewButton } from './entry.view.js';
 import { auth } from '../core/auth.js';
 import { dialog, confirmDialog } from '../core/dialog.js';
@@ -388,20 +389,19 @@ export async function render(outlet) {
         if (!last || (editing && last.Trip_ID === record.Trip_ID)) { lastHint.textContent = last ? '' : 'No earlier trips for this vehicle.'; return; }
         lastHint.textContent = `Last trip ${last.Trip_ID} on ${formatDate(last.Trip_Date)} closed at ${formatNumber(last.Closing_KM)} KM.`;
         if (!startTouched) { start.value = String(last.Closing_KM); showTotal(); }
-        // Same driver as the vehicle's last trip, unless one is already chosen.
-        if (!editing && !driver.sel.value && last.Driver_ID && drivers.some((d) => d.Driver_ID === last.Driver_ID)) {
-          driver.sel.value = last.Driver_ID; driver.sel.dispatchEvent(new Event('change'));
-        }
       } catch { /* hint only */ }
     }
     vehicle.addEventListener('change', () => { startTouched = editing; if (!editing) start.value = ''; showLast(); });
     if (vehicle.value) showLast();
+    // Driver from the vehicle: who drove it that day, else who drives it most (26 Dec 2026).
+    const vdHint = h('div', { class: 'vd-box' });
+    wireVehicleDriver({ vehicle, date, driver: driver.sel, hint: vdHint, editing });
 
     const body = h('div', { class: 'form-grid' },
       field('Trip_Date', 'Trip date', date, { req: true }),
       field('Shift', 'Shift', shiftSel, { req: true }),
       field('Vehicle_ID', 'Vehicle', vehicle, { req: true, hint: lastHint }),
-      field('Driver_ID', 'Driver', h('div', { class: 'stack' }, driver.sel, driver.text), { req: true }),
+      field('Driver_ID', 'Driver', h('div', { class: 'stack' }, driver.sel, driver.text), { req: true, hint: vdHint }),
       field('Trip_Type', 'Trip type', type),
       field('Route_ID', 'Route', route.el, { hint: route.hint }),
       field('Start_KM', 'Start KM', start, { req: true }),
