@@ -1,0 +1,253 @@
+import { h, mount, clear, toast, formatDate, formatNumber, todayIst } from '../core/dom.js';
+import { api } from '../core/api.js';
+import { confirmDialog, dialog } from '../core/dialog.js';
+import { searchable } from '../core/searchselect.js';
+
+/** Pieces shared by the expense screens: money, tiles, vehicle table, pager, CSV, add / edit form. */
+
+const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
+export const money = (n) => (n === '' || n === null || n === undefined ? '' : inr.format(n));
+export const monthStart = () => `${todayIst().slice(0, 8)}01`;
+
+export function tiles(el, items) {
+  mount(el, items.map(([k, v, sub]) => h('div', { class: 'tile' }, h('div', { class: 'k' }, k), h('div', { class: 'v' }, v),
+    sub ? h('div', { class: 's' }, sub) : null)));
+}
+
+/** Vehicle-wise expense for vehicles in the vehicle master, with the rest shown as one line. */
+export function vehicleTable(el, { list, outside, countLabel, onPick, showOutside = true, extra = null, showType = false }) {
+  const total = list.reduce((s, r) => s + r.amount, 0);
+  const max = Math.max(1, ...list.map((r) => r.amount));
+  mount(el, h('div', { class: 'tbl-wrap' }, h('table', {},
+    h('thead', {}, h('tr', {}, h('th', {}, 'Vehicle'), showType ? h('th', {}, 'Vehicle type') : null, h('th', { class: 'num' }, countLabel), extra ? h('th', { class: 'num' }, extra.label) : null, h('th', { class: 'num' }, 'Expense'), h('th', {}, 'Share'))),
+    h('tbody', {},
+      list.length ? null : h('tr', {}, h('td', { colspan: 4 + (extra ? 1 : 0) + (showType ? 1 : 0), class: 'empty' }, 'No expenses for vehicles in the vehicle master in this period.')),
+      list.map((r) => h('tr', {},
+        h('td', {}, h('button', { class: 'link', title: 'Show this vehicle only', onclick: () => onPick(r.Vehicle_ID) }, h('b', {}, r.Vehicle_No))),
+        showType ? h('td', {}, r.Vehicle_Type || h('span', { class: 's' }, '—')) : null,
+        h('td', { class: 'num' }, formatNumber(r.count)),
+        extra ? h('td', { class: 'num' }, formatNumber(r[extra.key])) : null,
+        h('td', { class: 'num' }, money(r.amount)),
+        h('td', { class: 'bar-cell' }, h('span', { class: 'bar' }, h('i', { style: { width: `${(r.amount / max) * 100}%` } })),
+          h('span', { class: 's' }, ` ${total ? ((r.amount / total) * 100).toFixed(1) : '0.0'}%`)))),
+      list.length ? h('tr', { class: 'total' }, h('td', {}, 'Total – vehicle master'), showType ? h('td', {}) : null, h('td', { class: 'num' }, formatNumber(list.reduce((s, r) => s + r.count, 0))),
+        extra ? h('td', { class: 'num' }, formatNumber(Math.round(list.reduce((s2, r) => s2 + (r[extra.key] || 0), 0) * 100) / 100)) : null,
+        h('td', { class: 'num' }, money(total)), h('td', {})) : null,
+      showOutside && outside && outside.rows ? h('tr', { class: 'sub' }, h('td', {}, 'Not linked to a vehicle in the master (not in totals above)'), showType ? h('td', {}) : null,
+        h('td', { class: 'num' }, formatNumber(outside.rows)), extra ? h('td', {}) : null, h('td', { class: 'num' }, money(outside.amount)), h('td', {})) : null))));
+}
+
+export function pager(el, { page, pages, total, noun, go }) {
+  const nums = (() => {
+    if (pages <= 7) return Array.from({ length: pages }, (_, i) => i + 1);
+    const set = new Set([1, pages, page - 1, page, page + 1].filter((x) => x >= 1 && x <= pages));
+    const out = [];
+    [...set].sort((a, b) => a - b).forEach((x, i, arr) => { if (i && x - arr[i - 1] > 1) out.push('…'); out.push(x); });
+    return out;
+  })();
+  mount(el,
+    h('span', { class: 'info' }, `${formatNumber(total)} ${noun} · Page ${page} of ${pages}`),
+    h('button', { disabled: page === 1, onclick: () => go(page - 1) }, 'Previous'),
+    nums.map((p) => (p === '…' ? h('span', { class: 'gap' }, '…') : h('button', { class: page === p ? 'on' : '', onclick: () => go(p) }, String(p)))),
+    h('button', { disabled: page === pages, onclick: () => go(page + 1) }, 'Next'));
+}
+
+function csvCell(v) {
+  let s = v === null || v === undefined ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+export function downloadCsv(name, cols, rows) {
+  const lines = [cols.join(','), ...rows.map((r) => cols.map((c) => csvCell(r[c])).join(','))];
+  const a = h('a', { href: URL.createObjectURL(new Blob([`\ufeff${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' })), download: name });
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+export const dateRange = (a, b) => (a ? `${formatDate(a)} – ${formatDate(b)}` : '');
+export { toast };
+
+// ---------- periods ----------
+const ymd = (d) => d.toISOString().slice(0, 10);
+export function monthRange(anyDay) {
+  const [y, m] = anyDay.slice(0, 7).split('-').map(Number);
+  return [`${anyDay.slice(0, 7)}-01`, ymd(new Date(Date.UTC(y, m, 0)))];
+}
+/** Quick period buttons. `set(from, to)` applies the range. */
+export function periodButtons(set) {
+  const today = todayIst();
+  const [y, m] = today.split('-').map(Number);
+  const last = ymd(new Date(Date.UTC(y, m - 2, 1)));
+  const opts = [
+    ['This month', () => set(monthStart(), today)],
+    ['Last month', () => set(...monthRange(last))],
+    ['Last 3 months', () => set(ymd(new Date(Date.UTC(y, m - 3, 1))), today)],
+    ['This year', () => set(`${y}-01-01`, today)],
+    ['All', () => set('', '')],
+  ];
+  return h('div', { class: 'periods', role: 'group', 'aria-label': 'Period' }, opts.map(([t, fn]) => h('button', { class: 'btn small', type: 'button', onclick: fn }, t)));
+}
+/**
+ * On first load: if nothing is in the current month but there is older data,
+ * jump to the latest month that has data (e.g. statements end last month).
+ */
+export function autoLatestMonth(res, state, set) {
+  if (res.total || !res.latestDate || !state.from || res.latestDate >= state.from) return false;
+  const [f, t] = monthRange(res.latestDate);
+  set(f, t);
+  toast(`Nothing yet this month – showing ${formatDate(res.latestDate).replace(/^\d+ /, '')}, the latest month with data.`, 'warn');
+  return true;
+}
+
+/**
+ * Add entry / Edit form shared by the expense screens.
+ * fields: [{ key, label, type: 'date'|'number'|'text'|'select'|'textarea'|'time', options: [[value, label]],
+ *            required, wide, max, step, placeholder, list (datalist values), hint }]
+ * extra(els): optional — wire live hints between fields; may return a node shown under the fields.
+ * save(payload): POST or PATCH; the form shows the server's field errors.
+ */
+export function entryForm(opts) {
+  const { title, fields, record, save, extra, note, saveLabel, prefill, sticky } = opts;
+  const editing = Boolean(record);
+  const els = {};
+  const errs = {};
+  let again = false;
+  const val = (f) => {
+    if (record) return record[f.key] !== undefined && record[f.key] !== null ? String(record[f.key]) : '';
+    if (prefill && prefill[f.key] !== undefined && prefill[f.key] !== null && prefill[f.key] !== '') return String(prefill[f.key]);
+    return f.value ?? '';
+  };
+  const initial = (f) => (editing ? val(f) : '');
+  const nodes = fields.map((f) => {
+    const id = `ef-${f.key}`;
+    let el;
+    if (f.type === 'select') {
+      el = h('select', { id }, h('option', { value: '' }, f.required ? '— Choose —' : (f.emptyLabel || '— None —')),
+        (f.options || []).map(([v, l]) => h('option', { value: v, selected: val(f) === String(v) }, l)));
+      if (val(f) && !(f.options || []).some(([v]) => String(v) === val(f))) el.appendChild(h('option', { value: val(f), selected: true }, f.missingLabel ? f.missingLabel(record) : val(f)));
+    } else if (f.type === 'textarea') {
+      el = h('textarea', { id, rows: 2, maxlength: f.max || 500 }, val(f));
+    } else {
+      el = h('input', {
+        id, type: f.type || 'text', value: val(f), step: f.step, min: f.min, max: f.type === 'date' ? todayIst() : undefined,
+        maxlength: f.type === 'text' || !f.type ? (f.max || 120) : undefined, placeholder: f.placeholder || '', class: f.upper ? 'upper' : '',
+        list: f.list ? `${id}-list` : undefined,
+      });
+    }
+    els[f.key] = el;
+    errs[f.key] = h('div', { class: 'field-error' });
+    return h('div', { class: `field${f.wide ? ' wide' : ''}` },
+      h('label', { for: id }, f.label, f.required ? h('span', { class: 'req' }, ' *') : null), el,
+      f.list ? h('datalist', { id: `${id}-list` }, f.list.map((v) => h('option', { value: v }))) : null,
+      f.hint ? h('div', { class: 's' }, f.hint) : null, errs[f.key]);
+  });
+  const live = extra ? extra(els) : null;
+  const dlg = dialog(editing ? `Edit ${title}` : `Add ${title}`, h('div', { class: 'form-grid' }, nodes,
+    live ? h('div', { class: 'wide' }, live) : null, note ? h('p', { class: 'note wide' }, note) : null),
+  async (setError) => {
+    Object.values(errs).forEach((e) => { e.textContent = ''; });
+    const payload = {};
+    for (const f of fields) {
+      if (f.skip) continue;
+      const v = els[f.key].value.trim();
+      if (editing ? v === initial(f) : v === '') continue;
+      payload[f.key] = f.type === 'number' && v !== '' ? Number(v) : v;
+    }
+    if (editing && !Object.keys(payload).length) return true;
+    try {
+      await save(payload);
+      if (again && !editing) {
+        const keep = {};
+        (sticky || []).forEach((k) => { if (els[k]) keep[k] = els[k].value; });
+        setTimeout(() => entryForm({ ...opts, record: null, prefill: keep }), 0);
+      }
+      return true;
+    } catch (err) {
+      again = false;
+      const fe = (err.details && err.details.fields) || {};
+      Object.entries(fe).forEach(([k, m]) => { if (errs[k]) errs[k].textContent = m; });
+      if (err.code === 'CONFLICT') setError('Someone else changed this entry. Close and try again.');
+      else if (!Object.keys(fe).some((k) => errs[k])) setError(err.message);
+      return false;
+    }
+  }, saveLabel || 'Save');
+  dlg.classList.add('wide-modal');
+  if (!editing && sticky) {
+    // "Save & next": saves, then opens a fresh form keeping the date and other repeating fields.
+    const form = dlg.querySelector('form');
+    const saveBtn = form.querySelector('button[type=submit]');
+    saveBtn.before(h('button', { class: 'btn', type: 'button', title: `Save and start the next entry with the same ${sticky.length > 1 ? 'date and details' : 'date'}`,
+      onclick: () => { again = true; form.requestSubmit(saveBtn); } }, 'Save & next'));
+  }
+  return { dlg, els };
+}
+
+/**
+ * One filter bar for every screen, built from the screen's own filter controls:
+ *   [ search (wide) ] [ period ▾ (+ From/To when Custom) ] [ vehicle – type to search ] [ More filters ▾ ]
+ * The other selects move under "More filters" (the button shows how many are in use).
+ * setRange(from, to) is the screen's own date setter; leave it out for screens without a date range.
+ */
+export function filterBar(filters, setRange, { years = false } = {}) {
+  const bar = h('div', { class: 'fbar' });
+  const search = filters.querySelector('input[type=search]');
+  if (search) bar.appendChild(h('div', { class: 'f-search' }, search));
+  const from = filters.querySelector('#f-from');
+  const to = filters.querySelector('#f-to');
+  if (from && to && setRange) {
+    const today = todayIst();
+    const [y, m] = today.split('-').map(Number);
+    const lastM = monthRange(ymd(new Date(Date.UTC(y, m - 2, 1))));
+    const presets = {
+      month: [monthStart(), today], last: lastM, q3: [ymd(new Date(Date.UTC(y, m - 3, 1))), today], year: [`${y}-01-01`, today], all: ['', ''],
+    };
+    const choices = [['month', 'This month'], ['last', 'Last month'], ['q3', 'Last 3 months'], ['year', 'This year']];
+    // Reports: financial years (April – March), this one and the five before it – older ones come from the archive.
+    if (years) {
+      const fyStart = m >= 4 ? y : y - 1;
+      for (let k = 0; k < 6; k += 1) {
+        const a = fyStart - k;
+        const key = `fy${a}`;
+        presets[key] = [`${a}-04-01`, k === 0 ? today : `${a + 1}-03-31`];
+        choices.push([key, `FY ${a}–${String(a + 1).slice(2)}${k === 0 ? ' (this year)' : ''}`]);
+      }
+    }
+    choices.push(['all', 'All dates'], ['custom', 'Custom dates…']);
+    const sel = h('select', { 'aria-label': 'Period', 'data-no-seg': '' }, choices.map(([v, t]) => h('option', { value: v }, t)));
+    const dates = h('div', { class: 'f-dates' }, from.closest('label') || from, to.closest('label') || to);
+    const refresh = () => {
+      const hit = Object.entries(presets).find(([, [a, b]]) => a === from.value && b === to.value);
+      if (sel.value !== 'custom' || hit) sel.value = hit ? hit[0] : 'custom';
+      dates.hidden = sel.value !== 'custom';
+    };
+    sel.addEventListener('change', () => {
+      if (sel.value === 'custom') { dates.hidden = false; from.focus(); return; }
+      setRange(...presets[sel.value]);
+    });
+    // The screen sets the dates itself too (e.g. it opens on the latest month with data).
+    const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    for (const el of [from, to]) {
+      Object.defineProperty(el, 'value', { configurable: true, get() { return desc.get.call(this); }, set(v) { desc.set.call(this, v); refresh(); } });
+    }
+    bar.append(sel, dates);
+    refresh();
+  }
+  filters.querySelectorAll('input[type=month]').forEach((el) => bar.appendChild(el.closest('label') || el));
+  const vehicle = filters.querySelector('#f-vehicle');
+  if (vehicle) { bar.appendChild(vehicle); searchable(vehicle, { placeholder: 'Every vehicle' }); }
+  const rest = [...filters.querySelectorAll('select')].filter((el) => el !== vehicle && !bar.contains(el));
+  if (rest.length) {
+    const more = h('div', { class: 'f-more', hidden: true }, rest.map((el) => el.closest('label') || el));
+    const count = h('b', { hidden: true });
+    const btn = h('button', { class: 'btn f-more-btn', type: 'button', 'aria-expanded': 'false', onclick: () => { more.hidden = !more.hidden; btn.setAttribute('aria-expanded', String(!more.hidden)); } }, 'More filters ▾', count);
+    const used = () => { const n = rest.filter((el) => el.value !== '' && el.selectedIndex > 0).length; count.textContent = String(n); count.hidden = !n; };
+    rest.forEach((el) => el.addEventListener('change', used));
+    used();
+    bar.append(btn, more);
+  }
+  // Anything else the screen had (checkboxes, buttons) stays at the end.
+  [...filters.children].forEach((el) => { if (!bar.contains(el)) bar.appendChild(el); });
+  return bar;
+}
+
