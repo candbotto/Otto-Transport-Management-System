@@ -699,14 +699,19 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
    */
   async function pack(query = {}) {
     const today = toIstDate(clock());
-    const month = /^\d{4}-\d{2}$/.test(String(query.month || '')) ? query.month : today.slice(0, 7);
-    const [mFrom, mEnd] = monthBounds(month);
-    const mTo = mEnd > today ? today : mEnd;
+    // A chosen period (from / to, as on the Fleet MIS screen) or a whole month (default: this month).
+    const pFrom = anyDate(query.from); const pTo = anyDate(query.to);
+    const usePeriod = pFrom && pTo && pFrom <= pTo;
+    const month = usePeriod ? pTo.slice(0, 7) : (/^\d{4}-\d{2}$/.test(String(query.month || '')) ? query.month : today.slice(0, 7));
+    const [monthFrom, mEnd] = monthBounds(month);
+    const mFrom = usePeriod ? pFrom : monthFrom;
+    const mTo = usePeriod ? (pTo > today ? today : pTo) : (mEnd > today ? today : mEnd);
     const data = await load();
     const figures = async (a, b) => { const c = await compute(data, a, b); return { from: a, to: b, kpis: c.kpis, cat: c.cat, vehicles: c.vehicles }; };
     const cur = await figures(mFrom, mTo);
     const months = [];
-    for (let i = 2; i >= 0; i -= 1) { const ym = prevMonth(month, i); const [a, b] = monthBounds(ym); months.push({ month: ym, ...(await figures(a, b > today ? today : b)) }); }
+    // last 6 months, month by month
+    for (let i = 5; i >= 0; i -= 1) { const ym = prevMonth(month, i); const [a, b] = monthBounds(ym); months.push({ month: ym, ...(await figures(a, b > today ? today : b)) }); }
     const qStartMonth = (ym) => { const m = Number(ym.slice(5, 7)); const y = Number(ym.slice(0, 4)); const sm = [4, 7, 10, 1][Math.floor(((m + 8) % 12) / 3)]; return `${sm > m ? y - 1 : y}-${String(sm).padStart(2, '0')}`; };
     const qName = (ym) => { const m = Number(ym.slice(5, 7)); const y = Number(ym.slice(0, 4)); const fy = m >= 4 ? y : y - 1; return `Q${Math.floor(((m + 8) % 12) / 3) + 1} FY ${fy}-${String(fy + 1).slice(2)}`; };
     const q0 = qStartMonth(month); const q0From = `${q0}-01`; const q0To = (() => { const e = monthBounds(prevMonth(q0, -2))[1]; return e > today ? today : e; })();
@@ -813,7 +818,30 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     cases.sort((x, y) => x.finding.localeCompare(y.finding) || firstDate(x).localeCompare(firstDate(y)) || x.vehicle.localeCompare(y.vehicle));
 
     const pickKpis = (f) => ({ overall: f.kpis.overallCost, operating: f.kpis.operatingCost, fixed: f.kpis.fixedCost, employee: f.kpis.employeeCost, km: f.kpis.totalKm, trips: f.kpis.trips, costPerKm: f.kpis.overallCostPerKm, operatingPerKm: f.kpis.operatingCostPerKm, kmpl: f.kpis.kmpl, utilization: f.kpis.dayUtilization, cat: f.cat });
+    // ---- Slide 3: one line per leakage – what was found, ₹ for the period and a year, C&B recommendation, owner.
+    const periodDays = Math.max(1, F.daysBetween(mFrom, mTo));
+    const yearOf = (x) => (x ? r2((x * 365) / periodDays) : null);
+    const topVeh = (list) => { const v = [...new Map(list.filter((a) => a.vehicle).sort((a, b) => (b.impact || 0) - (a.impact || 0)).map((a) => [a.vehicle, a])).keys()]; return v.length ? `${v.slice(0, 3).join(', ')}${v.length > 3 ? ` +${v.length - 3} more` : ''}` : ''; };
+    const deckLeaks = [];
+    const leakLine = (type, area, what, rec2, owner) => {
+      const list = byType(type); if (!list.length) return;
+      const amount = r2(list.reduce((t, a) => t + (a.impact > 0 ? a.impact : 0), 0));
+      deckLeaks.push({ area, leak: what(list), found: topVeh(list), cases: list.length, amount: amount || null, annual: yearOf(amount), recommendation: rec2, owner });
+    };
+    leakLine('Low mileage', 'Fuel', (l) => `**${n(l.length, 'vehicle')}** below mileage benchmark`, '**Full-tank** fills only, weekly **bunk bill vs odometer** check, set **benchmark KM/L** per vehicle', 'Manager – Fleet');
+    leakLine('Over-fill', 'Fuel', (l) => `**${n(l.length, 'vehicle')}** with fills larger than the tank`, 'Verify bills with the bunk; **fuel card / credit bill** only, no cash fills', 'Manager – Fleet');
+    if (noTrips.length) deckLeaks.push({ area: 'Fuel', leak: `**${n(noTrips.length, 'vehicle')}** got fuel with **no trips**`, found: noTrips.slice(0, 3).map((v) => v.Vehicle_No).join(', '), cases: noTrips.length, amount: r2(noTrips.reduce((t, v) => t + (v.fuel || 0), 0)) || null, annual: yearOf(r2(noTrips.reduce((t, v) => t + (v.fuel || 0), 0))), recommendation: '**No trip entry, no fuel** – daily match of fuel and trip sheets', owner: 'Data entry + Manager – Fleet' });
+    if (noFuel.length) deckLeaks.push({ area: 'Fuel', leak: `**${n(noFuel.length, 'vehicle')}** ran 300+ KM with **no fuel bill**`, found: noFuel.slice(0, 3).map((v) => v.Vehicle_No).join(', '), cases: noFuel.length, amount: null, annual: null, recommendation: 'Enter every fill the **same day**; unbilled fuel = **unverified spend**', owner: 'Data entry' });
+    leakLine('Repeat repair', 'Maintenance', (l) => `**${n(l.length, 'repeat repair')}** within ${al.limits.repeatRepairDays} days`, '**Root cause + warranty** on first job; **2 quotations** above ₹10,000', 'Sr. Manager – Admin');
+    leakLine('Cost per KM up', 'Running cost', (l) => `**${n(l.length, 'vehicle')}** cost per KM above their 3-month average`, 'Monthly **vehicle cost review**; question bills on these vehicles first', 'Manager – Fleet');
+    leakLine('Idle vehicle', 'Fleet use', (l) => `**${n(l.length, 'vehicle')}** idle over ${al.limits.idleDays} days (fixed cost still paid)`, 'Put on a route through **Bus allocation**, or review **fleet size**', 'Manager – Fleet');
+    leakLine('High dead KM', 'Routes', (l) => `**${n(l.length, 'vehicle')}** running empty above ${al.limits.deadKmPct}% of KM`, '**Re-plan routes** and parking points to cut empty running', 'Manager – Fleet');
+    leakLine('Odometer gap', 'Trips', (l) => `**${n(l.length, 'vehicle')}** with **KM not covered by trips**`, 'Find the missing trips; **no personal use** – gate log check', 'Manager – Fleet');
+    leakLine('Over budget', 'Budget', (l) => `**${n(l.length, 'category', 'categories')}** over budget`, '**Approval before spend** beyond budget; monthly budget review', 'Head – Factory & WH');
+    const deckLeakTotal = r2(deckLeaks.reduce((t, x) => t + (x.amount || 0), 0));
+
     return {
+      period: { from: mFrom, to: mTo, days: periodDays }, deckLeaks, deckLeakTotal, deckLeakAnnual: yearOf(deckLeakTotal),
       month, from: mFrom, to: mTo, current: { ...pickKpis(cur), top: cur.vehicles.filter((v) => v.km >= MIN_KM_FOR_RANK && v.costPerKm !== null).sort((a, b) => b.costPerKm - a.costPerKm).slice(0, 8).map((v) => ({ Vehicle_No: v.Vehicle_No, km: v.km, overall: v.overall, costPerKm: v.costPerKm, kmpl: v.kmpl })) },
       months: months.map((m) => ({ month: m.month, ...pickKpis(m) })),
       quarter: { current: { name: quarter.current.name, from: quarter.current.from, to: quarter.current.to, ...pickKpis(quarter.current) }, previous: { name: quarter.previous.name, from: quarter.previous.from, to: quarter.previous.to, ...pickKpis(quarter.previous) } },

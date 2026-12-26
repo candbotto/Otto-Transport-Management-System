@@ -316,8 +316,8 @@ test('mis pack: month, 3-month comparison, quarter, gaps, leakages and recommend
   const mis = setup();
   const p = await mis.pack({ month: '2026-12' });
   assert.equal(p.month, '2026-12');
-  assert.deepEqual(p.months.map((m) => m.month), ['2026-10', '2026-11', '2026-12']);
-  assert.equal(p.months[2].km, 900);
+  assert.deepEqual(p.months.map((m) => m.month), ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12']);
+  assert.equal(p.months[5].km, 900);
   assert.equal(p.quarter.current.name, 'Q3 FY 2026-27'); // Oct–Dec
   assert.equal(p.quarter.previous.name, 'Q2 FY 2026-27');
   assert.ok(p.gaps.some((g) => /\*\*/.test(g.gap)));

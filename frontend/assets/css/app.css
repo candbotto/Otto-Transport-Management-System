@@ -596,7 +596,7 @@ body.printing .print-ack { display: grid; }
 /* ---- Touch and tablet fixes (26 Dec 2026) ---- */
 /* A row of choice buttons stays inside its form column (it wraps instead of sliding under the next field). */
 .field { grid-template-columns: minmax(0, 1fr); min-width: 0; }
-.seg.seg-auto { width: auto; }
+.seg.seg-auto { width: fit-content; max-width: 100%; }
 /* Phones and tablets (finger, not mouse): boxes and buttons at least 40px tall, easier to tap. Mouse screens unchanged. */
 @media (pointer: coarse) {
   .btn, button.btn, .seg-btn, .chip, .pager button, select,
@@ -610,7 +610,7 @@ body.printing .print-ack { display: grid; }
   input:not([type="checkbox"]):not([type="radio"]), select, textarea, .ss-input { font-size: 16px; }
 }
 /* Phones: wide tables scroll sideways with the first column (ID / name) kept in view. */
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   .tbl-wrap > table th:first-child, .tbl-wrap > table td:first-child { position: sticky; left: 0; z-index: 1; background: #fff; box-shadow: 2px 0 0 var(--line); }
   .tbl-wrap > table thead th:first-child { background: var(--brand); z-index: 2; }
   .tbl-wrap > table tr.total td:first-child { background: var(--brand-soft); }
@@ -620,7 +620,7 @@ body.printing .print-ack { display: grid; }
   .tbl-tools > .grow { flex-basis: 100%; }
 }
 /* Phones: entry lists as cards (one card per row, label above each value). */
-@media (max-width: 760px) {
+@media screen and (max-width: 760px) {
   .tbl-wrap:has(> table.list-cards) { border: 0; background: transparent; overflow: visible; }
   table.list-cards, table.list-cards tbody { display: block; width: 100%; }
   table.list-cards thead { display: none; }
@@ -639,3 +639,22 @@ tr.dp-manual td { background: var(--brand-soft); }
 tr.dp-swap td { outline: 2px solid var(--brand); outline-offset: -2px; }
 .status.warn-note { background: var(--brand-soft); color: var(--brand-deep); font-weight: 600; }
 .dp-tools { flex-wrap: wrap; }
+
+/* Printed reports: tables fit the paper – cells wrap, wide tables print landscape and smaller (26 Dec 2026). */
+@media print {
+  .print-sheet th, .print-sheet td { white-space: normal !important; overflow-wrap: break-word; }
+  .print-sheet td.num, .print-sheet th.num, .print-sheet .num { white-space: nowrap !important; }
+  .print-sheet .bar-cell { min-width: 0 !important; }
+  .print-sheet .bar-cell .bar { width: 60px; }
+  .print-sheet.wide table th, .print-sheet.wide table td { font-size: 10px; padding: 3px 4px; }
+  .print-sheet.wider { zoom: .8; }
+  .print-sheet .chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .print-sheet .chart-card, .print-sheet .tiles, .print-sheet .gauges { break-inside: avoid; }
+}
+/* Fleet MIS: what changed vs last period */
+.mis-changes { margin: 10px 0; }
+.chg-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px 18px; }
+.chg-list li { display: grid; grid-template-columns: 22px 1fr; gap: 2px 6px; align-items: start; padding: 6px 0; border-bottom: 1px solid #eceeef; }
+.chg-list li .s { grid-column: 2; }
+.chg-ico { font-weight: 700; line-height: 1.4; }
+.chg-ico.bad { color: var(--bad); } .chg-ico.good { color: var(--good); }

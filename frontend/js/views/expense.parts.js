@@ -203,6 +203,17 @@ export function filterBar(filters, setRange, { years = false } = {}) {
       month: [monthStart(), today], last: lastM, q3: [ymd(new Date(Date.UTC(y, m - 3, 1))), today], year: [`${y}-01-01`, today], all: ['', ''],
     };
     const choices = [['month', 'This month'], ['last', 'Last month'], ['q3', 'Last 3 months'], ['year', 'This year']];
+    // Reports: quarters (April – June, July – September, October – December, January – March), 6 and 12 months.
+    if (years) {
+      const qStart = (yy, mm) => { const sm = mm >= 4 ? Math.floor((mm - 4) / 3) * 3 + 4 : 1; return [yy, sm]; };
+      const [qy, qm] = qStart(y, m);
+      const lastQ = new Date(Date.UTC(qy, qm - 4, 1));
+      presets.thisq = [ymd(new Date(Date.UTC(qy, qm - 1, 1))), today];
+      presets.lastq = [ymd(lastQ), ymd(new Date(Date.UTC(qy, qm - 1, 0)))];
+      presets.q6 = [ymd(new Date(Date.UTC(y, m - 6, 1))), today];
+      presets.m12 = [ymd(new Date(Date.UTC(y, m - 12, 1))), today];
+      choices.splice(3, 0, ['thisq', 'This quarter'], ['lastq', 'Last quarter'], ['q6', 'Last 6 months'], ['m12', 'Last 12 months']);
+    }
     // Reports: financial years (April – March), this one and the five before it – older ones come from the archive.
     if (years) {
       const fyStart = m >= 4 ? y : y - 1;

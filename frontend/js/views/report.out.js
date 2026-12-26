@@ -79,6 +79,11 @@ const roleName = (r) => ({ OPERATOR: 'Data entry', SUPERVISOR: 'Supervisor', MAN
 
 /** Shows `sheet` alone and opens the print window (A4; landscape when asked). */
 export function printNow(sheet, { title, landscape = false }) {
+  // Wide tables: landscape from 9 columns, smaller text from 12, scaled down from 15 – so no column falls off the paper.
+  const cols = Math.max(0, ...[...sheet.querySelectorAll('table')].map((t) => Math.max(0, ...[...t.rows].map((r) => [...r.cells].reduce((n, c) => n + (c.colSpan || 1), 0)))));
+  if (cols >= 9) landscape = true;
+  if (cols >= 12) sheet.classList.add('wide');
+  if (cols >= 15) sheet.classList.add('wider');
   document.body.appendChild(sheet);
   document.body.classList.add('printing');
   // A stylesheet file, not an inline <style>: the page security policy (style-src 'self') blocks inline styles.

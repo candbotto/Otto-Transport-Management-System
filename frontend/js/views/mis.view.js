@@ -2,7 +2,8 @@ import { h, mount, formatNumber, formatDate } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { dialog } from '../core/dialog.js';
 import { tiles, downloadCsv, toast } from './expense.parts.js';
-import { printNow, masthead, printedLine } from './report.out.js';
+import { insights } from '../core/mis.insights.js';
+import { auth } from '../core/auth.js';
 import { periodScreen, table, td, qs } from './reports.view.js';
 import { experience } from '../core/dates.js';
 import { C, inrShort, inrFull, numShort, gauge, chartCard, lineChart, hBars, groupedColumns, stackedColumns } from '../core/charts.js';
@@ -155,11 +156,20 @@ export async function renderMis(outlet) {
       const inputs = table([['Input'], ['Where to fill'], ['Filled', 1], [''], ['Completes']],
         r.inputs.map((i) => h('tr', {}, td(h('b', {}, i.field)), td(i.where), td(i.of === null ? formatNumber(i.filled) : `${formatNumber(i.filled)} of ${formatNumber(i.of)}`, true), h('td', { class: 'bar-cell' }, i.of === null ? null : bar(i.filled, i.of)), td(h('span', { class: 's' }, i.needed)))));
 
-      const packBtn = h('button', { class: 'btn primary', type: 'button', title: 'Page 1–2: this month, 3-month and quarter comparison (cards, gauges, charts) · page 3: audit findings and recommendations', onclick: () => printPack(r.to.slice(0, 7), { hero, gauges, small, charts: [trendChart, catChart, budgetChart, topChart, kmplChart] }) }, `MIS report ${monthName(r.to.slice(0, 7))} – 3 pages (PDF)`);
+      const packBtn = h('button', { class: 'btn primary', type: 'button', title: '3 slides for the MD: cost, fleet performance, leakages with C&B recommendations – for the period chosen above' }, 'MIS presentation – 3 slides (PPT)');
+      packBtn.addEventListener('click', async () => {
+        packBtn.disabled = true; const label = packBtn.textContent; packBtn.textContent = 'Making the slides…';
+        try {
+          const p = await api.get(`/api/v1/reports/mis-pack?from=${r.from}&to=${r.to}`);
+          const { downloadDeck } = await import('./mis.deck.js');
+          await downloadDeck(r, p, (auth.user || {}).displayName || '');
+          toast('Presentation saved – open it from your downloads');
+        } catch (err) { toast(err.message, 'bad'); } finally { packBtn.disabled = false; packBtn.textContent = label; }
+      });
       return [
         h('div', { class: 'tbl-tools' }, h('p', { class: 's grow' }, `Compared with ${formatDate(r.previous.from)} – ${formatDate(r.previous.to)}.`), packBtn),
         r.filtered ? h('p', { class: 'status filtered-note' }, 'Filtered: costs not linked to a vehicle (driver salaries, food / overtime / expenses without a vehicle) are left out.') : null,
-        hero, gauges, small,
+        hero, changes(k), gauges, small, monthTable(r.trend, r.to),
         h('div', { class: 'chart-grid' }, trendChart, catChart, budgetChart, topChart, kmplChart, dailyChart),
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Vehicle-wise cost, mileage and utilization', h('small', {}, ' highest overall cost first · click a vehicle for its entries')), csv),
         vehicles,
@@ -170,72 +180,33 @@ export async function renderMis(outlet) {
   });
 }
 
-// ---------------------------------------------------------------- MIS report (3 pages)
-/** "**word** rest" → [<b>word</b>, " rest"] */
-const rich = (t) => String(t || '').split('**').map((x, i) => (i % 2 ? h('b', {}, x) : x));
-async function printPack(month, screen) {
-  let p;
-  try { p = await api.get(`/api/v1/reports/mis-pack?month=${month}`); } catch (err) { toast(err.message, 'bad'); return; }
-  const money0 = (v) => (v === null || v === undefined ? '—' : inrFull(v));
-  const T = (head, rows, cls = '') => h('table', { class: `pay-table ${cls}` }, h('thead', {}, h('tr', {}, head.map(([l, n]) => h('th', { class: n ? 'num' : '' }, l)))),
-    h('tbody', {}, rows.map((r) => h('tr', { class: r.total ? 'total' : '' }, (r.cells || r).map((c, i) => h('td', { class: head[i] && head[i][1] ? 'num' : '' }, c ?? ''))))));
-  // A clean copy of what is on the screen (no buttons, no hidden tables).
-  const copy = (node) => { const c = node.cloneNode(true); c.querySelectorAll('button, details.chart-table, .no-print').forEach((x) => x.remove()); return c; };
-  // ▲ / ▼ change chip; cost going up is bad, KM / mileage going up is good.
-  const chip = (now, before, { costly = true, vs = '' } = {}) => {
-    if (now === null || before === null || now === undefined || before === undefined || !before) return h('span', { class: 's' }, before ? '' : `no ${vs || 'earlier'} figure`);
-    const pctv = Math.round(((now - before) / Math.abs(before)) * 1000) / 10;
-    const bad = costly ? pctv > 0 : pctv < 0;
-    return h('span', { class: `delta ${pctv === 0 ? '' : bad ? 'bad' : 'good'}` }, `${pctv > 0 ? '▲' : pctv < 0 ? '▼' : '='} ${formatNumber(Math.abs(pctv))}% vs ${vs}`);
+// ---------------------------------------------------------------- What changed / month by month (26 Dec 2026)
+/** What moved against the last period, worst first, each with where to improve. */
+function changes(k) {
+  const list = insights(k, { money: inrShort, perKm, num: (v) => formatNumber(Math.round(v)) });
+  return h('div', { class: 'card mis-changes' }, h('h2', {}, 'What changed vs last period', h('small', {}, ' and where to improve')),
+    list.length ? h('ul', { class: 'chg-list' }, list.map((x) => h('li', { class: x.tone },
+      h('span', { class: `chg-ico ${x.tone}` }, x.tone === 'bad' ? '▲' : '✓'), h('b', {}, x.text), h('div', { class: 's' }, x.hint))))
+      : h('p', { class: 's' }, 'No big change against the last period (or no figures for it yet).'));
+}
+/** Last 6 months with ▲ / ▼ against the month before. */
+function monthTable(trend, to = '') {
+  const m6 = (trend || []).slice(-6);
+  if (m6.length < 2) return null;
+  const last = m6[m6.length - 1].month;
+  const end = new Date(Date.UTC(Number(last.slice(0, 4)), Number(last.slice(5, 7)), 0)).toISOString().slice(0, 10);
+  const part = to.startsWith(last) && to < end ? ` · ${monthName(last)} only up to ${formatDate(to)}` : '';
+  const arrow = (now, before, lower) => {
+    if (now === null || now === undefined || !before) return h('span', { class: 's' }, '—');
+    const c = Math.round(((now - before) / Math.abs(before)) * 1000) / 10;
+    const worse = lower ? c > 0 : c < 0;
+    return h('span', { class: `delta ${c === 0 ? '' : worse ? 'bad' : 'good'}` }, `${c > 0 ? '▲' : c < 0 ? '▼' : '='} ${formatNumber(Math.abs(c))}%`);
   };
-  const orNa = (v, f) => (v === null || v === undefined ? na() : f(v));
-  const m3 = p.months; const [, prev, cur] = m3;
-  const qc = p.quarter.current; const qp = p.quarter.previous;
-  const head = (title) => [masthead(), h('div', { class: 'report-title' }, title),
-    h('div', { class: 'header' }, h('span', {}, h('b', {}, 'Period: '), `${formatDate(p.from)} – ${formatDate(p.to)}`), h('span', {}, h('b', {}, 'Quarter: '), `${qc.name} (${formatDate(qc.from)} – ${formatDate(qc.to)})`),
-      h('span', {}, h('b', {}, 'Alerts: '), `${p.alertCounts.high} high · ${p.alertCounts.medium} medium · ${p.alertCounts.low} low`))];
-  const [trendChart, catChart, budgetChart, topChart, kmplChart] = screen.charts;
-
-  // Page 1 – this month: the same cards, gauges and charts as the Fleet MIS screen.
-  const page1 = h('div', { class: 'pg vis' }, head(`Transport MIS – ${monthName(p.month)}`),
-    h('h3', { class: 'sec-title' }, '1. Overall transport expenses – this month'),
-    copy(screen.hero), copy(screen.gauges), copy(screen.small),
-    h('div', { class: 'chart-grid pack-2' }, copy(catChart), copy(topChart)));
-
-  // Page 2 – 3-month and quarter comparison as cards and charts.
-  const cards = (a, b, vs) => h('div', { class: 'tiles kpi-hero' },
-    kpi('Overall cost', orNa(a.overall, short), { change: chip(a.overall, b.overall, { vs }) }),
-    kpi('Operating cost', orNa(a.operating, short), { change: chip(a.operating, b.operating, { vs }) }),
-    kpi('Overall cost / KM', orNa(a.costPerKm, perKm), { change: chip(a.costPerKm, b.costPerKm, { vs }) }),
-    kpi('Total KM', orNa(a.km, (v) => formatNumber(v)), { change: chip(a.km, b.km, { costly: false, vs }), sub: `KM per litre ${a.kmpl ?? 'N/A'}` }));
-  const monthCols = chartCard('Last 3 months – cost', 'operating, fixed and overall',
-    groupedColumns({ labels: m3.map((m) => monthName(m.month)), series: [{ name: 'Operating', color: C.s1, values: m3.map((m) => m.operating || 0) }, { name: 'Fixed', color: C.s3, values: m3.map((m) => m.fixed || 0) }, { name: 'Overall', color: C.s2, values: m3.map((m) => m.overall || 0) }], format: inrShort, height: 190 }),
-    { legend: [['Operating', C.s1], ['Fixed', C.s3], ['Overall', C.s2]] });
-  const qCats = p.categories.filter((k) => qc.cat[k] || qp.cat[k]);
-  const quarterCols = chartCard(`Quarter by category – ${qp.name} vs ${qc.name}`, `${qc.name} runs to ${formatDate(qc.to)}`,
-    groupedColumns({ labels: qCats.map((k) => k.replace('Driver salary + benefits', 'Salary').replace('Insurance, tax, permit', 'Ins/Tax').replace('EMI / lease / hire', 'EMI')), series: [{ name: qp.name, color: C.s3, values: qCats.map((k) => qp.cat[k] || 0) }, { name: qc.name, color: C.s1, values: qCats.map((k) => qc.cat[k] || 0) }], format: inrShort, height: 190 }),
-    { legend: [[qp.name, C.s3], [qc.name, C.s1]] });
-  const page2 = h('div', { class: 'pg vis' }, head('3-month and quarterly comparison'),
-    h('h3', { class: 'sec-title' }, `2. ${monthName(cur.month)} vs ${monthName(prev.month)}`), cards(cur, prev, monthName(prev.month)),
-    h('h3', { class: 'sec-title' }, `3. ${qc.name} vs ${qp.name}`), cards(qc, qp, qp.name),
-    h('div', { class: 'chart-grid pack-3' }, monthCols, quarterCols, copy(trendChart)),
-    h('div', { class: 'chart-grid pack-2' }, copy(budgetChart), copy(kmplChart)));
-  const page3 = h('div', { class: 'pg audit' }, masthead(), h('div', { class: 'report-title' }, 'Audit findings and recommendations'),
-    h('h3', { class: 'sec-title' }, '4. Gaps found in transport expenses'),
-    p.gaps.length ? T([['Area'], ['Gap found'], ['Effect']], p.gaps.map((g) => [h('b', {}, g.area), rich(g.gap), rich(g.effect)])) : h('p', {}, 'No gaps found this month.'),
-    h('h3', { class: 'sec-title' }, '5. Possible cost leakages from these gaps'),
-    p.leaks.length ? T([['Area'], ['Possible leakage'], ['Cases', true], ['Estimated ₹', true]], [...p.leaks.map((l) => [h('b', {}, l.area), l.leak, formatNumber(l.cases), l.amount === null ? 'Check bills' : money0(l.amount)]),
-      { total: true, cells: ['Total', 'Estimated leakage this month', '', money0(p.leakTotal)] }]) : h('p', {}, 'No leakage signals this month.'),
-    h('h3', { class: 'sec-title' }, '6. Recommendations – process audit for cost control'),
-    T([['Area'], ['Finding'], ['Recommendation'], ['Owner'], ['Expected saving', true]], p.recommendations.map((x) => [h('b', {}, x.area), rich(x.finding), rich(x.action), x.owner, x.saving ? money0(x.saving) : '—'])),
-    h('h3', { class: 'sec-title' }, '7. Case list – date, vehicle and driver for each finding', h('small', {}, ` ${formatNumber(p.cases.length)} case${p.cases.length === 1 ? '' : 's'} · check each against the entry ID in the sheet`)),
-    p.cases.length ? T([['S.no', true], ['Date'], ['Vehicle No'], ['Driver operated'], ['Entry ID'], ['Finding'], ['Detail'], ['₹', true]],
-      p.cases.map((c, i) => [String(i + 1), String(c.date || '').split('|').filter(Boolean).map(formatDate).join(' – ') || '—', h('b', {}, c.vehicle || '—'), c.driver || '—', c.entry || '—', h('b', {}, c.finding), c.detail, c.amount ? money0(c.amount) : '—']), 'cases')
-      : h('p', {}, 'No cases this month.'),
-    h('p', { class: 'note' }, 'Estimates are worked out from this month\'s entries in OTMS (benchmarks, 3-month averages, budgets and fixed costs); they show where to look, not proven losses.'),
-    printedLine());
-  const sheet = h('div', { class: 'print-sheet mis-pack' }, page1, page2, page3);
-  printNow(sheet, { title: `OTMS Transport MIS ${monthName(p.month)}`, landscape: true });
+  const rows = [['Overall cost', (m) => m.overall, rs, true], ['Operating cost', (m) => m.operating, rs, true], ['Fixed cost', (m) => m.fixed, rs, true],
+    ['Cost per KM', (m) => m.costPerKm, (v) => or(v, perKm), true], ['Total KM', (m) => m.km, plain, false], ['KM per litre', (m) => m.kmpl, (v) => or(v, plain), false]];
+  return h('div', { class: 'card' }, h('h2', {}, 'Month by month', h('small', {}, ` last 6 months · ▲ / ▼ against the month before (red = worse, green = better)${part}`)),
+    h('div', { class: 'tbl-wrap' }, table([['Measure'], ...m6.map((m) => [monthName(m.month), 1])],
+      rows.map(([label, f, fmt, lower]) => h('tr', {}, td(h('b', {}, label)), ...m6.map((m, i) => td(h('div', {}, fmt(f(m)), i ? h('div', {}, arrow(f(m), f(m6[i - 1]), lower)) : null), true)))))));
 }
 
 // ---------------------------------------------------------------- Alerts
