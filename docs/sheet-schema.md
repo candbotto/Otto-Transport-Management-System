@@ -525,3 +525,5 @@ vehicle to its entries. Cards show short Indian amounts (₹50K, ₹2.03 L, ₹2
 - Sign-off block removed from Reports-module prints. It stays on the entry-module sheets: Daily entry › Cleaning amount, Daily entry › Overtime (new payment sheet, `GET /api/v1/overtime/payment`, overtime:read), Daily entry › Duty plan, and Expenses › Food allowance report.
 - Print page size now loads from `assets/css/page-landscape.css` / `page-portrait.css`. The page security policy blocks inline styles, so the earlier inline `@page` rule was ignored.
 - Fleet MIS PDF page 3: new "Case list". Each finding has its date, vehicle number, the driver who operated the vehicle that day (or the last driver before), the entry ID (Fuel / Trip / Maintenance ID), the detail and ₹, for checking back-dated entries.
+- Driver_Master `Driver_Type` (header renamed from "Driver Type"): Bus / Tanker / Gv / Car. Daily entry › Duty plan plans only drivers whose type is exactly "Bus".
+- Sign-off: FLEET MANAGER, Sr. MANAGER - ADMIN and HEAD - FACTORY & WH are shown as "Mr. NAME". User_Master USR-0009 Display_Name set to "P.V ARUNMOZHI".

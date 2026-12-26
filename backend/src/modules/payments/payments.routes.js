@@ -13,7 +13,7 @@ const { toIstDate } = require('../../utils/dates');
  *        (active users whose Notes hold that title in User_Master).
  */
 const SIGNERS = [
-  ['managerFleet', 'MANAGER - FLEET', /\bMANAGER\s*-\s*FLEET\b/i],
+  ['managerFleet', 'FLEET MANAGER', /\bMANAGER\s*-\s*FLEET\b|\bFLEET\s+MANAGER\b/i],
   ['managerAdmin', 'Sr. MANAGER - ADMIN', /\bSR\.?\s*MANAGER\s*-\s*ADMIN\b/i],
   ['headFactory', 'HEAD - FACTORY & WH', /\bHEAD\s*-\s*FACTORY\b/i],
 ];
@@ -57,7 +57,9 @@ function signatoriesHandler({ db }) {
     const data = {};
     for (const [k, title, re] of SIGNERS) {
       const u = active.find((x) => re.test(String(x.Notes || '')));
-      data[k] = { title, name: u ? u.Display_Name || u.Username : '' };
+      // Client managers are shown as "Mr. NAME" (26 Dec 2026).
+      const name = u ? String(u.Display_Name || u.Username).trim() : '';
+      data[k] = { title, name: name && !/^(mr|mrs|ms|dr)\.?\s/i.test(name) ? `Mr. ${name}` : name };
     }
     res.json({ data });
   };

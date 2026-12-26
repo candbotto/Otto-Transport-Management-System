@@ -64,7 +64,7 @@ export async function render(outlet) {
       h('div', { class: 'two-cards' },
         h('div', { class: 'card' }, h('h2', {}, 'Message for the group', h('small', {}, ' Tamil')), text, h('div', { class: 'tbl-tools' }, copy, wa)),
         h('div', { class: 'card' }, h('h2', {}, 'Drivers on duty this week'), h('div', { class: 'tbl-wrap' }, sum))),
-      h('p', { class: 'note' }, 'Priority 1 = the least bus KM this month (lowest third of drivers). Priority 2 = back after 3 or more days without trips, or no bus the day before. Within a priority, fewer duties this week first, then lower KM. One duty a day per driver unless there are not enough drivers. Buses: the day\'s bus allocation, else the bus the driver used most in the last 30 days.'));
+      h('p', { class: 'note' }, 'Only drivers with Driver type = Bus in Masters › Drivers are planned. Priority 1 = the least bus KM this month (lowest third of drivers). Priority 2 = back after 3 or more days without trips, or no bus the day before. Within a priority, fewer duties this week first, then lower KM. One duty a day per driver unless there are not enough drivers. Buses: the day\'s bus allocation, else the bus the driver used most in the last 30 days.'));
   }
 
   async function printPlan(p) {

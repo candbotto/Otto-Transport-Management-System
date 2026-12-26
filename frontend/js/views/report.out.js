@@ -71,7 +71,7 @@ export async function ackBlock() {
   const box = (role, title, name) => h('div', {}, h('div', { class: 'ack-line' }), h('b', {}, role), title ? h('div', { class: 'ack-title' }, title) : null, h('div', { class: 'ack-name' }, name || '\u00a0'));
   return h('div', { class: 'print-ack' },
     box('Checked & Prepared by', user.role ? roleName(user.role) : '', user.displayName || user.username || ''),
-    box('Approved by', (s.managerFleet || {}).title || 'MANAGER - FLEET', (s.managerFleet || {}).name),
+    box('Approved by', (s.managerFleet || {}).title || 'FLEET MANAGER', (s.managerFleet || {}).name),
     box('Approved by', (s.managerAdmin || {}).title || 'Sr. MANAGER - ADMIN', (s.managerAdmin || {}).name),
     box('Final Authorization by', (s.headFactory || {}).title || 'HEAD - FACTORY & WH', (s.headFactory || {}).name));
 }

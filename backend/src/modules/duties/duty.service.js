@@ -46,7 +46,8 @@ function createDutyService({ db, clock = () => new Date() }) {
       .map((e) => db.repo(e).findAll().catch((err) => { if (/missing from the spreadsheet/.test(err.message)) return []; throw err; })));
     const bus = new Set(vehicles.filter((v) => String(v.Vehicle_Type || '').toLowerCase() === 'bus').map((v) => key(v.Vehicle_ID)));
     const vNo = new Map(vehicles.map((v) => [key(v.Vehicle_ID), v.Vehicle_No]));
-    const active = drivers.filter((d) => String(d.Status || 'Active') !== 'Inactive');
+    // Only drivers whose Driver_Type is exactly "Bus" in the driver master (26 Dec 2026).
+    const active = drivers.filter((d) => String(d.Status || 'Active') !== 'Inactive' && String(d.Driver_Type || '').trim().toLowerCase() === 'bus');
     const byId = new Map(active.map((d) => [key(d.Driver_ID), d]));
     const byName = new Map(active.map((d) => [nameKey(d.Driver_Name), d]));
     const T = [];
@@ -72,7 +73,7 @@ function createDutyService({ db, clock = () => new Date() }) {
     const days = [0, 1, 2, 3, 4, 5].map((i) => addDays(start, i)); // Monday – Saturday
     const asOf = addDays(start, -1) < today ? addDays(start, -1) : today;
     const { active, T, A, vNo } = await load();
-    if (!active.length) throw new ValidationError('No active drivers in the driver master');
+    if (!active.length) throw new ValidationError('No active drivers with Driver type "Bus" in the driver master');
 
     // Facts per driver.
     const monthStart = `${asOf.slice(0, 7)}-01`;

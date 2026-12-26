@@ -76,6 +76,7 @@ const MASTERS = Object.freeze({
       License_No: { type: 'upper', max: 30, unique: true },
       License_Expiry: { type: 'date' },
       Employment_Type: { type: 'enum', values: ['DAYSCHOLAR', 'HOSTEL'] },
+      Driver_Type: { type: 'text', max: 30 }, // Bus, Tanker, Gv, Car (Tanker/Bus when both)
       Bank_Acc_No: { type: 'text', max: 24, pattern: /^[0-9A-Za-z]{6,24}$/, patternMessage: '6 to 24 letters or digits, no spaces' },
       Status: STATUS,
       // Fleet MIS (24 Dec 2026), optional: employee cost per KM.

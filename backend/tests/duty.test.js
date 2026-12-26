@@ -15,7 +15,7 @@ function setup(nDrivers = 12) {
   const drivers = [W('drivers')]; const vehicles = [W('vehicles')]; const trips = [W('trips')];
   for (let i = 1; i <= nDrivers; i += 1) {
     const id = `DRV-${String(9000 + i)}`;
-    drivers.push(row('drivers', { Driver_ID: id, Driver_Name: `TESTDRIVER ${String(i).padStart(2, '0')}`, Status: 'Active' }));
+    drivers.push(row('drivers', { Driver_ID: id, Driver_Name: `TESTDRIVER ${String(i).padStart(2, '0')}`, Driver_Type: 'Bus', Status: 'Active' }));
     vehicles.push(row('vehicles', { Vehicle_ID: `VEH-${9000 + i}`, Vehicle_No: `TEST ${i}`, Vehicle_Type: 'Bus', Status: 'Active' }));
     // driver i drives i×10 KM on 1–21 Dec, except driver 12 who is off 22–25 Dec and driver 11 who is off only on the 25th
     for (let d = 1; d <= 25; d += 1) {
@@ -25,6 +25,9 @@ function setup(nDrivers = 12) {
       trips.push(row('trips', { Trip_ID: `TRP-${i}-${d}`, Trip_Date: `2026-12-${String(d).padStart(2, '0')}`, Vehicle_ID: `VEH-${9000 + i}`, Driver_ID: id, Start_KM: 0, Closing_KM: i * 10, Total_KM: i * 10 }));
     }
   }
+  // not a bus driver: never planned, even with no KM at all
+  drivers.push(row('drivers', { Driver_ID: 'DRV-9999', Driver_Name: 'TESTDRIVER GV', Driver_Type: 'Gv', Status: 'Active' }));
+  drivers.push(row('drivers', { Driver_ID: 'DRV-9998', Driver_Name: 'TESTDRIVER TANKERBUS', Driver_Type: 'Tanker/Bus', Status: 'Active' }));
   const tabs = { Counters: [getTab('counters').columns], Audit_Log: [getTab('auditLog').columns], Driver_Master: drivers, Vehicle_Master: vehicles, Trip_Transactions: trips,
     Bus_Allocations: [W('busAllocations')], Duty_Allocations: [W('duties')] };
   const db = createDb({ client: createFakeSheets(tabs), clock: () => NOW });
@@ -35,6 +38,7 @@ test('duty plan: Monday–Saturday, the right number of drivers per duty, Tamil 
   const { svc } = setup();
   assert.equal(mondayOf('2026-12-26'), '2026-12-21');
   const p = await svc.plan({}); // next Monday
+  assert.ok(!p.rows.some((r) => /GV|TANKERBUS/.test(r.Driver_Name)), 'only drivers with Driver_Type Bus are planned');
   assert.equal(p.week, '2026-12-28');
   assert.equal(p.end, '2027-01-02');
   const count = (date, duty) => p.rows.filter((r) => r.date === date && r.duty === duty).length;

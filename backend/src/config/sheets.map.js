@@ -47,7 +47,9 @@ const TABS = Object.freeze({
       // Added 24 Dec 2026 (Fleet MIS, empty until filled): employee cost per KM.
       'Joining_Date', 'Monthly_Salary', 'Monthly_Benefits',
       // 26 Dec 2026: bank account for the cleaning and food allowance payment sheets.
-      'Bank_Acc_No'],
+      'Bank_Acc_No',
+      // 26 Dec 2026: Bus / Tanker / Gv / Car – the duty plan uses Bus drivers only.
+      'Driver_Type'],
   },
   routes: {
     tab: 'Route_Master', kind: 'master', idColumn: 'Route_ID', idPrefix: 'RTE', idPad: 4,
