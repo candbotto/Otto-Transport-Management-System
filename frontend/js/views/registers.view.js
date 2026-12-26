@@ -13,3 +13,4 @@ export const renderBudgets = screen('budgets');
 export const renderSavings = screen('savings');
 export const renderMonthLocks = screen('month-locks');
 export const renderSettings = screen('settings');
+export const renderBusAllocations = screen('bus-allocations');

@@ -1,5 +1,5 @@
 import { h, mount, formatNumber, formatDate, todayIst } from '../core/dom.js';
-import { reportButtons } from './report.out.js';
+import { reportButtons, printTable } from './report.out.js';
 import { api } from '../core/api.js';
 import {
   money, monthStart, monthRange, tiles, vehicleTable, downloadCsv, toast, filterBar,
@@ -204,6 +204,20 @@ export async function renderFastag(outlet) {
 }
 
 // ---------------------------------------------------------------- Food
+/** Food allowance payment sheet: S.No | Emp Id | Driver Name | Bank Acc No | Total Amount (+ acknowledgement). */
+async function printFoodSheet(state) {
+  const r = await api.get(`/api/v1/payments/food?${qs(state)}`);
+  if (!r.rows.length) { toast('No food allowance in this period', 'warn'); return; }
+  const period = `${formatDate(r.from)} – ${formatDate(r.to)}`;
+  await printTable({
+    title: 'Driver Food Allowance', file: `OTMS Food Allowance ${r.from} to ${r.to}`,
+    info: [['Period', period], ['Drivers', formatNumber(r.rows.length)]],
+    head: [['S.No', true], ['Emp Id'], ['Driver Name'], ['Bank Acc No'], ['Total Amount', true]],
+    rows: r.rows.map((d, i) => [String(i + 1), d.Employee_ID || '', d.Driver_Name, d.Bank_Acc_No || '', money(d.amount)]),
+    total: ['', '', `Total – ${formatNumber(r.rows.length)} drivers`, '', money(r.total)],
+  });
+}
+
 export async function renderFood(outlet) {
   await periodScreen(outlet, {
     name: 'Food Allowance Report',
@@ -225,6 +239,7 @@ export async function renderFood(outlet) {
         r.byMonth.map((m) => h('tr', {}, td(monthName(m.month)), td(formatNumber(m.drivers), true), td(formatNumber(m.vehicles), true), td(formatNumber(m.entries), true), td(money(m.amount), true), td(money(m.vehicleAmount), true))));
       return [tileBox, h('h2', { class: 'sec-title' }, 'Food expense by vehicle'), veh,
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Driver-wise food expense'),
+          h('button', { class: 'btn primary', title: 'S.No · Emp Id · Driver Name · Bank Acc No · Total Amount, with the acknowledgement', onclick: () => printFoodSheet(state) }, 'Payment sheet (Print / Save as PDF)'),
           h('button', { class: 'btn', onclick: () => downloadCsv('otms-food-by-driver.csv', ['Driver_Name', 'entries', 'amount', 'share'], r.byDriver) }, 'Export CSV')),
         drivers, h('div', { class: 'card' }, h('h2', {}, 'Every month', h('small', {}, ' all dates')), months)];
     },

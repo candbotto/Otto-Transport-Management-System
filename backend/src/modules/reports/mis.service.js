@@ -50,6 +50,14 @@ const r2 = F.round2;
 const key = (v) => String(v || '').trim().toUpperCase();
 const dmy = (iso) => iso.split('-').reverse().join('/');
 const nameKey = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** Years and months between two ISO dates ("13 yrs 8 mths"). */
+function experienceText(from, to) {
+  if (!from || from > to) return '';
+  let m = (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + (Number(to.slice(5, 7)) - Number(from.slice(5, 7)));
+  if (Number(to.slice(8, 10)) < Number(from.slice(8, 10))) m -= 1;
+  const y = Math.floor(m / 12); const r = m % 12;
+  return [y ? `${y} yr${y === 1 ? '' : 's'}` : '', r ? `${r} mth${r === 1 ? '' : 's'}` : ''].filter(Boolean).join(' ') || 'Under 1 month';
+}
 /** Ownership as listed (Own / Leased / Hired) whatever the capitals typed in the sheet. */
 const ownershipOf = (v) => ['Own', 'Leased', 'Hired'].find((x) => x.toLowerCase() === String(v || '').trim().toLowerCase()) || String(v || '').trim();
 
@@ -276,10 +284,9 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     const has = (rows, f) => rows.filter((r) => String(r[f] ?? '').trim() !== '').length;
     return [
       { field: 'Driver salary / benefits', where: 'Masters › Drivers', filled: Math.max(has(d, 'Monthly_Salary'), has(d, 'Monthly_Benefits')), of: d.length, needed: 'Employee cost per KM, fixed cost' },
-      { field: 'EMI / lease, insurance, road tax, permit cost', where: 'Masters › Vehicles (or Expenses › Other expenses)', filled: Math.max(...['EMI_Lease_Monthly', 'Insurance_Annual_Cost', 'Road_Tax_Annual_Cost', 'Permit_Annual_Cost'].map((f) => has(v, f))), of: v.length, needed: 'Fixed and overall cost' },
+      { field: 'EMI, insurance, road tax, permit cost', where: 'Masters › Vehicles (or Expenses › Other expenses)', filled: Math.max(...['EMI_Lease_Monthly', 'Insurance_Annual_Cost', 'Road_Tax_Annual_Cost', 'Permit_Annual_Cost'].map((f) => has(v, f))), of: v.length, needed: 'Fixed and overall cost' },
       { field: 'Benchmark KM per litre', where: 'Masters › Vehicles', filled: has(v, 'Benchmark_KMPL'), of: v.length, needed: 'Expected litres, excess fuel cost, mileage alerts' },
       { field: 'Monthly target KM', where: 'Masters › Vehicles', filled: has(v, 'Monthly_Target_KM'), of: v.length, needed: 'KM utilization %' },
-      { field: 'Ownership (Own / Leased / Hired)', where: 'Masters › Vehicles', filled: has(v, 'Ownership'), of: v.length, needed: 'Own vs hired comparison' },
       { field: 'Branch', where: 'Masters › Vehicles', filled: has(v, 'Branch'), of: v.length, needed: 'Branch filter, budgets by branch' },
       { field: 'Service interval (KM or days)', where: 'Masters › Vehicles', filled: Math.max(has(v, 'Service_Interval_KM'), has(v, 'Service_Interval_Days')), of: v.length, needed: 'Preventive service due alerts' },
       { field: 'Full tank? on fuel fills', where: 'Expenses › Fuel', filled: data.Fu.filter((f) => f.full).length, of: data.Fu.length, needed: 'Exact full-to-full KM per litre' },
@@ -442,7 +449,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       const m = (idKey && master.get(idKey)) || master.get(nameKey(name));
       const k = m ? key(m.Driver_ID) : nameKey(name);
       if (!k) return null;
-      if (!byKey.has(k)) byKey.set(k, { Driver_ID: m ? m.Driver_ID : '', Employee_ID: m ? m.Employee_ID || '' : '', Driver_Name: m ? m.Driver_Name : name, inMaster: Boolean(m), days: new Set(), trips: 0, km: 0, passengers: 0, onTime: 0, late: 0, food: 0, overtime: 0, checks: 0, cleanOk: 0, alcoholFail: 0, uniformOk: 0, accidents: 0, accidentCost: 0 });
+      if (!byKey.has(k)) byKey.set(k, { Driver_ID: m ? m.Driver_ID : '', Employee_ID: m ? m.Employee_ID || '' : '', Driver_Name: m ? m.Driver_Name : name, joiningDate: m ? anyDate(m.Joining_Date) || '' : '', inMaster: Boolean(m), days: new Set(), trips: 0, km: 0, passengers: 0, onTime: 0, late: 0, food: 0, overtime: 0, checks: 0, cleanOk: 0, alcoholFail: 0, uniformOk: 0, accidents: 0, accidentCost: 0 });
       return byKey.get(k);
     };
     for (const t of data.T) { if (!inP(t.d)) continue; const s = slot(t.driver, t.driverName); if (!s) continue; s.days.add(t.d); s.trips += 1; s.km += t.km; s.passengers += t.pax; if (t.arrival === 'On time') s.onTime += 1; if (t.arrival === 'Late') s.late += 1; }
@@ -460,7 +467,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       const weight = have.reduce((t, [, w]) => t + w, 0);
       const score = weight ? have.reduce((t, [v, w]) => t + v * w, 0) / weight : null;
       return {
-        Driver_ID: s.Driver_ID, Employee_ID: s.Employee_ID, Driver_Name: s.Driver_Name, inMaster: s.inMaster,
+        Driver_ID: s.Driver_ID, Employee_ID: s.Employee_ID, Driver_Name: s.Driver_Name, joiningDate: s.joiningDate, experience: experienceText(s.joiningDate, toIstDate(clock())), inMaster: s.inMaster,
         daysDriven: s.days.size, trips: s.trips, km: r2(s.km), passengers: s.passengers, utilization: r2(util), onTime: s.onTime, late: s.late, onTimePct: r2(onTimePct),
         checks: s.checks, cleanPct: r2(cleanPct), alcoholFail: s.alcoholFail, uniformPct: r2(F.percent(s.uniformOk, s.checks)),
         accidents: s.accidents, accidentCost: r2(s.accidentCost), overtime: r2(s.overtime), food: r2(s.food), score: score === null ? null : Math.round(score),
@@ -681,7 +688,83 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     return { from, to, today, limits: L, alerts: out, counts, impact };
   }
 
-  return { summary, alerts, vehicleEntries, drivers, tyres, compliance };
+  /**
+   * Monthly MIS pack for the 3-page PDF (26 Dec 2026). `month` = YYYY-MM (default: this month).
+   *   page 1–2: the month's figures, a 3-month comparison and the quarter (Apr–Jun, Jul–Sep, Oct–Dec, Jan–Mar) vs the
+   *             quarter before
+   *   page 3:   gaps found, possible cost leakages (with ₹), and recommendations written as a process audit.
+   * Text marks key words with **…** for bold.
+   */
+  async function pack(query = {}) {
+    const today = toIstDate(clock());
+    const month = /^\d{4}-\d{2}$/.test(String(query.month || '')) ? query.month : today.slice(0, 7);
+    const [mFrom, mEnd] = monthBounds(month);
+    const mTo = mEnd > today ? today : mEnd;
+    const data = await load();
+    const figures = async (a, b) => { const c = await compute(data, a, b); return { from: a, to: b, kpis: c.kpis, cat: c.cat, vehicles: c.vehicles }; };
+    const cur = await figures(mFrom, mTo);
+    const months = [];
+    for (let i = 2; i >= 0; i -= 1) { const ym = prevMonth(month, i); const [a, b] = monthBounds(ym); months.push({ month: ym, ...(await figures(a, b > today ? today : b)) }); }
+    const qStartMonth = (ym) => { const m = Number(ym.slice(5, 7)); const y = Number(ym.slice(0, 4)); const sm = [4, 7, 10, 1][Math.floor(((m + 8) % 12) / 3)]; return `${sm > m ? y - 1 : y}-${String(sm).padStart(2, '0')}`; };
+    const qName = (ym) => { const m = Number(ym.slice(5, 7)); const y = Number(ym.slice(0, 4)); const fy = m >= 4 ? y : y - 1; return `Q${Math.floor(((m + 8) % 12) / 3) + 1} FY ${fy}-${String(fy + 1).slice(2)}`; };
+    const q0 = qStartMonth(month); const q0From = `${q0}-01`; const q0To = (() => { const e = monthBounds(prevMonth(q0, -2))[1]; return e > today ? today : e; })();
+    const qp = prevMonth(q0, 3); const qpFrom = `${qp}-01`; const qpTo = monthBounds(prevMonth(qp, -2))[1];
+    const quarter = { current: { name: qName(q0), ...(await figures(q0From, q0To)) }, previous: { name: qName(qp), ...(await figures(qpFrom, qpTo)) } };
+    const al = await alerts({ from: mFrom, to: mTo });
+    const fill = inputs(data).filter((i) => i.of !== null && i.of > 0);
+
+    const n = (c, one, many = `${one}s`) => `${c} ${c === 1 ? one : many}`;
+    // ---- Gaps found
+    const gaps = [];
+    const lowFill = fill.filter((i) => i.filled / i.of < 0.5);
+    for (const i of lowFill) gaps.push({ area: 'Data', gap: `**${i.field}** filled for only ${i.filled} of ${i.of}`, effect: `${i.needed} cannot be measured – costs here are **not controlled**.` });
+    const k = cur.kpis;
+    if (k.trips && !k.fuelLitres) gaps.push({ area: 'Fuel', gap: '**No fuel fills** recorded against trips this month', effect: 'Fuel cost per KM cannot be checked – **high leakage risk**.' });
+    const noFuel = cur.vehicles.filter((v) => v.km > 300 && !v.fuelLitres);
+    if (noFuel.length) gaps.push({ area: 'Fuel', gap: `**${n(noFuel.length, 'vehicle')}** ran over 300 KM with **no fuel bill** (${noFuel.slice(0, 5).map((v) => v.Vehicle_No).join(', ')}${noFuel.length > 5 ? '…' : ''})`, effect: 'Fuel is being bought without bills, or bills are not entered – **unverified spend**.' });
+    const noTrips = cur.vehicles.filter((v) => !v.km && v.fuelLitres > 0);
+    if (noTrips.length) gaps.push({ area: 'Trips', gap: `**${n(noTrips.length, 'vehicle')}** have **fuel but no trips** (${noTrips.slice(0, 5).map((v) => v.Vehicle_No).join(', ')}${noTrips.length > 5 ? '…' : ''})`, effect: 'Fuel without KM is a **classic pilferage pattern**.' });
+    const byType = (t) => al.alerts.filter((a) => a.type === t);
+    if (byType('Odometer gap').length) gaps.push({ area: 'Trips', gap: `**Odometer gaps** on ${byType('Odometer gap').length} vehicles`, effect: 'KM run without a trip entry – **unrecorded running**.' });
+    if (byType('Document expiry').some((a) => a.severity === 'high')) gaps.push({ area: 'Compliance', gap: `**${n(byType('Document expiry').filter((a) => a.severity === 'high').length, 'document')}** expired or expiring within 7 days`, effect: '**Penalty and insurance risk**; a claim can be rejected.' });
+
+    // ---- Possible cost leakages (₹)
+    const sumImpact = (t) => byType(t).reduce((s2, a) => s2 + (a.impact > 0 ? a.impact : 0), 0);
+    const leaks = [
+      ['Excess fuel vs benchmark / type average', 'Low mileage', 'Fuel'],
+      ['Cost per KM above the 3-month average', 'Cost per KM up', 'Running cost'],
+      ['Repeat repairs within 30 days', 'Repeat repair', 'Maintenance'],
+      ['Fixed cost of idle vehicles', 'Idle vehicle', 'Fleet use'],
+      ['Running without passengers (dead KM)', 'High dead KM', 'Routes'],
+      ['Spend above budget', 'Over budget', 'Budget'],
+    ].map(([label, type, area]) => ({ area, leak: label, cases: byType(type).length, amount: r2(sumImpact(type)) })).filter((x) => x.cases);
+    if (byType('Over-fill').length) leaks.push({ area: 'Fuel', leak: 'Fills larger than the tank', cases: byType('Over-fill').length, amount: null });
+    const leakTotal = r2(leaks.reduce((s2, x) => s2 + (x.amount || 0), 0));
+
+    // ---- Recommendations (process audit view)
+    const rec = [];
+    const add = (area, finding, action, owner, saving = null) => rec.push({ area, finding, action, owner, saving });
+    if (byType('Low mileage').length) add('Fuel control', `**${n(byType('Low mileage').length, 'vehicle')}** below mileage norm`, 'Mark every fill **Full tank Yes/No**, set a **benchmark KM/L** per vehicle, and audit the bunk bill against the **odometer** weekly.', 'Manager – Fleet', r2(sumImpact('Low mileage')));
+    if (noFuel.length || noTrips.length) add('Fuel control', '**Fuel and trips do not match** for some vehicles', 'No fuel without a **trip entry**; no trip over 300 KM without a **fuel bill** – check daily in Expenses › Fuel.', 'Data entry + Manager – Fleet');
+    if (byType('Repeat repair').length) add('Maintenance', `**${n(byType('Repeat repair').length, 'repeat repair')}** in 30 days`, 'Ask for **root cause** and **warranty** on the first job; use **2 quotations** for bills above ₹10,000.', 'Sr. Manager – Admin', r2(sumImpact('Repeat repair')));
+    if (byType('Idle vehicle').length) add('Fleet use', `**${n(byType('Idle vehicle').length, 'vehicle')} idle** over ${al.limits.idleDays} days`, 'Re-assign idle buses through **Bus allocation**; review whether the fleet size is right.', 'Manager – Fleet', r2(sumImpact('Idle vehicle')));
+    if (k.deadKmPct !== null && k.deadKmPct > 20) add('Routes', `**Dead KM ${k.deadKmPct}%**`, 'Re-plan routes and **parking points** to cut empty running.', 'Manager – Fleet');
+    if (byType('Over budget').length) add('Budget', `**${n(byType('Over budget').length, 'category', 'categories')} over budget**`, 'Monthly **budget review**; approval needed before spend beyond budget.', 'Head – Factory & WH', r2(sumImpact('Over budget')));
+    if (lowFill.length) add('Data discipline', `**${n(lowFill.length, 'key input')}** mostly empty`, `Fill **${lowFill.slice(0, 3).map((i) => i.field).join(', ')}** – without them cost per KM and leakages cannot be measured.`, 'Admin');
+    add('Controls', '**Month-end close**', 'Lock each month after approval in **Admin › Month lock** so figures cannot change after sign-off.', 'Admin');
+    add('Controls', '**Segregation of duties**', '**Entry** by data entry, **approval** by Manager – Fleet / Sr. Manager – Admin, **final authorization** by Head – Factory & WH – on every payment sheet.', 'All');
+    if (byType('Document expiry').length) add('Compliance', `**${n(byType('Document expiry').length, 'document')}** due within ${al.limits.docDays} days`, 'Renew **before expiry**; keep the Otto Reminder Sheet up to date.', 'Sr. Manager – Admin');
+
+    const pickKpis = (f) => ({ overall: f.kpis.overallCost, operating: f.kpis.operatingCost, fixed: f.kpis.fixedCost, employee: f.kpis.employeeCost, km: f.kpis.totalKm, trips: f.kpis.trips, costPerKm: f.kpis.overallCostPerKm, operatingPerKm: f.kpis.operatingCostPerKm, kmpl: f.kpis.kmpl, utilization: f.kpis.dayUtilization, cat: f.cat });
+    return {
+      month, from: mFrom, to: mTo, current: { ...pickKpis(cur), top: cur.vehicles.filter((v) => v.km >= MIN_KM_FOR_RANK && v.costPerKm !== null).sort((a, b) => b.costPerKm - a.costPerKm).slice(0, 8).map((v) => ({ Vehicle_No: v.Vehicle_No, km: v.km, overall: v.overall, costPerKm: v.costPerKm, kmpl: v.kmpl })) },
+      months: months.map((m) => ({ month: m.month, ...pickKpis(m) })),
+      quarter: { current: { name: quarter.current.name, from: quarter.current.from, to: quarter.current.to, ...pickKpis(quarter.current) }, previous: { name: quarter.previous.name, from: quarter.previous.from, to: quarter.previous.to, ...pickKpis(quarter.previous) } },
+      categories: CATEGORIES, gaps, leaks, leakTotal, recommendations: rec, alertCounts: al.counts,
+    };
+  }
+
+  return { summary, alerts, vehicleEntries, drivers, tyres, compliance, pack };
 }
 
 module.exports = { createMisService, DEFAULT_LIMITS, CATEGORIES };

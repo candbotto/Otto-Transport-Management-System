@@ -123,6 +123,7 @@ function createMasterService({ db, key, clock = () => new Date() }) {
       if (f.type === 'ref' && data[name]) {
         const target = await db.repo(f.ref).findById(data[name]);
         if (!target) errors[name] = 'does not match an existing record';
+        else if (f.where && !f.where(target)) errors[name] = f.whereMessage || 'is not allowed here';
       }
     }
 

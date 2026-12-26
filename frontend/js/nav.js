@@ -27,8 +27,11 @@ export const GROUPS = {
     tabs: [
       { key: 'trips', label: 'Trips', perm: 'trips:read', load: view('trips.view.js') },
       { key: 'cleaning', label: 'Cleaning checks', perm: 'cleaning:read', load: view('cleaning.view.js') },
+      { key: 'cleaning-amount', label: 'Cleaning amount', perm: 'cleaning:read', load: view('cleaning.report.js', 'renderCleaningAmount') },
       { key: 'overtime', label: 'Overtime', perm: 'overtime:read', load: view('overtime.view.js') },
       { key: 'accidents', label: 'Accidents', perm: 'accidents:read', load: view('registers.view.js', 'renderAccidents') },
+      { key: 'bus-allocation', label: 'Bus allocation', perm: 'busAllocations:read', load: view('registers.view.js', 'renderBusAllocations') },
+      { key: 'duty-plan', label: 'Duty plan', perm: 'duties:read', load: view('duty.view.js') },
     ],
   },
   expenses: {
@@ -38,6 +41,7 @@ export const GROUPS = {
       { key: 'maintenance', label: 'Maintenance', perm: 'maintenance:read', load: view('maintenance.view.js') },
       { key: 'fastag', label: 'FASTag', perm: 'fastag:read', load: view('fastag.view.js') },
       { key: 'food', label: 'Food allowance', perm: 'food:read', load: view('food.view.js') },
+      { key: 'food-report', label: 'Food allowance report', perm: 'food:read', load: view('reports.view.js', 'renderFood') },
       { key: 'tyres', label: 'Tyres', perm: 'tyres:read', load: view('registers.view.js', 'renderTyres') },
       { key: 'other', label: 'Other expenses', perm: 'otherExpenses:read', load: view('registers.view.js', 'renderOtherExpenses') },
     ],
@@ -55,8 +59,6 @@ export const GROUPS = {
       { key: 'fuel', label: 'Fuel', perm: 'reports:read', load: view('reports.view.js', 'renderFuel') },
       { key: 'maintenance', label: 'Maintenance', perm: 'reports:read', load: view('reports.view.js', 'renderMaintenance') },
       { key: 'fastag', label: 'FASTag', perm: 'reports:read', load: view('reports.view.js', 'renderFastag') },
-      { key: 'food', label: 'Food allowance', perm: 'reports:read', load: view('reports.view.js', 'renderFood') },
-      { key: 'cleaning', label: 'Cleaning amount', perm: 'reports:read', load: view('cleaning.report.js', 'renderCleaningAmount') },
       { key: 'overtime', label: 'Overtime', perm: 'reports:read', load: view('reports.view.js', 'renderOvertime') },
       { key: 'tyres', label: 'Tyres', perm: 'reports:read', load: view('mis.view.js', 'renderTyreReport') },
       { key: 'budgets', label: 'Budgets', perm: 'budgets:read', load: view('registers.view.js', 'renderBudgets') },

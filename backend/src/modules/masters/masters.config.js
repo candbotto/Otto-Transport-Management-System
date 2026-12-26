@@ -50,7 +50,7 @@ const MASTERS = Object.freeze({
       PUC_Expiry: { type: 'date' },
       Road_Tax_Expiry: { type: 'date' },
       // Fleet MIS (24 Dec 2026), all optional: ownership, targets and fixed costs (yearly costs are spread over 12 months).
-      Ownership: { type: 'enum', values: ['Own', 'Leased', 'Hired'] },
+      Ownership: { type: 'enum', values: ['Own', 'Leased', 'Hired'] }, // kept for existing data; not on the form (all vehicles are own)
       Branch: { type: 'text', max: 60 },
       Benchmark_KMPL: { type: 'number', min: 0.5, max: 50 },
       Monthly_Target_KM: { type: 'number', min: 0, max: 100000 },
@@ -75,7 +75,8 @@ const MASTERS = Object.freeze({
       Mobile: { type: 'phone' },
       License_No: { type: 'upper', max: 30, unique: true },
       License_Expiry: { type: 'date' },
-      Employment_Type: { type: 'text', max: 30 },
+      Employment_Type: { type: 'enum', values: ['DAYSCHOLAR', 'HOSTEL'] },
+      Bank_Acc_No: { type: 'text', max: 24, pattern: /^[0-9A-Za-z]{6,24}$/, patternMessage: '6 to 24 letters or digits, no spaces' },
       Status: STATUS,
       // Fleet MIS (24 Dec 2026), optional: employee cost per KM.
       Joining_Date: { type: 'date', notFuture: true },
@@ -181,6 +182,22 @@ const MASTERS = Object.freeze({
     },
     snapshots: {
       Vehicle_No: { from: 'Vehicle_ID', ref: 'vehicles', field: 'Vehicle_No' },
+      Driver_Name: { from: 'Driver_ID', ref: 'drivers', field: 'Driver_Name' },
+    },
+  },
+  busAllocations: {
+    entity: 'busAllocations', path: 'bus-allocations', perm: 'busAllocations', label: 'Bus allocation', noStatus: true,
+    uniqueTogether: [['Allocation_Date', 'Vehicle_ID']],
+    fields: {
+      Allocation_Date: { type: 'date', required: true },
+      Vehicle_ID: { type: 'ref', ref: 'vehicles', required: true, where: (v) => String(v.Vehicle_Type || '').toLowerCase() === 'bus', whereMessage: 'must be a bus' },
+      Route_ID: { type: 'ref', ref: 'routes', required: true },
+      Driver_ID: { type: 'ref', ref: 'drivers' },
+      Remarks: { type: 'text', max: 300 },
+    },
+    snapshots: {
+      Vehicle_No: { from: 'Vehicle_ID', ref: 'vehicles', field: 'Vehicle_No' },
+      Route_Name: { from: 'Route_ID', ref: 'routes', field: 'Route_Name' },
       Driver_Name: { from: 'Driver_ID', ref: 'drivers', field: 'Driver_Name' },
     },
   },

@@ -19,6 +19,8 @@ const MODULES = ['fuel', 'maintenance', 'fastag', 'food'];
  */
 function reportsRoutes({ service, mis }) {
   const r = express.Router();
+  // Food allowance report: moved to Expenses › Food allowance (26 Dec 2026) – anyone who can read food entries.
+  r.get('/food', authorize('food:read'), async (req, res) => { res.json({ data: await service.moduleTotals('food', req.query) }); });
   r.use(authorize('reports:read'));
   r.get('/vehicle-costs', async (req, res) => { res.json({ data: await service.vehicleCosts(req.query) }); });
   // Fleet MIS: cost and cost per KM, KMPL, utilization, trend, top 10 (GET /mis) and alerts with insights (GET /alerts).
@@ -32,6 +34,7 @@ function reportsRoutes({ service, mis }) {
     r.get('/drivers', async (req, res) => { res.json({ data: await mis.drivers(req.query) }); });
     r.get('/tyres', async (req, res) => { res.json({ data: await mis.tyres(req.query) }); });
     r.get('/compliance', async (req, res) => { res.json({ data: await mis.compliance(req.query) }); });
+    r.get('/mis-pack', async (req, res) => { res.json({ data: await mis.pack(req.query) }); });
   }
   r.get('/:module', async (req, res) => {
     if (!MODULES.includes(req.params.module)) throw new ValidationError('Unknown report');

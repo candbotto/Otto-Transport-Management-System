@@ -21,13 +21,16 @@ const MODULES = Object.freeze([
   'trips', 'fuel', 'maintenance', 'fastag', 'food', 'cleaning', 'overtime',
   'approvals', 'reports', 'users', 'audit', 'storage',
   'otherExpenses', 'tyres', 'accidents', 'budgets', 'savings', 'monthLocks', 'settings',
+  'busAllocations', 'duties',
 ]);
 const ACTIONS = Object.freeze(['read', 'create', 'update', 'delete', 'approve', 'export', 'manage']);
 
 const MASTERS = ['vehicles', 'drivers', 'routes', 'vendors', 'fuelCards', 'otSlabs'];
 const TRANSACTIONS = ['trips', 'fuel', 'maintenance', 'fastag', 'food', 'cleaning', 'overtime',
   // Fleet MIS registers entered by the transport team (24 Dec 2026).
-  'otherExpenses', 'tyres', 'accidents'];
+  'otherExpenses', 'tyres', 'accidents',
+  // Bus allocation and the weekly duty plan (26 Dec 2026).
+  'busAllocations', 'duties'];
 // Cost planning and control – Super Admin, C&B Admin and Admin only (costs stay with them).
 const COST_ADMIN = ['budgets', 'savings', 'monthLocks', 'settings'];
 const APPROVABLE = ['trips', 'fuel', 'maintenance', 'food', 'cleaning', 'overtime'];

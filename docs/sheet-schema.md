@@ -504,3 +504,18 @@ vehicle to its entries. Cards show short Indian amounts (₹50K, ₹2.03 L, ₹2
 - **APPROVER** role: Dashboard and Approvals only (no entries, no costs).
 - A row typed straight into any tab with an empty Version counts as version 1, so it can be edited in the app.
 - Choices are read without regard to capitals ("OWN" = "Own").
+
+## Corrections (26 Dec 2026)
+
+| Change | Where |
+|---|---|
+| Ownership dropped from screens (all vehicles are own); the column stays in Vehicle_Master, unused. EMI shown as "EMI per month". | Masters › Vehicles, Fleet MIS |
+| Driver_Master `Bank_Acc_No` (header renamed from "Bank Acc No"); Employment_Type = DAYSCHOLAR / HOSTEL (buttons); Joining_Date accepts dd-mm-yyyy | Masters › Drivers |
+| Experience at Otto (from Joining_Date) | Masters › Drivers, Reports › Driver scorecard |
+| Cleaning amount moved to Daily entry (cleaning:read); payment sheet prints landscape: S.no, Emp Id, Driver, Bank Acc No, Days checked, Cleaning / Alcohol / Uniform OK, Eligible days, Amount | Daily entry › Cleaning amount |
+| Food allowance report moved to Expenses; payment sheet: S.no, Emp Id, Driver, Bank Acc No, Amount (`GET /api/v1/payments/food`) | Expenses › Food allowance report |
+| Every printed report ends with the sign-off block: Checked & Prepared (the signed-in user), MANAGER - FLEET, Sr. MANAGER - ADMIN, HEAD - FACTORY & WH (names from User_Master Notes, `GET /api/v1/signatories`) | All prints |
+| New tab **Bus_Allocations**: Allocation_ID (`BAL-0000`), Allocation_Date, Vehicle_ID, Vehicle_No, Route_ID, Route_Name, Driver_ID, Driver_Name, Remarks + system columns. One bus per date. | Daily entry › Bus allocation |
+| New tab **Duty_Allocations**: Duty_ID (`DTY-0000`), Duty_Date, Duty, Slot, Driver_ID, Driver_Name, Vehicle_No, Priority, Reason, Remarks + system columns | Daily entry › Duty plan |
+| Duty plan (Mon–Sat): Scrap loadman lunch 1/day, Friday Namaz 4, evening GRT WH 3, IW WH 2. Priority 1 = lowest third by bus KM this month; 2 = back after 3+ days without trips or no bus the day before. One duty a day unless drivers are short. Tamil WhatsApp text + print. | `GET /api/v1/duty-plan?week=`, `/saved`, `POST /save` |
+| Fleet MIS 3-page PDF: month figures + categories + costliest vehicles; 3-month and quarter (Indian FY) comparison; gaps, possible leakages (₹) and audit recommendations | `GET /api/v1/reports/mis-pack?month=` |

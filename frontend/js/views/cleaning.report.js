@@ -3,9 +3,10 @@ import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
 import { money, downloadCsv, toast } from './expense.parts.js';
+import { printTable } from './report.out.js';
 
 /**
- * Reports › Cleaning amount (Super Admin / Admin). Per driver, per month:
+ * Daily entry › Cleaning amount (moved from Reports on 26 Dec 2026; anyone who can read cleaning checks). Per driver, per month:
  * cleaning amount = fixed amount (₹2,500) ÷ working days of the month × eligible days
  * (a day is eligible when Cleaning, Alcohol check and Uniform are all OK).
  * Working days are set here; the report can be downloaded, printed or saved to Cleaning_Monthly_Summary.
@@ -121,30 +122,22 @@ export async function renderCleaningAmount(outlet) {
     downloadCsv(`otms-cleaning-amount-${r.month}.csv`, Object.keys(rows[0]), rows);
   }
 
-  function printReport() {
+  // Payment sheet (A4 landscape): S.No | Emp Id | Driver Name | Bank Acc No | Days Checked | Cleaning OK | Alcohol OK |
+  // Uniform OK | Eligible Days | Total Amount, then the acknowledgement block.
+  async function printReport() {
     const r = report;
-    const sheet = h('div', { class: 'print-sheet' },
-      h('div', { class: 'masthead' }, h('img', { class: 'logo-l', width: 56, height: 56, src: 'assets/img/otto-logo.png', alt: 'OTTO' }),
-        h('div', { class: 'company' }, 'Otto Clothing Pvt Ltd'), h('img', { class: 'logo-r', width: 119, height: 38, src: 'assets/img/cb-logo.jpg', alt: 'C&B Consulting & Beyond' })),
-      h('div', { class: 'report-title' }, 'Driver Cleaning Amount Report'),
-      h('div', { class: 'header' }, h('span', {}, h('b', {}, 'Month: '), longMonth(r.month)), h('span', {}, h('b', {}, 'Working days: '), r.workingDays ?? 'not entered'),
-        h('span', {}, h('b', {}, 'Fixed amount: '), rupees(r.fixedAmount)), h('span', {}, h('b', {}, 'Daily rate: '), rupees(r.dailyRate))),
-      h('table', {},
-        h('thead', {}, h('tr', {}, ['S.No', 'Driver', 'Emp no', 'Days checked', 'Cleaning OK', 'Alcohol OK', 'Uniform OK', 'Eligible days', 'Not eligible', 'Cleaning amount', 'Signature'].map((x, i) => h('th', { class: i >= 3 && i <= 9 ? 'num' : '' }, x)))),
-        h('tbody', {}, r.rows.map((d, i) => h('tr', {}, h('td', {}, String(i + 1)), h('td', {}, d.Driver_Name), h('td', {}, d.Employee_ID || ''),
-          [d.Days_Checked, d.Cleaning_OK_Days, d.Alcohol_OK_Days, d.Uniform_OK_Days, d.Eligible_Days, d.Not_Eligible_Days].map((n) => h('td', { class: 'num' }, formatNumber(n))),
-          h('td', { class: 'num' }, r.workingDays ? money(d.Payable_Amount) : '—'), h('td', { class: 'sign' }, ''))),
-        h('tr', { class: 'total' }, h('td', {}), h('td', {}, 'Total'), h('td', {}), h('td', { class: 'num' }, formatNumber(r.totals.checks)), h('td', {}), h('td', {}), h('td', {}),
-          h('td', { class: 'num' }, formatNumber(r.totals.eligibleDays)), h('td', { class: 'num' }, formatNumber(r.totals.checks - r.totals.eligibleDays)),
-          h('td', { class: 'num' }, r.workingDays ? money(r.totals.payable) : '—'), h('td', {})))),
-      h('p', { class: 'note' }, `A day is eligible only when Cleaning, Alcohol check and Uniform are all OK. Cleaning amount = ${rupees(r.fixedAmount)} ÷ ${r.workingDays ?? '—'} working days × eligible days (rounded to the rupee).`),
-      h('div', { class: 'print-signs' }, ['Prepared by', 'Checked by', 'Approved by'].map((x) => h('div', {}, h('span', {}, x)))),
-      h('p', { class: 'note' }, `Printed ${formatDate(todayIst())} from OTMS.`));
-    document.body.appendChild(sheet);
-    document.body.classList.add('printing');
-    const done = () => { document.body.classList.remove('printing'); sheet.remove(); window.removeEventListener('afterprint', done); };
-    window.addEventListener('afterprint', done);
-    setTimeout(() => window.print(), 50);
+    const drivers = await api.get('/api/v1/drivers').catch(() => []);
+    const bank = new Map(drivers.map((d) => [d.Driver_ID, d.Bank_Acc_No || '']));
+    await printTable({
+      title: 'Driver Cleaning Amount', landscape: true, file: `OTMS Cleaning Amount ${longMonth(r.month)}`,
+      info: [['Month', longMonth(r.month)], ['Working days', r.workingDays ?? 'not entered'], ['Fixed amount', rupees(r.fixedAmount)], ['Daily rate', rupees(r.dailyRate)]],
+      head: [['S.No', true], ['Emp Id'], ['Driver Name'], ['Bank Acc No'], ['Days Checked', true], ['Cleaning OK', true], ['Alcohol OK', true], ['Uniform OK', true], ['Eligible Days', true], ['Total Amount', true]],
+      rows: r.rows.map((d, i) => [String(i + 1), d.Employee_ID || '', d.Driver_Name, bank.get(d.Driver_ID) || '',
+        formatNumber(d.Days_Checked), formatNumber(d.Cleaning_OK_Days), formatNumber(d.Alcohol_OK_Days), formatNumber(d.Uniform_OK_Days), formatNumber(d.Eligible_Days),
+        r.workingDays ? money(d.Payable_Amount) : '—']),
+      total: ['', '', `Total – ${formatNumber(r.rows.length)} drivers`, '', formatNumber(r.totals.checks), '', '', '', formatNumber(r.totals.eligibleDays), r.workingDays ? money(r.totals.payable) : '—'],
+      notes: [`A day is eligible only when Cleaning, Alcohol check and Uniform are all OK. Total amount = ${rupees(r.fixedAmount)} ÷ ${r.workingDays ?? '—'} working days × eligible days (rounded to the rupee).`],
+    });
   }
 
   async function saveToSheet() {

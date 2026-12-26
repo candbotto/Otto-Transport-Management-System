@@ -311,3 +311,17 @@ test('month lock: no add, edit or delete in a locked month', async () => {
   await db.repo('monthLocks').update(lock.Lock_ID, { Status: 'Open' }, { ...ctx, expectedVersion: 1 });
   assert.ok((await repo.insert({ Expense_Date: '2026-11-22', Category: 'Parking', Amount: 50 }, ctx)).Expense_ID);
 });
+
+test('mis pack: month, 3-month comparison, quarter, gaps, leakages and recommendations', async () => {
+  const mis = setup();
+  const p = await mis.pack({ month: '2026-12' });
+  assert.equal(p.month, '2026-12');
+  assert.deepEqual(p.months.map((m) => m.month), ['2026-10', '2026-11', '2026-12']);
+  assert.equal(p.months[2].km, 900);
+  assert.equal(p.quarter.current.name, 'Q3 FY 2026-27'); // Oct–Dec
+  assert.equal(p.quarter.previous.name, 'Q2 FY 2026-27');
+  assert.ok(p.gaps.some((g) => /\*\*/.test(g.gap)));
+  assert.ok(p.leaks.some((l) => l.leak.startsWith('Excess fuel') && l.amount > 0));
+  assert.ok(p.recommendations.some((r) => r.area === 'Fuel control'));
+  assert.ok(p.recommendations.some((r) => /Month lock/.test(r.action)));
+});

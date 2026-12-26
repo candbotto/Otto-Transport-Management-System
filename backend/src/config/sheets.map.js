@@ -45,7 +45,9 @@ const TABS = Object.freeze({
     columns: ['Driver_ID', 'Employee_ID', 'Driver_Name', 'Mobile', 'License_No', 'License_Expiry',
       'Employment_Type', 'Status',
       // Added 24 Dec 2026 (Fleet MIS, empty until filled): employee cost per KM.
-      'Joining_Date', 'Monthly_Salary', 'Monthly_Benefits'],
+      'Joining_Date', 'Monthly_Salary', 'Monthly_Benefits',
+      // 26 Dec 2026: bank account for the cleaning and food allowance payment sheets.
+      'Bank_Acc_No'],
   },
   routes: {
     tab: 'Route_Master', kind: 'master', idColumn: 'Route_ID', idPrefix: 'RTE', idPad: 4,
@@ -125,6 +127,18 @@ const TABS = Object.freeze({
       'Approval_Status', 'Approved_By', 'Approved_At', 'Approval_Comment',
       // 23 Dec 2026: odometer at the start and end of the OT duty (Trip_KM = End − Start).
       'Start_KM', 'End_KM'],
+  },
+
+  // ---------- Bus allocation and duty plan (26 Dec 2026) ----------
+  busAllocations: {
+    tab: 'Bus_Allocations', kind: 'transaction', idColumn: 'Allocation_ID', idPrefix: 'BAL', idPad: 6, dateColumn: 'Allocation_Date',
+    // Which bus runs which route (and, optionally, with which driver) on a date. Buses only.
+    columns: ['Allocation_ID', 'Allocation_Date', 'Vehicle_ID', 'Vehicle_No', 'Route_ID', 'Route_Name', 'Driver_ID', 'Driver_Name', 'Remarks'],
+  },
+  duties: {
+    tab: 'Duty_Allocations', kind: 'transaction', idColumn: 'Duty_ID', idPrefix: 'DTY', idPad: 6, dateColumn: 'Duty_Date',
+    // Saved weekly duty plan: scrap loadman lunch, Friday Namaz, evening warehouse pickup (GRT WH / IW WH).
+    columns: ['Duty_ID', 'Duty_Date', 'Duty', 'Slot', 'Driver_ID', 'Driver_Name', 'Vehicle_No', 'Priority', 'Reason', 'Remarks'],
   },
 
   // ---------- Fleet MIS registers (24 Dec 2026) ----------

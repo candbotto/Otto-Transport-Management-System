@@ -43,13 +43,12 @@ export const MASTER_SCREENS = {
       { key: 'PUC_Expiry', label: 'PUC (pollution) expiry', type: 'date' },
       { key: 'Road_Tax_Expiry', label: 'Road tax expiry', type: 'date' },
       // Fleet MIS (optional – fill when available): used for cost per KM, targets and alerts in Reports.
-      { key: 'Ownership', label: 'Ownership', type: 'choice', values: ['Own', 'Leased', 'Hired'] },
       { key: 'Branch', label: 'Branch / site', type: 'suggest', max: 60 },
       { key: 'Benchmark_KMPL', label: 'Benchmark KM per litre', type: 'number', min: 0.5, max: 50, step: 0.1, hint: 'Expected mileage – used for excess fuel and low-mileage alerts.' },
       { key: 'Monthly_Target_KM', label: 'Monthly target KM', type: 'number', min: 0, max: 100000, step: 1, hint: 'For KM utilization %.' },
       { key: 'Purchase_Date', label: 'Purchase date', type: 'date' },
       { key: 'Purchase_Cost', label: 'Purchase cost (₹)', type: 'number', min: 0, step: 1 },
-      { key: 'EMI_Lease_Monthly', label: 'EMI / lease / hire per month (₹)', type: 'number', min: 0, step: 1, hint: 'Fixed cost each month.' },
+      { key: 'EMI_Lease_Monthly', label: 'EMI per month (₹)', type: 'number', min: 0, step: 1, hint: 'Fixed cost each month.' },
       { key: 'Insurance_Annual_Cost', label: 'Insurance per year (₹)', type: 'number', min: 0, step: 1, hint: 'Spread evenly over 12 months.' },
       { key: 'Road_Tax_Annual_Cost', label: 'Road tax per year (₹)', type: 'number', min: 0, step: 1, hint: 'Spread evenly over 12 months.' },
       { key: 'Permit_Annual_Cost', label: 'Permit per year (₹)', type: 'number', min: 0, step: 1, hint: 'Spread evenly over 12 months.' },
@@ -70,6 +69,8 @@ export const MASTER_SCREENS = {
       { key: 'License_No', label: 'Licence No' },
       { key: 'License_Expiry', label: 'Licence expiry', date: true, expiry: true },
       { key: 'Employment_Type', label: 'Employment' },
+      { key: 'Joining_Date', label: 'Date of joining', date: true },
+      { key: 'Joining_Date', label: 'Experience at Otto', calc: 'experience' },
       { key: 'Status', label: 'Status', status: true },
     ],
     fields: [
@@ -78,7 +79,8 @@ export const MASTER_SCREENS = {
       { key: 'Mobile', label: 'Mobile number', type: 'text', max: 16, inputmode: 'tel', hint: '10-digit Indian mobile' },
       { key: 'License_No', label: 'Driving licence number', type: 'upper', max: 30 },
       { key: 'License_Expiry', label: 'Licence expiry', type: 'date' },
-      { key: 'Employment_Type', label: 'Employment type', type: 'suggest', max: 30 },
+      { key: 'Employment_Type', label: 'Employment type', type: 'choice', values: ['DAYSCHOLAR', 'HOSTEL'] },
+      { key: 'Bank_Acc_No', label: 'Bank account no', type: 'upper', max: 24, hint: 'For the cleaning and food allowance payment sheets.' },
       // Fleet MIS (optional – fill when available): employee cost per KM in Reports.
       { key: 'Joining_Date', label: 'Joining date', type: 'date' },
       { key: 'Monthly_Salary', label: 'Monthly salary (₹)', type: 'number', min: 0, step: 1 },
@@ -298,6 +300,27 @@ export const MASTER_SCREENS = {
         hint: 'kmplBelowPct = mileage below benchmark % (10) · costAbovePct = cost/KM above 3-month average % (10) · idleDays (3) · deadKmPct (20) · docDays (30) · repeatRepairDays (30) · odometerGapKm (50) · serviceDueDays (7)' },
       { key: 'Setting_Value', label: 'Value', type: 'number', required: true, min: 0, max: 100000, step: 1 },
       { key: 'Notes', label: 'Notes', type: 'textarea', max: 300 },
+    ],
+  },
+
+  // ---------- Bus allocation (26 Dec 2026) ----------
+  'bus-allocations': {
+    path: 'bus-allocations', perm: 'busAllocations', title: 'Bus allocation', singular: 'bus allocation', idField: 'Allocation_ID', nameField: 'Vehicle_No', noStatus: true, newestFirst: 'Allocation_Date',
+    columns: [
+      { key: 'Allocation_ID', label: 'ID' },
+      { key: 'Allocation_Date', label: 'Date', date: true },
+      { key: 'Vehicle_No', label: 'Bus', strong: true },
+      { key: 'Route_ID', label: 'Route' },
+      { key: 'Route_Name', label: 'Route name' },
+      { key: 'Driver_Name', label: 'Driver' },
+      { key: 'Remarks', label: 'Remarks' },
+    ],
+    fields: [
+      { key: 'Allocation_Date', label: 'Allocation date', type: 'date', required: true, today: true },
+      { key: 'Vehicle_ID', label: 'Bus (vehicle no)', type: 'vehicle', busOnly: true, required: true },
+      { key: 'Route_ID', label: 'Route', type: 'route', required: true },
+      { key: 'Driver_ID', label: 'Driver', type: 'driver', hint: 'Optional – the duty plan uses this bus for that driver on that day.' },
+      { key: 'Remarks', label: 'Remarks', type: 'textarea', max: 300 },
     ],
   },
 };

@@ -5,6 +5,7 @@ import { dialog, confirmDialog } from '../core/dialog.js';
 import { PAGE_SIZE } from '../config.js';
 import { MASTER_SCREENS } from '../masters.js';
 import { inrShort, inrFull } from '../core/charts.js';
+import { experience, toIso } from '../core/dates.js';
 
 const DAY = 24 * 3600 * 1000;
 
@@ -33,10 +34,12 @@ export async function render(outlet, { route }) {
   };
   const needsVehicles = cfg.fields.some((f) => f.type === 'vehicle');
   const needsDrivers = cfg.fields.some((f) => f.type === 'driver');
-  const [rows, vehicles, drivers] = await Promise.all([
+  const needsRoutes = cfg.fields.some((f) => f.type === 'route');
+  const [rows, vehicles, drivers, routes] = await Promise.all([
     api.get(`/api/v1/${cfg.path}`),
     needsVehicles ? api.get('/api/v1/vehicles?active=1').catch(() => []) : Promise.resolve([]),
     needsDrivers ? api.get('/api/v1/drivers?active=1').catch(() => []) : Promise.resolve([]),
+    needsRoutes ? api.get('/api/v1/routes?active=1').catch(() => []) : Promise.resolve([]),
   ]);
   // Registers with a date (expenses, accidents) list the newest first.
   const order = (list) => (cfg.newestFirst ? list.slice().sort((a, b) => String(b[cfg.newestFirst] || '').localeCompare(String(a[cfg.newestFirst] || '')) || String(b[cfg.idField]).localeCompare(String(a[cfg.idField]), 'en', { numeric: true })) : list);
@@ -94,10 +97,11 @@ export async function render(outlet, { route }) {
     if (c.date) {
       const st = c.expiry ? expiryState(v) : null;
       const sub = c.sub ? c.sub(r) : '';
-      return h('td', {}, formatDate(v), st ? h('div', {}, h('span', { class: `pill ${st.pill}` }, st.text)) : null, sub ? h('div', { class: 's' }, sub) : null);
+      return h('td', {}, formatDate(toIso(v) || v), st ? h('div', {}, h('span', { class: `pill ${st.pill}` }, st.text)) : null, sub ? h('div', { class: 's' }, sub) : null);
     }
     if (c.num) return h('td', { class: 'num' }, v === '' || v === undefined || v === null ? '' : `${formatNumber(v)}${c.suffix || ''}`);
     if (c.money) return h('td', { class: 'num' }, v === '' || v === undefined || v === null ? '' : inrFull(v));
+    if (c.calc === 'experience') return h('td', {}, experience(v));
     if (c.pill) return h('td', {}, v ? h('span', { class: `pill ${c.pill(v)}` }, v) : '—');
     return h('td', {}, c.strong ? h('b', {}, v ?? '') : (v ?? ''));
   }
@@ -154,10 +158,15 @@ export async function render(outlet, { route }) {
       if (f.type === 'status') {
         input = h('select', { id }, ['Active', 'Inactive'].map((s) => h('option', { value: s, selected: value === s }, s)));
       } else if (f.type === 'vehicle') {
-        const opts = vehicles.slice();
+        const opts = f.busOnly ? vehicles.filter((v) => String(v.Vehicle_Type || '').toLowerCase() === 'bus') : vehicles.slice();
         if (editing && value && !opts.some((v) => v.Vehicle_ID === value)) opts.unshift({ Vehicle_ID: value, Vehicle_No: `${record.Vehicle_No || value} (inactive)` });
-        input = h('select', { id }, h('option', { value: '' }, '— Not linked —'),
+        input = h('select', { id }, h('option', { value: '' }, f.required ? '— Choose a vehicle —' : '— Not linked —'),
           opts.map((v) => h('option', { value: v.Vehicle_ID, selected: value === v.Vehicle_ID }, `${v.Vehicle_No} (${v.Vehicle_ID})`)));
+      } else if (f.type === 'route') {
+        const opts = routes.slice();
+        if (editing && value && !opts.some((r) => r.Route_ID === value)) opts.unshift({ Route_ID: value, Route_Name: `${record.Route_Name || value} (inactive)` });
+        input = h('select', { id }, h('option', { value: '' }, '— Choose a route —'),
+          opts.map((r) => h('option', { value: r.Route_ID, selected: value === r.Route_ID }, r.Route_Name)));
       } else if (f.type === 'driver') {
         const opts = drivers.slice();
         if (editing && value && !opts.some((d) => d.Driver_ID === value)) opts.unshift({ Driver_ID: value, Driver_Name: `${record.Driver_Name || value} (inactive)` });
@@ -172,7 +181,7 @@ export async function render(outlet, { route }) {
       } else {
         const list = f.type === 'suggest' ? `dl-${f.key}` : null;
         input = h('input', {
-          id, value: String(value), maxlength: f.max, list,
+          id, value: f.type === 'date' ? (toIso(value) || String(value)) : String(value), maxlength: f.max, list,
           type: f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text',
           min: f.min, max: f.type === 'date' ? undefined : (f.type === 'number' ? f.max : undefined), step: f.step,
           inputmode: f.inputmode, autocomplete: 'off',

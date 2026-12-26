@@ -1,5 +1,6 @@
 import { h, formatDate, todayIst } from '../core/dom.js';
 import { auth } from '../core/auth.js';
+import { api } from '../core/api.js';
 import { toast } from './expense.parts.js';
 
 /**
@@ -56,29 +57,73 @@ function download(name, text) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
-/** Opens the print dialog with a clean copy of `root` (buttons, filters and boxes left out). */
-export function printReport(root, { title, period = '' }) {
-  const copy = root.cloneNode(true);
-  copy.querySelectorAll('button, input, select, .filter-bar, .tbl-tools button, .progress, .no-print, dialog').forEach((el) => el.remove());
-  copy.querySelectorAll('details').forEach((d) => d.setAttribute('open', ''));
+// ---------------------------------------------------------------- acknowledgement (every printout)
+// Checked & Prepared by the signed-in user · Approved by Manager – Fleet · Approved by Sr. Manager – Admin ·
+// Final Authorization by Head – Factory & WH (names from User_Master notes, GET /api/v1/signatories).
+let signers = null;
+function getSigners() {
+  if (!signers) signers = api.get('/api/v1/signatories').catch(() => { signers = null; return {}; });
+  return signers;
+}
+export async function ackBlock() {
+  const s = (await getSigners()) || {};
   const user = auth.user || {};
-  const sheet = h('div', { class: 'print-sheet' },
-    h('div', { class: 'masthead' }, h('img', { class: 'logo-l', width: 56, height: 56, src: 'assets/img/otto-logo.png', alt: 'OTTO' }),
-      h('div', { class: 'company' }, 'Otto Clothing Pvt Ltd'), h('img', { class: 'logo-r', width: 119, height: 38, src: 'assets/img/cb-logo.jpg', alt: 'C&B Consulting & Beyond' })),
-    h('div', { class: 'report-title' }, title),
-    period ? h('div', { class: 'header' }, h('span', {}, h('b', {}, 'Period: '), period)) : null,
-    copy,
-    h('p', { class: 'note' }, `Printed ${formatDate(todayIst())} ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} by ${user.displayName || ''} from OTMS.`));
+  const box = (role, title, name) => h('div', {}, h('div', { class: 'ack-line' }), h('b', {}, role), title ? h('div', { class: 'ack-title' }, title) : null, h('div', { class: 'ack-name' }, name || '\u00a0'));
+  return h('div', { class: 'print-ack' },
+    box('Checked & Prepared by', user.role ? roleName(user.role) : '', user.displayName || user.username || ''),
+    box('Approved by', (s.managerFleet || {}).title || 'MANAGER - FLEET', (s.managerFleet || {}).name),
+    box('Approved by', (s.managerAdmin || {}).title || 'Sr. MANAGER - ADMIN', (s.managerAdmin || {}).name),
+    box('Final Authorization by', (s.headFactory || {}).title || 'HEAD - FACTORY & WH', (s.headFactory || {}).name));
+}
+const roleName = (r) => ({ OPERATOR: 'Data entry', SUPERVISOR: 'Supervisor', MANAGER: 'Manager', ADMIN: 'Admin', SUPER_ADMIN: 'Super Admin', CB_ADMIN: 'C&B Admin', APPROVER: 'Approver', VIEWER: 'Viewer' }[r] || r);
+
+/** Shows `sheet` alone and opens the print window (A4; landscape when asked). */
+export function printNow(sheet, { title, landscape = false }) {
   document.body.appendChild(sheet);
   document.body.classList.add('printing');
+  const page = h('style', { id: 'print-page' }, `@page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: 10mm; }`);
+  document.head.appendChild(page);
   const before = document.title;
-  document.title = `OTMS ${title}${period ? ` ${period}` : ''}`; // becomes the PDF file name
+  document.title = title; // becomes the PDF file name
   const done = () => {
-    document.body.classList.remove('printing'); sheet.remove(); document.title = before;
+    document.body.classList.remove('printing'); sheet.remove(); page.remove(); document.title = before;
     window.removeEventListener('afterprint', done);
   };
   window.addEventListener('afterprint', done);
   setTimeout(() => window.print(), 80);
+}
+export const masthead = () => h('div', { class: 'masthead' }, h('img', { class: 'logo-l', width: 56, height: 56, src: 'assets/img/otto-logo.png', alt: 'OTTO' }),
+  h('div', { class: 'company' }, 'Otto Clothing Pvt Ltd'), h('img', { class: 'logo-r', width: 119, height: 38, src: 'assets/img/cb-logo.jpg', alt: 'C&B Consulting & Beyond' }));
+export const printedLine = () => h('p', { class: 'note' }, `Printed ${formatDate(todayIst())} ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} by ${(auth.user || {}).displayName || ''} from OTMS.`);
+
+/**
+ * A payment / register sheet: masthead, title, info band, one table (numbers right-aligned), notes, acknowledgement.
+ * head: [label, isNumber?][], rows: cell[][], total: cell[] | null.
+ */
+export async function printTable({ title, info = [], head, rows, total = null, notes = [], landscape = false, file }) {
+  const sheet = h('div', { class: `print-sheet${landscape ? ' landscape' : ''}` }, masthead(),
+    h('div', { class: 'report-title' }, title),
+    info.length ? h('div', { class: 'header' }, info.map(([k, v]) => h('span', {}, h('b', {}, `${k}: `), v))) : null,
+    h('table', { class: 'pay-table' },
+      h('thead', {}, h('tr', {}, head.map(([label, num]) => h('th', { class: num ? 'num' : '' }, label)))),
+      h('tbody', {}, rows.map((r) => h('tr', {}, r.map((c, i) => h('td', { class: head[i] && head[i][1] ? 'num' : '' }, c ?? '')))),
+        total ? h('tr', { class: 'total' }, total.map((c, i) => h('td', { class: head[i] && head[i][1] ? 'num' : '' }, c ?? ''))) : null)),
+    notes.map((n) => h('p', { class: 'note' }, n)),
+    await ackBlock(), printedLine());
+  printNow(sheet, { title: file || `OTMS ${title}`, landscape });
+}
+
+/** Opens the print dialog with a clean copy of `root` (buttons, filters and boxes left out). */
+export async function printReport(root, { title, period = '', landscape = false }) {
+  const copy = root.cloneNode(true);
+  copy.querySelectorAll('button, input, select, .filter-bar, .tbl-tools button, .progress, .no-print, dialog').forEach((el) => el.remove());
+  copy.querySelectorAll('details').forEach((d) => d.setAttribute('open', ''));
+  const sheet = h('div', { class: 'print-sheet' }, masthead(),
+    h('div', { class: 'report-title' }, title),
+    period ? h('div', { class: 'header' }, h('span', {}, h('b', {}, 'Period: '), period)) : null,
+    copy,
+    await ackBlock(), printedLine());
+  printNow(sheet, { title: `OTMS ${title}${period ? ` ${period}` : ''}`, landscape });
 }
 
 /**

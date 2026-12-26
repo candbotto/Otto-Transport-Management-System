@@ -24,6 +24,9 @@ const { createTripImporter } = require('./modules/trips/trips.import');
 const { tripsRoutes } = require('./modules/trips/trips.routes');
 const { createFastagService } = require('./modules/fastag/fastag.service');
 const { createFoodService } = require('./modules/food/food.service');
+const { paymentsRoutes, signatoriesHandler } = require('./modules/payments/payments.routes');
+const { createDutyService } = require('./modules/duties/duty.service');
+const { dutyRoutes } = require('./modules/duties/duty.routes');
 const { createCleaningService } = require('./modules/cleaning/cleaning.service');
 const { cleaningRoutes } = require('./modules/cleaning/cleaning.routes');
 const { createReportsService } = require('./modules/reports/reports.service');
@@ -122,6 +125,9 @@ function createApp({
   app.use('/api/v1/maintenance', requireUser, maintenanceRoutes({ service: maintenanceService }));
   app.use('/api/v1/fuel', requireUser, fuelRoutes({ service: fuelService }));
   app.use('/api/v1/fastag', requireUser, fastagRoutes({ service: fastagService }));
+  app.use('/api/v1/payments', requireUser, paymentsRoutes({ db, clock }));
+  app.get('/api/v1/signatories', requireUser, signatoriesHandler({ db }));
+  app.use('/api/v1/duty-plan', requireUser, dutyRoutes({ service: createDutyService({ db, clock }) }));
   app.use('/api/v1/food', requireUser, foodRoutes({ service: foodService }));
   app.use('/api/v1/cleaning', requireUser, cleaningRoutes({ service: cleaningService }));
   // Refresh button (every screen): drop the server's short-lived copies of the sheet tabs so the next reads
@@ -153,7 +159,7 @@ function createApp({
   const services = { trips: tripsService, fuel: fuelService, maintenance: maintenanceService, fastag: fastagService, food: foodService };
   const reportsService = rememberMethods(keepCtx, createReportsService({ db, services, clock }), 'reports', ['vehicleCosts', 'moduleTotals']);
   const dashboardService = rememberMethods(keepCtx, createDashboardService({ db, services, clock }), 'dashboard', ['summary']);
-  const misService = rememberMethods(keepCtx, createMisService({ db, overtime: overtimeService, clock }), 'mis', ['summary', 'alerts', 'vehicleEntries', 'drivers', 'tyres', 'compliance']);
+  const misService = rememberMethods(keepCtx, createMisService({ db, overtime: overtimeService, clock }), 'mis', ['summary', 'alerts', 'vehicleEntries', 'drivers', 'tyres', 'compliance', 'pack']);
   app.use('/api/v1/reports', requireUser, reportsRoutes({ service: reportsService, mis: misService }));
   app.use('/api/v1/dashboard', requireUser, dashboardRoutes({ service: dashboardService }));
   app.locals.dashboardService = dashboardService;
@@ -188,6 +194,14 @@ function createApp({
     const allMis = rememberMethods(allCtx, createMisService({ db: combined, overtime: allOvertime, clock }), 'all.mis', ['summary']);
     const mainMis = misService.summary;
     misService.summary = (q) => (needsArchive(q) ? allMis.summary(q) : mainMis(q));
+    // MIS pack: the quarter before can reach 6 months back – read the archive when that is older than the main sheet.
+    const allPack = rememberMethods(allCtx, createMisService({ db: combined, overtime: allOvertime, clock }), 'all.mispack', ['pack']);
+    const mainPack = misService.pack;
+    misService.pack = (q) => {
+      const m = /^\d{4}-\d{2}$/.test(String(q.month || '')) ? q.month : toIstDate(clock()).slice(0, 7);
+      const d = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 7, 1)).toISOString().slice(0, 10);
+      return needsArchive({ from: d }) ? allPack.pack(q) : mainPack(q);
+    };
     overtimeService.report = (q) => (needsArchive(q) ? allOvertime.report(q) : main.ot.call(overtimeService, q));
     cleaningService.summary = (month) => (`${month}-01` < keptFrom() ? allCleaning.summary(month) : main.cs.call(cleaningService, month));
     cleaningService.months = () => allCleaning.months();

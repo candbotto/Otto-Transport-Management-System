@@ -1,8 +1,10 @@
 import { h, mount, formatNumber, formatDate } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { dialog } from '../core/dialog.js';
-import { tiles, downloadCsv } from './expense.parts.js';
+import { tiles, downloadCsv, toast } from './expense.parts.js';
+import { ackBlock, printNow, masthead, printedLine } from './report.out.js';
 import { periodScreen, table, td, qs } from './reports.view.js';
+import { experience } from '../core/dates.js';
 import { C, inrShort, inrFull, numShort, gauge, chartCard, lineChart, hBars, groupedColumns, stackedColumns } from '../core/charts.js';
 
 /**
@@ -40,7 +42,6 @@ const targetLine = (name, v, fmt) => (v === null || v === undefined ? null : h('
 const FILTERS = [
   ['branch', 'Branch', 'All branches', (o) => o.branches.map((b) => [b, b])],
   ['vtype', 'Vehicle type', 'All vehicle types', (o) => o.types.map((t) => [t, t])],
-  ['ownership', 'Ownership', 'Own, leased and hired', (o) => o.ownerships.map((t) => [t, t])],
   ['vehicle', 'Vehicle', 'All vehicles', (o) => o.vehicles.map((v) => [v.id, v.no])],
 ];
 const filterSelects = (keys = FILTERS.map((f) => f[0])) => FILTERS.filter((f) => keys.includes(f[0])).map(([key, label, all]) => (state, reload) => h('select', { 'aria-label': label, 'data-filter': key, 'data-no-seg': '', onchange: (e) => { state[key] = e.target.value; reload(); } }, h('option', { value: '' }, all)));
@@ -77,7 +78,7 @@ export async function renderMis(outlet) {
   await periodScreen(outlet, {
     name: 'Fleet MIS',
     extraFilters: filterSelects(),
-    note: 'Operating cost = fuel (incl. AdBlue) + maintenance + tyres fitted + tolls + food allowance + approved overtime (after the daily cap) + accidents (net of settled claims) + other variable expenses. Fixed cost = EMI / lease / hire + insurance, road tax and permit (yearly ÷ 12, or spread over the months entered) + driver salary and benefits; part months by days. Overall = fixed + operating. Employee cost = salary + benefits + overtime + food + driver allowances – part of the overall cost, not added again. Per KM = cost ÷ trip KM; fleet figures are totals ÷ totals. KM per litre = trip KM ÷ diesel/petrol/LPG litres; full-tank KM per litre = KM between two full fills ÷ litres added. Targets come from Reports › Budgets and the vehicle master (target KM, benchmark KM per litre). Click a vehicle to see its entries. N/A = the base is zero or the input is not filled yet.',
+    note: 'Operating cost = fuel (incl. AdBlue) + maintenance + tyres fitted + tolls + food allowance + approved overtime (after the daily cap) + accidents (net of settled claims) + other variable expenses. Fixed cost = EMI + insurance, road tax and permit (yearly ÷ 12, or spread over the months entered) + driver salary and benefits; part months by days. Overall = fixed + operating. Employee cost = salary + benefits + overtime + food + driver allowances – part of the overall cost, not added again. Per KM = cost ÷ trip KM; fleet figures are totals ÷ totals. KM per litre = trip KM ÷ diesel/petrol/LPG litres; full-tank KM per litre = KM between two full fills ÷ litres added. Targets come from Reports › Budgets and the vehicle master (target KM, benchmark KM per litre). Click a vehicle to see its entries. N/A = the base is zero or the input is not filled yet.',
     draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/mis?${qs(state)}`);
       if (ctx.latest(r.latestDate)) return null;
@@ -138,30 +139,28 @@ export async function renderMis(outlet) {
           : h('p', { class: 'empty chart-empty' }, 'Choose a period of up to two months to see each day.'),
         { legend: [['Running', C.good], ['Under repair', C.bad], ['Idle', C.none]],
           table: r.daily.length ? table([['Date'], ['Running', 1], ['Under repair', 1], ['Idle', 1]], r.daily.map((d) => h('tr', {}, td(formatDate(d.date)), td(plain(d.running), true), td(plain(d.repair), true), td(plain(d.idle), true)))) : null });
-      const own = table([['Ownership'], ['Vehicles', 1], ['KM', 1], ['Operating', 1], ['Fixed', 1], ['Overall', 1], ['₹ / KM', 1]],
-        r.ownership.map((o) => h('tr', {}, td(h('b', {}, o.ownership)), td(plain(o.vehicles), true), td(plain(o.km), true), td(rs(o.operating), true), td(rs(o.fixed), true), td(rs(o.cost), true), td(or(o.costPerKm, perKm), true))));
 
       const vehRows = r.vehicles.map((v) => h('tr', { class: 'click', title: 'Click to see the entries', onclick: () => openVehicle(v, state) },
-        td(h('b', {}, v.Vehicle_No)), td(v.Vehicle_Type || '—'), td(v.Ownership || h('span', { class: 's' }, 'Not set')),
+        td(h('b', {}, v.Vehicle_No)), td(v.Vehicle_Type || '—'),
         td(plain(v.trips), true), td(plain(v.km), true), td(rs(v.operating), true), td(v.fixed ? rs(v.fixed) : h('span', { class: 's' }, '—'), true), td(h('b', {}, rs(v.overall)), true),
         td(or(v.costPerKm, perKm), true), td(or(v.kmpl, plain), true), td(or(v.fullTankKmpl, plain), true), td(or(v.benchmark, plain), true),
         td(v.excessCost === null ? na() : h('span', { class: v.excessCost > 0 ? 'delta bad' : 'delta good' }, rs(v.excessCost)), true),
         td(or(v.dayUtilization, pct), true), td(or(v.kmUtilization, pct), true), td(or(v.deadKmPct, pct), true), td(or(v.availability, pct), true)));
-      const vehicles = table([['Vehicle'], ['Type'], ['Ownership'], ['Trips', 1], ['KM', 1], ['Operating', 1], ['Fixed', 1], ['Overall', 1], ['₹ / KM', 1],
+      const vehicles = table([['Vehicle'], ['Type'], ['Trips', 1], ['KM', 1], ['Operating', 1], ['Fixed', 1], ['Overall', 1], ['₹ / KM', 1],
         ['KM / L', 1], ['Full-tank KM / L', 1], ['Benchmark', 1], ['Excess fuel', 1], ['Days used %', 1], ['KM vs target %', 1], ['Dead KM %', 1], ['Availability %', 1]], vehRows);
       const csv = h('button', { class: 'btn', onclick: () => downloadCsv(`otms-fleet-mis-${r.from}-to-${r.to}.csv`,
-        ['Vehicle_No', 'Vehicle_Type', 'Ownership', 'Branch', 'trips', 'km', 'passengers', 'fuel', 'adblue', 'fuelLitres', 'maintenance', 'tyres', 'tolls', 'food', 'overtime', 'accidents', 'otherVariable', 'emi', 'insuranceTaxPermit', 'salaryExpenses', 'operating', 'fixed', 'overall',
+        ['Vehicle_No', 'Vehicle_Type', 'Branch', 'trips', 'km', 'passengers', 'fuel', 'adblue', 'fuelLitres', 'maintenance', 'tyres', 'tolls', 'food', 'overtime', 'accidents', 'otherVariable', 'emi', 'insuranceTaxPermit', 'salaryExpenses', 'operating', 'fixed', 'overall',
           'costPerKm', 'operatingPerKm', 'costPerTrip', 'kmpl', 'fullTankKmpl', 'benchmark', 'expectedLitres', 'excessLitres', 'excessCost', 'dayUtilization', 'kmUtilization', 'deadKmPct', 'repairDays', 'availability'], r.vehicles) }, 'Export CSV');
       const bar = (part, whole) => h('span', { class: 'bar', 'aria-hidden': 'true' }, h('i', { style: { width: `${whole > 0 ? Math.max(0, Math.min(100, (part / whole) * 100)) : 0}%` } }));
       const inputs = table([['Input'], ['Where to fill'], ['Filled', 1], [''], ['Completes']],
         r.inputs.map((i) => h('tr', {}, td(h('b', {}, i.field)), td(i.where), td(i.of === null ? formatNumber(i.filled) : `${formatNumber(i.filled)} of ${formatNumber(i.of)}`, true), h('td', { class: 'bar-cell' }, i.of === null ? null : bar(i.filled, i.of)), td(h('span', { class: 's' }, i.needed)))));
 
+      const packBtn = h('button', { class: 'btn primary', type: 'button', title: '3 pages: monthly expenses, 3-month and quarter comparison, gaps / leakages / recommendations', onclick: () => printPack(r.to.slice(0, 7)) }, `MIS report ${monthName(r.to.slice(0, 7))} – 3 pages (PDF)`);
       return [
-        h('p', { class: 's' }, `Compared with ${formatDate(r.previous.from)} – ${formatDate(r.previous.to)}.`),
+        h('div', { class: 'tbl-tools' }, h('p', { class: 's grow' }, `Compared with ${formatDate(r.previous.from)} – ${formatDate(r.previous.to)}.`), packBtn),
         r.filtered ? h('p', { class: 'status filtered-note' }, 'Filtered: costs not linked to a vehicle (driver salaries, food / overtime / expenses without a vehicle) are left out.') : null,
         hero, gauges, small,
         h('div', { class: 'chart-grid' }, trendChart, catChart, budgetChart, topChart, kmplChart, dailyChart),
-        h('div', { class: 'card' }, h('h2', {}, 'Own vs leased vs hired', h('small', {}, ' set Ownership in Masters › Vehicles')), own),
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Vehicle-wise cost, mileage and utilization', h('small', {}, ' highest overall cost first · click a vehicle for its entries')), csv),
         vehicles,
         h('h2', { class: 'sec-title' }, 'Figures waiting for data', h('small', {}, ' fill these and the N/A figures appear')),
@@ -169,6 +168,58 @@ export async function renderMis(outlet) {
       ];
     },
   });
+}
+
+// ---------------------------------------------------------------- MIS report (3 pages)
+/** "**word** rest" → [<b>word</b>, " rest"] */
+const rich = (t) => String(t || '').split('**').map((x, i) => (i % 2 ? h('b', {}, x) : x));
+const chg = (a, b) => (a === null || b === null || !b ? '—' : `${a > b ? '▲' : a < b ? '▼' : '='} ${formatNumber(Math.round(Math.abs((a - b) / b) * 1000) / 10)}%`);
+async function printPack(month) {
+  let p;
+  try { p = await api.get(`/api/v1/reports/mis-pack?month=${month}`); } catch (err) { toast(err.message, 'bad'); return; }
+  const money0 = (v) => (v === null || v === undefined ? '—' : inrFull(v));
+  const T = (head, rows, cls = '') => h('table', { class: `pay-table ${cls}` }, h('thead', {}, h('tr', {}, head.map(([l, n]) => h('th', { class: n ? 'num' : '' }, l)))),
+    h('tbody', {}, rows.map((r) => h('tr', { class: r.total ? 'total' : '' }, (r.cells || r).map((c, i) => h('td', { class: head[i] && head[i][1] ? 'num' : '' }, c ?? ''))))));
+  const metric = [
+    ['Overall cost', (x) => x.overall, money0], ['Operating cost', (x) => x.operating, money0], ['Fixed cost', (x) => x.fixed, money0], ['Employee cost', (x) => x.employee, money0],
+    ['Total KM', (x) => x.km, (v) => formatNumber(v)], ['Trips', (x) => x.trips, (v) => formatNumber(v)], ['Overall cost / KM', (x) => x.costPerKm, (v) => (v === null ? 'N/A' : perKm(v))],
+    ['Operating cost / KM', (x) => x.operatingPerKm, (v) => (v === null ? 'N/A' : perKm(v))], ['KM per litre', (x) => x.kmpl, (v) => (v === null ? 'N/A' : formatNumber(v))],
+    ['Vehicle utilization %', (x) => x.utilization, (v) => (v === null ? 'N/A' : `${formatNumber(v)}%`)],
+  ];
+  const c = p.current;
+  const page1 = h('div', { class: 'pg' }, masthead(), h('div', { class: 'report-title' }, `Transport MIS – ${monthName(p.month)}`),
+    h('div', { class: 'header' }, h('span', {}, h('b', {}, 'Period: '), `${formatDate(p.from)} – ${formatDate(p.to)}`), h('span', {}, h('b', {}, 'Alerts: '), `${p.alertCounts.high} high · ${p.alertCounts.medium} medium · ${p.alertCounts.low} low`)),
+    h('h3', { class: 'sec-title' }, '1. Overall transport expenses – this month'),
+    T([['Measure'], ['Value', true]], metric.map(([l, f, fmt]) => [h('b', {}, l), fmt(f(c))])),
+    h('h3', { class: 'sec-title' }, '2. Expenses by category'),
+    T([['Category'], ['Amount', true], ['Share', true]], [...p.categories.filter((k) => c.cat[k]).map((k) => [k, money0(c.cat[k]), c.overall ? `${formatNumber(Math.round((c.cat[k] / c.overall) * 1000) / 10)}%` : '—']),
+      { total: true, cells: ['Overall', money0(c.overall), '100%'] }]),
+    c.top.length ? [h('h3', { class: 'sec-title' }, '3. Costliest vehicles by cost per KM'),
+      T([['Vehicle'], ['KM', true], ['Overall cost', true], ['₹ / KM', true], ['KM / L', true]], c.top.map((v) => [h('b', {}, v.Vehicle_No), formatNumber(v.km), money0(v.overall), perKm(v.costPerKm), v.kmpl === null ? 'N/A' : formatNumber(v.kmpl)]))] : null);
+  const m3 = p.months;
+  const qc = p.quarter.current; const qp = p.quarter.previous;
+  const page2 = h('div', { class: 'pg' }, masthead(), h('div', { class: 'report-title' }, 'Comparison – 3 months and quarter'),
+    h('h3', { class: 'sec-title' }, '4. Three-month comparison'),
+    T([['Measure'], ...m3.map((m) => [monthName(m.month), true]), [`Change vs ${monthName(m3[1].month)}`, true]],
+      [...metric.map(([l, f, fmt]) => [h('b', {}, l), ...m3.map((m) => fmt(f(m))), chg(f(m3[2]), f(m3[1]))]),
+        ...p.categories.filter((k) => m3.some((m) => m.cat[k])).map((k) => [k, ...m3.map((m) => money0(m.cat[k])), chg(m3[2].cat[k], m3[1].cat[k])])]),
+    h('h3', { class: 'sec-title' }, `5. Quarterly – ${qc.name} vs ${qp.name}`),
+    h('p', { class: 'note' }, `${qc.name}: ${formatDate(qc.from)} – ${formatDate(qc.to)} · ${qp.name}: ${formatDate(qp.from)} – ${formatDate(qp.to)}`),
+    T([['Measure'], [qp.name, true], [qc.name, true], ['Change', true]],
+      [...metric.map(([l, f, fmt]) => [h('b', {}, l), fmt(f(qp)), fmt(f(qc)), chg(f(qc), f(qp))]),
+        ...p.categories.filter((k) => qc.cat[k] || qp.cat[k]).map((k) => [k, money0(qp.cat[k]), money0(qc.cat[k]), chg(qc.cat[k], qp.cat[k])])]));
+  const page3 = h('div', { class: 'pg' }, masthead(), h('div', { class: 'report-title' }, 'Audit findings and recommendations'),
+    h('h3', { class: 'sec-title' }, '6. Gaps found in transport expenses'),
+    p.gaps.length ? T([['Area'], ['Gap found'], ['Effect']], p.gaps.map((g) => [h('b', {}, g.area), rich(g.gap), rich(g.effect)])) : h('p', {}, 'No gaps found this month.'),
+    h('h3', { class: 'sec-title' }, '7. Possible cost leakages from these gaps'),
+    p.leaks.length ? T([['Area'], ['Possible leakage'], ['Cases', true], ['Estimated ₹', true]], [...p.leaks.map((l) => [h('b', {}, l.area), l.leak, formatNumber(l.cases), l.amount === null ? 'Check bills' : money0(l.amount)]),
+      { total: true, cells: ['Total', 'Estimated leakage this month', '', money0(p.leakTotal)] }]) : h('p', {}, 'No leakage signals this month.'),
+    h('h3', { class: 'sec-title' }, '8. Recommendations – process audit for cost control'),
+    T([['Area'], ['Finding'], ['Recommendation'], ['Owner'], ['Expected saving', true]], p.recommendations.map((x) => [h('b', {}, x.area), rich(x.finding), rich(x.action), x.owner, x.saving ? money0(x.saving) : '—'])),
+    h('p', { class: 'note' }, 'Estimates are worked out from this month\'s entries in OTMS (benchmarks, 3-month averages, budgets and fixed costs); they show where to look, not proven losses.'),
+    await ackBlock(), printedLine());
+  const sheet = h('div', { class: 'print-sheet mis-pack' }, page1, page2, page3);
+  printNow(sheet, { title: `OTMS Transport MIS ${monthName(p.month)}` });
 }
 
 // ---------------------------------------------------------------- Alerts
@@ -236,14 +287,14 @@ export async function renderDrivers(outlet) {
         hBars({ rows: top.map((d) => ({ label: d.Driver_Name, value: d.score, color: d.score >= 80 ? C.good : d.score >= 60 ? C.s1 : C.bad })), format: (v) => formatNumber(v) }),
         { legend: [['80 and above', C.good], ['60–79', C.s1], ['Below 60', C.bad]] })) : null;
       const rows = r.rows.map((d) => h('tr', {},
-        td([h('b', {}, d.Driver_Name), d.inMaster ? null : h('span', { class: 'pill muted' }, 'not in master')]), td(d.Employee_ID || '—'), td(scoreTag(d.score)),
+        td([h('b', {}, d.Driver_Name), d.inMaster ? null : h('span', { class: 'pill muted' }, 'not in master')]), td(d.Employee_ID || '—'), td(d.joiningDate ? [formatDate(d.joiningDate), h('div', { class: 's' }, d.experience || experience(d.joiningDate))] : '—'), td(scoreTag(d.score)),
         td(plain(d.daysDriven), true), td(or(d.utilization, pct), true), td(plain(d.trips), true), td(plain(d.km), true),
         td(or(d.onTimePct, pct), true), td(or(d.cleanPct, pct), true), td(d.alcoholFail ? h('span', { class: 'status-red' }, String(d.alcoholFail)) : '0', true),
         td(plain(d.accidents), true), td(d.overtime ? rs(d.overtime) : '—', true), td(d.food ? rs(d.food) : '—', true)));
-      const csv = h('button', { class: 'btn', onclick: () => downloadCsv(`otms-driver-scorecard-${r.from}-to-${r.to}.csv`, ['Driver_Name', 'Employee_ID', 'score', 'daysDriven', 'utilization', 'trips', 'km', 'passengers', 'onTime', 'late', 'onTimePct', 'checks', 'cleanPct', 'alcoholFail', 'uniformPct', 'accidents', 'accidentCost', 'overtime', 'food'], r.rows) }, 'Export CSV');
+      const csv = h('button', { class: 'btn', onclick: () => downloadCsv(`otms-driver-scorecard-${r.from}-to-${r.to}.csv`, ['Driver_Name', 'Employee_ID', 'joiningDate', 'experience', 'score', 'daysDriven', 'utilization', 'trips', 'km', 'passengers', 'onTime', 'late', 'onTimePct', 'checks', 'cleanPct', 'alcoholFail', 'uniformPct', 'accidents', 'accidentCost', 'overtime', 'food'], r.rows) }, 'Export CSV');
       return [tileBox, chart,
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Driver performance', h('small', {}, ' highest score first')), csv),
-        table([['Driver'], ['Emp no'], ['Score'], ['Days driven', 1], ['Utilization', 1], ['Trips', 1], ['KM', 1], ['On time', 1], ['Cleaning OK', 1], ['Alcohol fails', 1], ['Accidents', 1], ['Overtime', 1], ['Food', 1]], rows)];
+        table([['Driver'], ['Emp no'], ['Joined · experience at Otto'], ['Score'], ['Days driven', 1], ['Utilization', 1], ['Trips', 1], ['KM', 1], ['On time', 1], ['Cleaning OK', 1], ['Alcohol fails', 1], ['Accidents', 1], ['Overtime', 1], ['Food', 1]], rows)];
     },
   });
 }
