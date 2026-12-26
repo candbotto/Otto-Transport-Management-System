@@ -619,3 +619,18 @@ body.printing .print-ack { display: grid; }
   .tbl-tools { flex-wrap: wrap; }
   .tbl-tools > .grow { flex-basis: 100%; }
 }
+/* Phones: entry lists as cards (one card per row, label above each value). */
+@media (max-width: 760px) {
+  .tbl-wrap:has(> table.list-cards) { border: 0; background: transparent; overflow: visible; }
+  table.list-cards, table.list-cards tbody { display: block; width: 100%; }
+  table.list-cards thead { display: none; }
+  table.list-cards tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 14px; background: #fff; border: 1px solid var(--line); border-left: 3px solid var(--brand); border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; }
+  table.list-cards tbody tr.lc-full { display: block; border-left-width: 1px; }
+  table.list-cards td { display: block; padding: 0; border: 0; text-align: left !important; white-space: normal; position: static !important; box-shadow: none !important; background: transparent !important; min-width: 0; overflow-wrap: anywhere; }
+  table.list-cards td::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 600; color: var(--muted); }
+  table.list-cards td[data-label=""]::before { content: none; }
+  table.list-cards td:empty { display: none; }
+  table.list-cards td:first-child { grid-column: 1 / -1; font-weight: 700; font-size: 14px; padding-bottom: 4px; border-bottom: 1px solid #eceeef; margin-bottom: 2px; }
+  table.list-cards td:first-child::before { display: inline; margin-right: 6px; }
+  table.list-cards td.lc-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding-top: 6px; border-top: 1px solid #eceeef; margin-top: 2px; }
+}

@@ -6,6 +6,7 @@ import { NAV, buildRoutes } from './nav.js';
 import { API_BASE, COMPANY } from './config.js';
 import { lastConnectionError, api, onSlowRequest } from './core/api.js';
 import { watchSelects } from './core/segselect.js';
+import { watchListCards } from './core/cardify.js';
 
 /**
  * App start-up: try to continue the session; show the sign-in screen or the
@@ -15,6 +16,7 @@ const $ = (id) => document.getElementById(id);
 const loginView = $('login-view');
 const shell = $('shell');
 const outlet = $('view');
+watchListCards(outlet);
 let router;
 
 function buildSidebar() {

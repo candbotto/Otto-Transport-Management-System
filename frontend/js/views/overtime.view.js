@@ -308,7 +308,7 @@ export async function render(outlet) {
       h('button', { class: 'btn', type: 'button', onclick: printPayment }, 'Payment sheet (Print / Save as PDF)'),
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
-    h('div', { class: 'tbl-wrap' }, h('table', {},
+    h('div', { class: 'tbl-wrap' }, h('table', { class: 'list-cards' },
       h('thead', {}, h('tr', {}, COLS.slice(0, -1).map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'), h('th', {}, 'Approval'), h('th', {}, ''))),
       tbody)),
     pagerBox,

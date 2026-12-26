@@ -217,7 +217,7 @@ export async function render(outlet) {
       exportBtn,
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
-    h('div', { class: 'tbl-wrap' }, h('table', {},
+    h('div', { class: 'tbl-wrap' }, h('table', { class: 'list-cards' },
       h('thead', {}, h('tr', {}, ['ID', 'Date', 'Driver', 'Emp no', 'Vehicle', 'Purpose'].map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'), h('th', {}, ''))),
       tbody)),
     pagerBox,

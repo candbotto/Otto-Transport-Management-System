@@ -219,7 +219,7 @@ export async function render(outlet) {
       exportBtn,
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
-    h('div', { class: 'tbl-wrap' }, h('table', {},
+    h('div', { class: 'tbl-wrap' }, h('table', { class: 'list-cards' },
       h('thead', {}, h('tr', {}, ['ID', 'Date', 'Card No', 'Vehicle', 'Vehicle type', 'Bunk', 'Product'].map((x) => h('th', {}, x)),
         ['Litres', 'Rate', 'Amount', 'KM'].map((x) => h('th', { class: 'num' }, x)), h('th', {}, 'Bill no'), h('th', {}, ''))),
       tbody)),

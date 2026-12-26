@@ -597,7 +597,7 @@ export async function render(outlet) {
       can.create ? h('button', { class: 'btn', onclick: openDaySheet, title: 'All vehicles for one date and shift, with usual driver, route and Start KM filled in' }, 'Daily sheet') : null,
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
-    h('div', { class: 'tbl-wrap' }, h('table', { class: 'trips-table' },
+    h('div', { class: 'tbl-wrap' }, h('table', { class: 'trips-table list-cards' },
       h('thead', {}, h('tr', {},
         ['Trip ID', 'Date', 'Vehicle', 'Driver', 'Route'].map((t) => h('th', {}, t)),
         ['Start → Closing KM', 'Distance (KM)', 'Passengers', 'Seats'].map((t) => h('th', { class: 'num' }, t)),

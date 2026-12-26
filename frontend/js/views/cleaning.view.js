@@ -310,7 +310,7 @@ export async function render(outlet) {
       exportBtn,
       can.create ? h('button', { class: 'btn', onclick: openDaySheet }, 'Daily sheet') : null,
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
-    h('div', { class: 'tbl-wrap' }, h('table', {},
+    h('div', { class: 'tbl-wrap' }, h('table', { class: 'list-cards' },
       h('thead', {}, h('tr', {}, ['ID', 'Date', 'Vehicle no', 'Driver name', 'Route', 'Cleaning', 'Alcohol check', 'Uniform', 'Result'].map((x) => h('th', {}, x)), h('th', {}, ''))),
       tbody)),
     pagerBox,

@@ -267,7 +267,7 @@ export async function render(outlet, { route }) {
     h('div', { class: 'tbl-tools' }, search, cfg.noStatus ? null : statusSel, expirySel, h('span', { class: 'grow' }),
       h('button', { class: 'btn', onclick: exportCsv, title: 'Download the filtered list as CSV' }, 'Export CSV'),
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
-    h('div', { class: 'tbl-wrap' }, h('table', {},
+    h('div', { class: 'tbl-wrap' }, h('table', { class: 'list-cards' },
       h('thead', {}, h('tr', {}, cfg.columns.map((c) => h('th', { class: c.num ? 'num' : null }, c.label)), (can.update || can.delete) ? h('th', {}, '') : null)),
       tbody)),
     pager,
