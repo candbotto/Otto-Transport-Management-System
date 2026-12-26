@@ -63,19 +63,16 @@ function createDutyService({ db, clock = () => new Date() }) {
     return { active, T, A, vNo };
   }
 
-  /**
-   * The plan for the week starting on the Monday of `week` (default: next Monday). Facts come from the trips up to
-   * the day before the week (or today, if earlier).
-   */
-  async function plan({ week } = {}) {
+  const MANUAL = 'Changed by hand';
+  const dutyOf = (v) => DUTIES.find((d) => d.key === v || d.name === v);
+  const weekStart = (week) => { const today = toIstDate(clock()); return mondayOf(anyDate(week) || addDays(today, 7 - ((dow(today) + 6) % 7))); };
+
+  /** Facts per Bus driver up to `asOf` (KM this month, days driven, usual bus) and the priority rules. */
+  async function factsFor(start) {
     const today = toIstDate(clock());
-    const start = mondayOf(anyDate(week) || addDays(today, 7 - ((dow(today) + 6) % 7)));
-    const days = [0, 1, 2, 3, 4, 5].map((i) => addDays(start, i)); // Monday – Saturday
     const asOf = addDays(start, -1) < today ? addDays(start, -1) : today;
     const { active, T, A, vNo } = await load();
     if (!active.length) throw new ValidationError('No active drivers with Driver type "Bus" in the driver master');
-
-    // Facts per driver.
     const monthStart = `${asOf.slice(0, 7)}-01`;
     const facts = new Map(active.map((d) => [key(d.Driver_ID), { id: key(d.Driver_ID), Driver_ID: d.Driver_ID, name: d.Driver_Name, empNo: d.Employee_ID || '', monthKm: 0, dates: new Set(), bus: new Map() }]));
     for (const t of T) {
@@ -84,7 +81,7 @@ function createDutyService({ db, clock = () => new Date() }) {
       f.dates.add(t.d);
       if (t.d >= addDays(asOf, -30)) f.bus.set(t.v, (f.bus.get(t.v) || 0) + 1);
     }
-    const kms = [...facts.values()].map((f) => f.monthKm).sort((a, b) => a - b);
+    const kms = [...facts.values()].map((f) => f.monthKm).sort((x, y) => x - y);
     const p1Limit = kms[Math.max(0, Math.ceil(kms.length / 3) - 1)];
     for (const f of facts.values()) {
       // 3+ days in a row without trips within the last 7 days, after which the driver came back (or is still off).
@@ -93,7 +90,7 @@ function createDutyService({ db, clock = () => new Date() }) {
       f.leave3 = longest >= 3;
       f.idlePrev = !f.dates.has(asOf);
       f.p1 = f.monthKm <= p1Limit;
-      f.homeBus = [...f.bus.entries()].sort((a, b) => b[1] - a[1])[0];
+      f.homeBus = [...f.bus.entries()].sort((x, y) => y[1] - x[1])[0];
     }
     const priorityOf = (f) => (f.p1 ? 1 : (f.leave3 || f.idlePrev ? 2 : 3));
     const reasonOf = (f) => {
@@ -102,40 +99,111 @@ function createDutyService({ db, clock = () => new Date() }) {
       if (f.idlePrev) return 'Did not drive a bus the day before';
       return `Rotation (${Math.round(f.monthKm)} KM this month)`;
     };
+    return { asOf, facts, A, vNo, priorityOf, reasonOf };
+  }
+
+  const leaveKey = (l) => `${key(l.Driver_ID)}|${l.date}`;
+  /** [{Driver_ID, from, to}] or [{Driver_ID, date}] → Set of "DRIVER|date" inside the week. */
+  function leaveSet(leaves, days) {
+    const set = new Set();
+    for (const l of Array.isArray(leaves) ? leaves : []) {
+      const from = anyDate(l.from || l.date); const to = anyDate(l.to || l.date) || from;
+      if (!l.Driver_ID || !from) continue;
+      for (const d of days) if (d >= from && d <= to) set.add(leaveKey({ Driver_ID: l.Driver_ID, date: d }));
+    }
+    return set;
+  }
+  const leaveList = (set) => [...set].map((x) => { const [id, date] = x.split('|'); return { Driver_ID: id, date }; });
+
+  /**
+   * The plan for the week starting on the Monday of `week` (default: next Monday). Facts come from the trips up to
+   * the day before the week (or today, if earlier).
+   *   locked – rows changed by hand ({date, duty, slot, Driver_ID, Vehicle_No}); kept as they are
+   *   leaves – drivers on leave ({Driver_ID, from, to}); never planned on those days (a locked row on leave is re-planned)
+   *   counts – drivers needed for one duty on one day: { "2027-01-01|FRIDAY_NAMAZ": 5 }
+   */
+  async function plan({ week, locked = [], leaves = [], counts = {} } = {}) {
+    const start = weekStart(week);
+    const days = [0, 1, 2, 3, 4, 5].map((i) => addDays(start, i)); // Monday – Saturday
+    const { asOf, facts, A, vNo, priorityOf, reasonOf } = await factsFor(start);
+    const off = leaveSet(leaves, days);
+    const lockAt = new Map();
+    for (const r of Array.isArray(locked) ? locked : []) {
+      const d = anyDate(r.date); const duty = dutyOf(r.duty);
+      if (!d || !duty || !r.Driver_ID || off.has(leaveKey({ Driver_ID: r.Driver_ID, date: d }))) continue;
+      lockAt.set(`${d}|${duty.key}|${Number(r.slot) || 1}`, r);
+    }
+    const need = (day, duty) => { const n = Number((counts || {})[`${day}|${duty.key}`]); return Number.isInteger(n) && n >= 0 && n <= 20 ? n : duty.drivers; };
 
     const weekCount = new Map();
     const out = [];
     for (const day of days) {
       const busOn = new Map(A.filter((a) => a.d === day && a.driver).map((a) => [a.driver, a.v]));
       const usedToday = new Map();
+      const use = (id) => { usedToday.set(id, (usedToday.get(id) || 0) + 1); weekCount.set(id, (weekCount.get(id) || 0) + 1); };
+      // Hand-changed rows first, so the automatic picks fill around them.
+      for (const r of lockAt.values()) if (anyDate(r.date) === day) use(key(r.Driver_ID));
       for (const duty of DUTIES) {
         if (!duty.days.includes(dow(day))) continue;
+        const n = need(day, duty);
         const picked = [];
-        for (let slot = 1; slot <= duty.drivers; slot += 1) {
-          const order = [...facts.values()].sort((a, b) => (usedToday.get(a.id) || 0) - (usedToday.get(b.id) || 0)
-            || priorityOf(a) - priorityOf(b) || (weekCount.get(a.id) || 0) - (weekCount.get(b.id) || 0) || a.monthKm - b.monthKm || a.name.localeCompare(b.name));
+        for (let slot = 1; slot <= n; slot += 1) {
+          const base = { date: day, day: EN_DAYS[dow(day)], dayTa: TA_DAYS[dow(day)], duty: duty.key, dutyName: duty.name, dutyTa: duty.ta, slot };
+          const lk = lockAt.get(`${day}|${duty.key}|${slot}`);
+          if (lk) {
+            const f = facts.get(key(lk.Driver_ID));
+            picked.push(key(lk.Driver_ID));
+            out.push({ ...base, Driver_ID: lk.Driver_ID, Driver_Name: f ? f.name : String(lk.Driver_Name || ''), Employee_ID: f ? f.empNo : String(lk.Employee_ID || ''),
+              Vehicle_No: String(lk.Vehicle_No || ''), priority: f ? priorityOf(f) : 3, reason: MANUAL, manual: true });
+            continue;
+          }
+          const order = [...facts.values()].filter((x) => !off.has(leaveKey({ Driver_ID: x.Driver_ID, date: day })))
+            .sort((x, y) => (usedToday.get(x.id) || 0) - (usedToday.get(y.id) || 0)
+              || priorityOf(x) - priorityOf(y) || (weekCount.get(x.id) || 0) - (weekCount.get(y.id) || 0) || x.monthKm - y.monthKm || x.name.localeCompare(y.name));
           const f = order.find((x) => !picked.includes(x.id));
           if (!f) break;
           picked.push(f.id);
           const second = (usedToday.get(f.id) || 0) > 0;
-          usedToday.set(f.id, (usedToday.get(f.id) || 0) + 1);
-          weekCount.set(f.id, (weekCount.get(f.id) || 0) + 1);
+          use(f.id);
           const v = busOn.get(f.id) || (f.homeBus ? f.homeBus[0] : '');
-          out.push({
-            date: day, day: EN_DAYS[dow(day)], dayTa: TA_DAYS[dow(day)], duty: duty.key, dutyName: duty.name, dutyTa: duty.ta, slot,
-            Driver_ID: f.Driver_ID, Driver_Name: f.name, Employee_ID: f.empNo, Vehicle_No: v ? vNo.get(v) || '' : '',
-            priority: priorityOf(f), reason: second ? `${reasonOf(f)} · 2nd duty today (not enough drivers)` : reasonOf(f),
-          });
+          out.push({ ...base, Driver_ID: f.Driver_ID, Driver_Name: f.name, Employee_ID: f.empNo, Vehicle_No: v ? vNo.get(v) || '' : '',
+            priority: priorityOf(f), reason: second ? `${reasonOf(f)} · 2nd duty today (not enough drivers)` : reasonOf(f), manual: false });
         }
       }
     }
-    const summary = [...facts.values()].map((f) => ({ Driver_Name: f.name, Employee_ID: f.empNo, monthKm: Math.round(f.monthKm), priority: priorityOf(f), duties: weekCount.get(f.id) || 0 }))
-      .filter((x) => x.duties).sort((a, b) => b.duties - a.duties || a.monthKm - b.monthKm);
-    return { week: start, end: days[days.length - 1], asOf, duties: DUTIES.map(({ key: k, name, ta, drivers, days: d }) => ({ key: k, name, ta, drivers, days: d })), rows: out, summary, tamil: tamilText(start, days, out) };
+    return dress({ start, days, asOf, rows: out, facts, priorityOf, off });
+  }
+
+  /** Adds the summary, the Tamil message and the driver list (for the change-driver box) to a set of rows. */
+  function dress({ start, days, asOf, rows, facts, priorityOf, off }) {
+    const count = new Map();
+    for (const r of rows) count.set(key(r.Driver_ID), (count.get(key(r.Driver_ID)) || 0) + 1);
+    const summary = [...facts.values()].map((f) => ({ Driver_Name: f.name, Employee_ID: f.empNo, monthKm: Math.round(f.monthKm), priority: priorityOf(f), duties: count.get(f.id) || 0 }))
+      .filter((x) => x.duties).sort((x, y) => y.duties - x.duties || x.monthKm - y.monthKm);
+    const drivers = [...facts.values()].map((f) => ({ Driver_ID: f.Driver_ID, Driver_Name: f.name, Employee_ID: f.empNo, monthKm: Math.round(f.monthKm), priority: priorityOf(f),
+      homeBus: f.homeBus ? f.homeBus[0] : '' })).sort((x, y) => x.Driver_Name.localeCompare(y.Driver_Name));
+    return { week: start, end: days[days.length - 1], asOf, duties: DUTIES.map(({ key: k, name, ta, drivers: n, days: d }) => ({ key: k, name, ta, drivers: n, days: d })),
+      rows, summary, drivers, leaves: leaveList(off), tamil: tamilText(start, days, rows, off, facts) };
+  }
+
+  /** The shown rows as they are (after a driver change or swap): fresh summary and Tamil message, nothing re-planned. */
+  async function render({ week, rows = [], leaves = [] } = {}) {
+    const start = weekStart(week);
+    const days = [0, 1, 2, 3, 4, 5].map((i) => addDays(start, i));
+    const { asOf, facts, priorityOf, reasonOf } = await factsFor(start);
+    const off = leaveSet(leaves, days);
+    const clean = (Array.isArray(rows) ? rows : []).map((r) => {
+      const d = anyDate(r.date); const duty = dutyOf(r.duty); if (!d || !duty) return null;
+      const f = facts.get(key(r.Driver_ID));
+      return { date: d, day: EN_DAYS[dow(d)], dayTa: TA_DAYS[dow(d)], duty: duty.key, dutyName: duty.name, dutyTa: duty.ta, slot: Number(r.slot) || 1,
+        Driver_ID: r.Driver_ID || '', Driver_Name: f ? f.name : String(r.Driver_Name || ''), Employee_ID: f ? f.empNo : String(r.Employee_ID || ''), Vehicle_No: String(r.Vehicle_No || ''),
+        priority: f ? priorityOf(f) : 3, reason: r.manual ? MANUAL : (r.reason || (f ? reasonOf(f) : '')), manual: Boolean(r.manual) };
+    }).filter(Boolean).sort((x, y) => x.date.localeCompare(y.date) || DUTIES.findIndex((d) => d.key === x.duty) - DUTIES.findIndex((d) => d.key === y.duty) || x.slot - y.slot);
+    return dress({ start, days, asOf, rows: clean, facts, priorityOf, off });
   }
 
   /** WhatsApp-ready weekly message in Tamil. */
-  function tamilText(start, days, rows) {
+  function tamilText(start, days, rows, off = new Set(), facts = new Map()) {
     const lines = ['🚌 *ஓட்டோ போக்குவரத்து – வாராந்திர சிறப்பு பணி ஒதுக்கீடு*', `📅 ${dmy(start)} முதல் ${dmy(days[days.length - 1])} வரை`, ''];
     for (const day of days) {
       const today = rows.filter((r) => r.date === day);
@@ -146,39 +214,57 @@ function createDutyService({ db, clock = () => new Date() }) {
         if (!list.length) continue;
         lines.push(`• ${d.ta}: ${list.map((r) => `${r.Driver_Name}${r.Vehicle_No ? ` (${r.Vehicle_No})` : ''}`).join(', ')}`);
       }
+      const away = [...off].filter((x) => x.endsWith(`|${day}`)).map((x) => (facts.get(x.split('|')[0]) || {}).name).filter(Boolean);
+      if (away.length) lines.push(`• விடுப்பு: ${away.join(', ')}`);
       lines.push('');
     }
     lines.push('குறிப்பு: மாற்றம் தேவைப்பட்டால் போக்குவரத்து அலுவலகத்தை முன்கூட்டியே தொடர்பு கொள்ளவும். 🙏');
     return lines.join('\n');
   }
 
-  /** The saved plan of a week (Duty_Allocations), or null. */
+  /**
+   * The saved plan of a week (Duty_Allocations) as the screen shows it – rows with hand changes marked, leave days,
+   * summary and Tamil message – or null. Leave is kept as rows with Duty = "LEAVE".
+   */
   async function saved({ week } = {}) {
     const start = mondayOf(anyDate(week) || toIstDate(clock()));
     const end = addDays(start, 6);
-    const rows = (await db.repo('duties').findAll().catch(() => [])).filter((r) => { const d = anyDate(r.Duty_Date); return d && d >= start && d <= end; });
-    return rows.length ? { week: start, rows } : null;
+    const list = (await db.repo('duties').findAll().catch(() => [])).filter((r) => { const d = anyDate(r.Duty_Date); return d && d >= start && d <= end; });
+    if (!list.length) return null;
+    const leaves = list.filter((r) => String(r.Duty).toUpperCase() === 'LEAVE').map((r) => ({ Driver_ID: r.Driver_ID, date: anyDate(r.Duty_Date) }));
+    const rows = list.filter((r) => dutyOf(r.Duty)).map((r) => ({ date: anyDate(r.Duty_Date), duty: dutyOf(r.Duty).key, slot: Number(r.Slot) || 1, Driver_ID: r.Driver_ID, Driver_Name: r.Driver_Name,
+      Vehicle_No: r.Vehicle_No, reason: r.Reason, manual: /changed by hand/i.test(String(r.Remarks || '')) }));
+    const users = await db.repo('users').findAll().catch(() => []);
+    const nameOf = new Map(users.map((u) => [String(u.User_ID), u.Display_Name || u.Username]));
+    const changedBy = [...new Set(list.map((r) => r.Updated_By || r.Created_By).filter(Boolean).map((id) => nameOf.get(String(id)) || id))];
+    return { ...(await render({ week: start, rows, leaves })), saved: true, savedRows: rows.length, changedBy };
   }
 
-  /** Saves a plan (the rows shown on screen) for its week; the week's old rows are removed first. */
-  async function save({ week, rows } = {}, ctx = {}) {
+  /** Saves a plan (the rows shown on screen, with hand changes and leave) for its week; the week's old rows are replaced. */
+  async function save({ week, rows, leaves = [] } = {}, ctx = {}) {
     const start = mondayOf(anyDate(week) || '');
     if (!start || !Array.isArray(rows) || !rows.length) throw new ValidationError('Nothing to save');
     const end = addDays(start, 6);
+    const days = [0, 1, 2, 3, 4, 5].map((i) => addDays(start, i));
     const repo = db.repo('duties');
     const old = (await repo.findAll()).filter((r) => { const d = anyDate(r.Duty_Date); return d && d >= start && d <= end; });
     for (const r of old) await repo.softDelete(r.Duty_ID, { ...ctx, expectedVersion: Number(r.Version) || 1 });
     let n = 0;
     for (const r of rows) {
-      const d = anyDate(r.date);
-      if (!d || d < start || d > end) continue;
-      await repo.insert({ Duty_Date: d, Duty: String(r.dutyName || r.duty || '').slice(0, 60), Slot: Number(r.slot) || 1, Driver_ID: r.Driver_ID || '', Driver_Name: String(r.Driver_Name || '').slice(0, 80), Vehicle_No: String(r.Vehicle_No || '').slice(0, 20), Priority: `P${Number(r.priority) || 3}`, Reason: String(r.reason || '').slice(0, 120), Remarks: '' }, ctx);
+      const d = anyDate(r.date); const duty = dutyOf(r.duty || r.dutyName);
+      if (!d || d < start || d > end || !duty) continue;
+      await repo.insert({ Duty_Date: d, Duty: duty.name, Slot: Number(r.slot) || 1, Driver_ID: r.Driver_ID || '', Driver_Name: String(r.Driver_Name || '').slice(0, 80), Vehicle_No: String(r.Vehicle_No || '').slice(0, 20),
+        Priority: `P${Number(r.priority) || 3}`, Reason: String(r.reason || '').slice(0, 120), Remarks: r.manual ? MANUAL : '' }, ctx);
       n += 1;
+    }
+    const names = new Map((await db.repo('drivers').findAll()).map((x) => [key(x.Driver_ID), x.Driver_Name]));
+    for (const l of leaveList(leaveSet(leaves, days))) {
+      await repo.insert({ Duty_Date: l.date, Duty: 'LEAVE', Slot: 0, Driver_ID: l.Driver_ID, Driver_Name: names.get(key(l.Driver_ID)) || '', Vehicle_No: '', Priority: '', Reason: 'Leave', Remarks: MANUAL }, ctx);
     }
     return { week: start, saved: n, replaced: old.length };
   }
 
-  return { plan, saved, save, DUTIES };
+  return { plan, render, saved, save, DUTIES };
 }
 
 module.exports = { createDutyService, mondayOf };

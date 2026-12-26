@@ -81,3 +81,35 @@ test('duty plan: a second duty the same day only when there are not enough drive
   assert.deepEqual([s2.saved, s2.replaced], [3, p.rows.length]);
   assert.equal((await svc.saved({ week: '2026-12-30' })).rows.length, 3);
 });
+
+test('duty plan: hand changes kept on re-plan, leave respected, drivers needed per day, saved plan reopens with changes', async () => {
+  const { svc } = setup(12);
+  const p = await svc.plan({ week: '2026-12-28' });
+  const mon = p.rows.find((r) => r.date === '2026-12-28' && r.duty === 'SCRAP_LUNCH');
+  // 1. change a driver by hand → kept on re-plan
+  const locked = [{ ...mon, Driver_ID: 'DRV-9012', Vehicle_No: 'TEST 12', manual: true }];
+  // 2. leave: DRV-9001 off Tue–Wed; 4. five Namaz drivers this Friday
+  const leaves = [{ Driver_ID: 'DRV-9001', from: '2026-12-29', to: '2026-12-30' }];
+  const r = await svc.plan({ week: '2026-12-28', locked, leaves, counts: { '2027-01-01|FRIDAY_NAMAZ': 5 } });
+  const kept = r.rows.find((x) => x.date === '2026-12-28' && x.duty === 'SCRAP_LUNCH');
+  assert.deepEqual([kept.Driver_ID, kept.Vehicle_No, kept.reason, kept.manual], ['DRV-9012', 'TEST 12', 'Changed by hand', true]);
+  assert.ok(!r.rows.some((x) => x.Driver_ID === 'DRV-9001' && ['2026-12-29', '2026-12-30'].includes(x.date)));
+  assert.equal(r.rows.filter((x) => x.date === '2027-01-01' && x.duty === 'FRIDAY_NAMAZ').length, 5);
+  assert.match(r.tamil, /விடுப்பு: TESTDRIVER 01/);
+  // a hand-changed row for a driver on leave is planned again
+  const r2 = await svc.plan({ week: '2026-12-28', locked: [{ ...mon, date: '2026-12-29', Driver_ID: 'DRV-9001', manual: true }], leaves });
+  assert.ok(!r2.rows.some((x) => x.Driver_ID === 'DRV-9001' && x.date === '2026-12-29'));
+  // 3. swap / render: rows as shown, nothing re-planned
+  const a = r.rows[0]; const b = r.rows[1];
+  const swapped = r.rows.map((x, i) => (i === 0 ? { ...x, Driver_ID: b.Driver_ID, Vehicle_No: b.Vehicle_No, manual: true } : i === 1 ? { ...x, Driver_ID: a.Driver_ID, Vehicle_No: a.Vehicle_No, manual: true } : x));
+  const rr = await svc.render({ week: '2026-12-28', rows: swapped, leaves });
+  assert.deepEqual([rr.rows[0].Driver_ID, rr.rows[1].Driver_ID], [b.Driver_ID, a.Driver_ID]);
+  assert.equal(rr.rows.length, r.rows.length);
+  // 5/6. save → reopen shows the saved plan with hand changes and leave
+  await svc.save({ week: '2026-12-28', rows: rr.rows, leaves }, { userId: 'TEST' });
+  const s = await svc.saved({ week: '2026-12-28' });
+  assert.equal(s.rows.length, rr.rows.length);
+  assert.equal(s.rows.filter((x) => x.manual).length, rr.rows.filter((x) => x.manual).length);
+  assert.equal(s.leaves.length, 2);
+  assert.equal(s.rows.filter((x) => x.date === '2027-01-01' && x.duty === 'FRIDAY_NAMAZ').length, 5);
+});

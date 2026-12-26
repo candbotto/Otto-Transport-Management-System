@@ -634,3 +634,8 @@ body.printing .print-ack { display: grid; }
   table.list-cards td:first-child::before { display: inline; margin-right: 6px; }
   table.list-cards td.lc-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding-top: 6px; border-top: 1px solid #eceeef; margin-top: 2px; }
 }
+/* Duty plan: rows changed by hand, the row being swapped, unsaved note */
+tr.dp-manual td { background: var(--brand-soft); }
+tr.dp-swap td { outline: 2px solid var(--brand); outline-offset: -2px; }
+.status.warn-note { background: var(--brand-soft); color: var(--brand-deep); font-weight: 600; }
+.dp-tools { flex-wrap: wrap; }
