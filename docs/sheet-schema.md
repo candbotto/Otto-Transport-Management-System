@@ -519,3 +519,8 @@ vehicle to its entries. Cards show short Indian amounts (₹50K, ₹2.03 L, ₹2
 | New tab **Duty_Allocations**: Duty_ID (`DTY-0000`), Duty_Date, Duty, Slot, Driver_ID, Driver_Name, Vehicle_No, Priority, Reason, Remarks + system columns | Daily entry › Duty plan |
 | Duty plan (Mon–Sat): Scrap loadman lunch 1/day, Friday Namaz 4, evening GRT WH 3, IW WH 2. Priority 1 = lowest third by bus KM this month; 2 = back after 3+ days without trips or no bus the day before. One duty a day unless drivers are short. Tamil WhatsApp text + print. | `GET /api/v1/duty-plan?week=`, `/saved`, `POST /save` |
 | Fleet MIS 3-page PDF: month figures + categories + costliest vehicles; 3-month and quarter (Indian FY) comparison; gaps, possible leakages (₹) and audit recommendations | `GET /api/v1/reports/mis-pack?month=` |
+
+### Changes on 26 Dec 2026, evening
+- Fleet MIS PDF: landscape (slide style). Pages 1–2 use the screen's cards, gauges and charts: this month, then this month vs last month, the quarter vs the quarter before, and charts for the last 3 months and the quarter by category. Page 3 holds the audit findings and recommendations.
+- Sign-off block removed from Reports-module prints. It stays on the entry-module sheets: Daily entry › Cleaning amount, Daily entry › Overtime (new payment sheet, `GET /api/v1/overtime/payment`, overtime:read), Daily entry › Duty plan, and Expenses › Food allowance report.
+- Print page size now loads from `assets/css/page-landscape.css` / `page-portrait.css`. The page security policy blocks inline styles, so the earlier inline `@page` rule was ignored.

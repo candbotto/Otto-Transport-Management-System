@@ -573,3 +573,15 @@ body.printing .print-ack { display: grid; }
   .mis-pack .pay-table td, .mis-pack .pay-table th { font-size: 10.5px; padding: 3px 6px; }
   .mis-pack .masthead { margin-bottom: 4px; }
 }
+
+/* Fleet MIS PDF (landscape, slide-like): pages 1–2 are the screen's cards, gauges and charts */
+@media print {
+  .mis-pack .pg.vis { zoom: .74; }
+  .mis-pack .pg.audit { zoom: .8; }
+  .mis-pack .pg.vis .tiles, .mis-pack .pg.vis .gauges { margin: 4px 0 8px; break-inside: avoid; }
+  .mis-pack .pg.vis .chart-grid { display: grid; gap: 10px; margin-top: 6px; }
+  .mis-pack .pg.vis .chart-grid.pack-2 { grid-template-columns: 1fr 1fr; }
+  .mis-pack .pg.vis .chart-grid.pack-3 { grid-template-columns: 1fr 1fr 1fr; }
+  .mis-pack .pg.vis .chart-card { break-inside: avoid; }
+  .mis-pack .pg.vis .tile, .mis-pack .pg.vis .card, .mis-pack .pg.vis .gauge { box-shadow: none; }
+}

@@ -3,6 +3,7 @@ import { api } from '../core/api.js';
 import { viewButton } from './entry.view.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
+import { printTable } from './report.out.js';
 import {
   money, monthStart, pager, downloadCsv, toast, autoLatestMonth, entryForm, filterBar,
 } from './expense.parts.js';
@@ -282,12 +283,29 @@ export async function render(outlet) {
     } catch (err) { toast(err.message, 'bad'); } finally { btn.disabled = false; }
   }
 
+  // Payment sheet (26 Dec 2026): approved OT after the daily cap, per driver, with the sign-off block.
+  async function printPayment() {
+    try {
+      const p = await api.get(`/api/v1/overtime/payment?from=${state.from}&to=${state.to}`);
+      if (!p.rows.length) { toast('No approved overtime to pay in this period', 'warn'); return; }
+      const inr = (v) => `₹${new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)}`;
+      await printTable({
+        title: 'Overtime – payment sheet', landscape: true, file: `OTMS Overtime ${state.from} to ${state.to}`,
+        info: [['Period', `${formatDate(p.from)} – ${formatDate(p.to)}`], ['Drivers', formatNumber(p.rows.length)]],
+        head: [['S.no', true], ['Emp Id'], ['Driver Name'], ['Bank Acc No'], ['OT days', true], ['Entries', true], ['Approved OT', true], ['Daily cap cut', true], ['Total Amount', true]],
+        rows: p.rows.map((r, i) => [String(i + 1), r.Employee_ID || '', h('b', {}, r.Driver_Name), r.Bank_Acc_No || '', formatNumber(r.days), formatNumber(r.entries), inr(r.gross), r.capCut ? inr(r.capCut) : '—', h('b', {}, inr(r.payable))]),
+        total: ['', '', h('b', {}, 'Total'), '', '', '', '', '', h('b', {}, inr(p.total))],
+        notes: [`Only approved entries; the daily cap is applied per driver per day.${p.pendingCount ? ` ${formatNumber(p.pendingCount)} entries (${inr(p.pendingAmount)}) are still waiting for approval and are not included.` : ''}`],
+      });
+    } catch (err) { toast(err.message, 'bad'); }
+  }
   const exportBtn = h('button', { class: 'btn' }, 'Export CSV');
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
     h('header', { class: 'filter-bar' }, filterBar(filters, setRange)),
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Overtime', countsLine),
       exportBtn,
+      h('button', { class: 'btn', type: 'button', onclick: printPayment }, 'Payment sheet (Print / Save as PDF)'),
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},

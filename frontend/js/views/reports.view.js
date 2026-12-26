@@ -22,7 +22,8 @@ export const table = (head, rows, foot) => h('div', { class: 'tbl-wrap scroll' }
 export const td = (v, isNum) => h('td', { class: isNum ? 'num' : null }, v);
 
 /** Period filter (This month / Last month / … / Custom) shared by the report tabs. */
-export function periodScreen(outlet, { name = 'Report', title, note, draw, extraFilters = [] }) {
+export function periodScreen(outlet, opts) {
+  const { name = 'Report', title, note, draw, extraFilters = [] } = opts;
   const state = { from: monthStart(), to: todayIst() };
   const body = h('div');
   const busy = h('div', { class: 'progress', hidden: true }, h('i'));
@@ -60,7 +61,7 @@ export function periodScreen(outlet, { name = 'Report', title, note, draw, extra
   // PDF and one-file download of every table, on every report tab.
   const period = () => `${formatDate(state.from)} – ${formatDate(state.to)}`;
   const out = h('div', { class: 'tbl-tools report-out' }, h('span', { class: 'grow' }),
-    ...reportButtons(() => body, () => ({ title: name, period: period(), file: `${name}-${state.from}-to-${state.to}` })));
+    ...reportButtons(() => body, () => ({ title: name, period: period(), file: `${name}-${state.from}-to-${state.to}`, ack: !!opts.ack })));
   mount(outlet, h('header', { class: 'filter-bar' }, filterBar(filters, setRange, { years: true })), out, busy,
     title ? h('h2', { class: 'sec-title' }, title) : null, body, note ? h('p', { class: 'note' }, note) : null);
   return load();
@@ -221,6 +222,7 @@ async function printFoodSheet(state) {
 export async function renderFood(outlet) {
   await periodScreen(outlet, {
     name: 'Food Allowance Report',
+    ack: true, // Expenses module: printed with the sign-off
     note: 'Vehicle-wise: entries linked to a vehicle in the vehicle master. Driver-wise: names that differ only in spaces, dots or capitals are one driver.',
     draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/food?${qs(state)}`);

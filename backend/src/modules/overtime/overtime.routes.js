@@ -23,6 +23,7 @@ function overtimeRoutes({ service }) {
   const r = express.Router();
   r.get('/rules', authorize('overtime:read'), async (req, res) => { res.json({ data: await service.rules() }); });
   r.get('/hints', authorize('overtime:read'), async (req, res) => { res.json({ data: await service.hints(req.query) }); });
+  r.get('/payment', authorize('overtime:read'), async (req, res) => { res.json({ data: await service.payment(req.query) }); });
   r.get('/report', authorize('overtime:read', 'reports:read'), async (req, res) => { res.json({ data: await service.report(req.query) }); });
   r.get('/', authorize('overtime:read'), async (req, res) => { res.json(await service.list(req.query)); });
   r.get('/:id', authorize('overtime:read'), async (req, res) => { res.json({ data: await service.get(req.params.id) }); });

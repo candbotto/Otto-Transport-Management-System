@@ -2,7 +2,7 @@ import { h, mount, formatNumber, formatDate } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { dialog } from '../core/dialog.js';
 import { tiles, downloadCsv, toast } from './expense.parts.js';
-import { ackBlock, printNow, masthead, printedLine } from './report.out.js';
+import { printNow, masthead, printedLine } from './report.out.js';
 import { periodScreen, table, td, qs } from './reports.view.js';
 import { experience } from '../core/dates.js';
 import { C, inrShort, inrFull, numShort, gauge, chartCard, lineChart, hBars, groupedColumns, stackedColumns } from '../core/charts.js';
@@ -155,7 +155,7 @@ export async function renderMis(outlet) {
       const inputs = table([['Input'], ['Where to fill'], ['Filled', 1], [''], ['Completes']],
         r.inputs.map((i) => h('tr', {}, td(h('b', {}, i.field)), td(i.where), td(i.of === null ? formatNumber(i.filled) : `${formatNumber(i.filled)} of ${formatNumber(i.of)}`, true), h('td', { class: 'bar-cell' }, i.of === null ? null : bar(i.filled, i.of)), td(h('span', { class: 's' }, i.needed)))));
 
-      const packBtn = h('button', { class: 'btn primary', type: 'button', title: '3 pages: monthly expenses, 3-month and quarter comparison, gaps / leakages / recommendations', onclick: () => printPack(r.to.slice(0, 7)) }, `MIS report ${monthName(r.to.slice(0, 7))} – 3 pages (PDF)`);
+      const packBtn = h('button', { class: 'btn primary', type: 'button', title: 'Page 1–2: this month, 3-month and quarter comparison (cards, gauges, charts) · page 3: audit findings and recommendations', onclick: () => printPack(r.to.slice(0, 7), { hero, gauges, small, charts: [trendChart, catChart, budgetChart, topChart, kmplChart] }) }, `MIS report ${monthName(r.to.slice(0, 7))} – 3 pages (PDF)`);
       return [
         h('div', { class: 'tbl-tools' }, h('p', { class: 's grow' }, `Compared with ${formatDate(r.previous.from)} – ${formatDate(r.previous.to)}.`), packBtn),
         r.filtered ? h('p', { class: 'status filtered-note' }, 'Filtered: costs not linked to a vehicle (driver salaries, food / overtime / expenses without a vehicle) are left out.') : null,
@@ -173,53 +173,65 @@ export async function renderMis(outlet) {
 // ---------------------------------------------------------------- MIS report (3 pages)
 /** "**word** rest" → [<b>word</b>, " rest"] */
 const rich = (t) => String(t || '').split('**').map((x, i) => (i % 2 ? h('b', {}, x) : x));
-const chg = (a, b) => (a === null || b === null || !b ? '—' : `${a > b ? '▲' : a < b ? '▼' : '='} ${formatNumber(Math.round(Math.abs((a - b) / b) * 1000) / 10)}%`);
-async function printPack(month) {
+async function printPack(month, screen) {
   let p;
   try { p = await api.get(`/api/v1/reports/mis-pack?month=${month}`); } catch (err) { toast(err.message, 'bad'); return; }
   const money0 = (v) => (v === null || v === undefined ? '—' : inrFull(v));
   const T = (head, rows, cls = '') => h('table', { class: `pay-table ${cls}` }, h('thead', {}, h('tr', {}, head.map(([l, n]) => h('th', { class: n ? 'num' : '' }, l)))),
     h('tbody', {}, rows.map((r) => h('tr', { class: r.total ? 'total' : '' }, (r.cells || r).map((c, i) => h('td', { class: head[i] && head[i][1] ? 'num' : '' }, c ?? ''))))));
-  const metric = [
-    ['Overall cost', (x) => x.overall, money0], ['Operating cost', (x) => x.operating, money0], ['Fixed cost', (x) => x.fixed, money0], ['Employee cost', (x) => x.employee, money0],
-    ['Total KM', (x) => x.km, (v) => formatNumber(v)], ['Trips', (x) => x.trips, (v) => formatNumber(v)], ['Overall cost / KM', (x) => x.costPerKm, (v) => (v === null ? 'N/A' : perKm(v))],
-    ['Operating cost / KM', (x) => x.operatingPerKm, (v) => (v === null ? 'N/A' : perKm(v))], ['KM per litre', (x) => x.kmpl, (v) => (v === null ? 'N/A' : formatNumber(v))],
-    ['Vehicle utilization %', (x) => x.utilization, (v) => (v === null ? 'N/A' : `${formatNumber(v)}%`)],
-  ];
-  const c = p.current;
-  const page1 = h('div', { class: 'pg' }, masthead(), h('div', { class: 'report-title' }, `Transport MIS – ${monthName(p.month)}`),
-    h('div', { class: 'header' }, h('span', {}, h('b', {}, 'Period: '), `${formatDate(p.from)} – ${formatDate(p.to)}`), h('span', {}, h('b', {}, 'Alerts: '), `${p.alertCounts.high} high · ${p.alertCounts.medium} medium · ${p.alertCounts.low} low`)),
-    h('h3', { class: 'sec-title' }, '1. Overall transport expenses – this month'),
-    T([['Measure'], ['Value', true]], metric.map(([l, f, fmt]) => [h('b', {}, l), fmt(f(c))])),
-    h('h3', { class: 'sec-title' }, '2. Expenses by category'),
-    T([['Category'], ['Amount', true], ['Share', true]], [...p.categories.filter((k) => c.cat[k]).map((k) => [k, money0(c.cat[k]), c.overall ? `${formatNumber(Math.round((c.cat[k] / c.overall) * 1000) / 10)}%` : '—']),
-      { total: true, cells: ['Overall', money0(c.overall), '100%'] }]),
-    c.top.length ? [h('h3', { class: 'sec-title' }, '3. Costliest vehicles by cost per KM'),
-      T([['Vehicle'], ['KM', true], ['Overall cost', true], ['₹ / KM', true], ['KM / L', true]], c.top.map((v) => [h('b', {}, v.Vehicle_No), formatNumber(v.km), money0(v.overall), perKm(v.costPerKm), v.kmpl === null ? 'N/A' : formatNumber(v.kmpl)]))] : null);
-  const m3 = p.months;
+  // A clean copy of what is on the screen (no buttons, no hidden tables).
+  const copy = (node) => { const c = node.cloneNode(true); c.querySelectorAll('button, details.chart-table, .no-print').forEach((x) => x.remove()); return c; };
+  // ▲ / ▼ change chip; cost going up is bad, KM / mileage going up is good.
+  const chip = (now, before, { costly = true, vs = '' } = {}) => {
+    if (now === null || before === null || now === undefined || before === undefined || !before) return h('span', { class: 's' }, before ? '' : `no ${vs || 'earlier'} figure`);
+    const pctv = Math.round(((now - before) / Math.abs(before)) * 1000) / 10;
+    const bad = costly ? pctv > 0 : pctv < 0;
+    return h('span', { class: `delta ${pctv === 0 ? '' : bad ? 'bad' : 'good'}` }, `${pctv > 0 ? '▲' : pctv < 0 ? '▼' : '='} ${formatNumber(Math.abs(pctv))}% vs ${vs}`);
+  };
+  const orNa = (v, f) => (v === null || v === undefined ? na() : f(v));
+  const m3 = p.months; const [, prev, cur] = m3;
   const qc = p.quarter.current; const qp = p.quarter.previous;
-  const page2 = h('div', { class: 'pg' }, masthead(), h('div', { class: 'report-title' }, 'Comparison – 3 months and quarter'),
-    h('h3', { class: 'sec-title' }, '4. Three-month comparison'),
-    T([['Measure'], ...m3.map((m) => [monthName(m.month), true]), [`Change vs ${monthName(m3[1].month)}`, true]],
-      [...metric.map(([l, f, fmt]) => [h('b', {}, l), ...m3.map((m) => fmt(f(m))), chg(f(m3[2]), f(m3[1]))]),
-        ...p.categories.filter((k) => m3.some((m) => m.cat[k])).map((k) => [k, ...m3.map((m) => money0(m.cat[k])), chg(m3[2].cat[k], m3[1].cat[k])])]),
-    h('h3', { class: 'sec-title' }, `5. Quarterly – ${qc.name} vs ${qp.name}`),
-    h('p', { class: 'note' }, `${qc.name}: ${formatDate(qc.from)} – ${formatDate(qc.to)} · ${qp.name}: ${formatDate(qp.from)} – ${formatDate(qp.to)}`),
-    T([['Measure'], [qp.name, true], [qc.name, true], ['Change', true]],
-      [...metric.map(([l, f, fmt]) => [h('b', {}, l), fmt(f(qp)), fmt(f(qc)), chg(f(qc), f(qp))]),
-        ...p.categories.filter((k) => qc.cat[k] || qp.cat[k]).map((k) => [k, money0(qp.cat[k]), money0(qc.cat[k]), chg(qc.cat[k], qp.cat[k])])]));
-  const page3 = h('div', { class: 'pg' }, masthead(), h('div', { class: 'report-title' }, 'Audit findings and recommendations'),
-    h('h3', { class: 'sec-title' }, '6. Gaps found in transport expenses'),
+  const head = (title) => [masthead(), h('div', { class: 'report-title' }, title),
+    h('div', { class: 'header' }, h('span', {}, h('b', {}, 'Period: '), `${formatDate(p.from)} – ${formatDate(p.to)}`), h('span', {}, h('b', {}, 'Quarter: '), `${qc.name} (${formatDate(qc.from)} – ${formatDate(qc.to)})`),
+      h('span', {}, h('b', {}, 'Alerts: '), `${p.alertCounts.high} high · ${p.alertCounts.medium} medium · ${p.alertCounts.low} low`))];
+  const [trendChart, catChart, budgetChart, topChart, kmplChart] = screen.charts;
+
+  // Page 1 – this month: the same cards, gauges and charts as the Fleet MIS screen.
+  const page1 = h('div', { class: 'pg vis' }, head(`Transport MIS – ${monthName(p.month)}`),
+    h('h3', { class: 'sec-title' }, '1. Overall transport expenses – this month'),
+    copy(screen.hero), copy(screen.gauges), copy(screen.small),
+    h('div', { class: 'chart-grid pack-2' }, copy(catChart), copy(topChart)));
+
+  // Page 2 – 3-month and quarter comparison as cards and charts.
+  const cards = (a, b, vs) => h('div', { class: 'tiles kpi-hero' },
+    kpi('Overall cost', orNa(a.overall, short), { change: chip(a.overall, b.overall, { vs }) }),
+    kpi('Operating cost', orNa(a.operating, short), { change: chip(a.operating, b.operating, { vs }) }),
+    kpi('Overall cost / KM', orNa(a.costPerKm, perKm), { change: chip(a.costPerKm, b.costPerKm, { vs }) }),
+    kpi('Total KM', orNa(a.km, (v) => formatNumber(v)), { change: chip(a.km, b.km, { costly: false, vs }), sub: `KM per litre ${a.kmpl ?? 'N/A'}` }));
+  const monthCols = chartCard('Last 3 months – cost', 'operating, fixed and overall',
+    groupedColumns({ labels: m3.map((m) => monthName(m.month)), series: [{ name: 'Operating', color: C.s1, values: m3.map((m) => m.operating || 0) }, { name: 'Fixed', color: C.s3, values: m3.map((m) => m.fixed || 0) }, { name: 'Overall', color: C.s2, values: m3.map((m) => m.overall || 0) }], format: inrShort, height: 190 }),
+    { legend: [['Operating', C.s1], ['Fixed', C.s3], ['Overall', C.s2]] });
+  const qCats = p.categories.filter((k) => qc.cat[k] || qp.cat[k]);
+  const quarterCols = chartCard(`Quarter by category – ${qp.name} vs ${qc.name}`, `${qc.name} runs to ${formatDate(qc.to)}`,
+    groupedColumns({ labels: qCats.map((k) => k.replace('Driver salary + benefits', 'Salary').replace('Insurance, tax, permit', 'Ins/Tax').replace('EMI / lease / hire', 'EMI')), series: [{ name: qp.name, color: C.s3, values: qCats.map((k) => qp.cat[k] || 0) }, { name: qc.name, color: C.s1, values: qCats.map((k) => qc.cat[k] || 0) }], format: inrShort, height: 190 }),
+    { legend: [[qp.name, C.s3], [qc.name, C.s1]] });
+  const page2 = h('div', { class: 'pg vis' }, head('3-month and quarterly comparison'),
+    h('h3', { class: 'sec-title' }, `2. ${monthName(cur.month)} vs ${monthName(prev.month)}`), cards(cur, prev, monthName(prev.month)),
+    h('h3', { class: 'sec-title' }, `3. ${qc.name} vs ${qp.name}`), cards(qc, qp, qp.name),
+    h('div', { class: 'chart-grid pack-3' }, monthCols, quarterCols, copy(trendChart)),
+    h('div', { class: 'chart-grid pack-2' }, copy(budgetChart), copy(kmplChart)));
+  const page3 = h('div', { class: 'pg audit' }, masthead(), h('div', { class: 'report-title' }, 'Audit findings and recommendations'),
+    h('h3', { class: 'sec-title' }, '4. Gaps found in transport expenses'),
     p.gaps.length ? T([['Area'], ['Gap found'], ['Effect']], p.gaps.map((g) => [h('b', {}, g.area), rich(g.gap), rich(g.effect)])) : h('p', {}, 'No gaps found this month.'),
-    h('h3', { class: 'sec-title' }, '7. Possible cost leakages from these gaps'),
+    h('h3', { class: 'sec-title' }, '5. Possible cost leakages from these gaps'),
     p.leaks.length ? T([['Area'], ['Possible leakage'], ['Cases', true], ['Estimated ₹', true]], [...p.leaks.map((l) => [h('b', {}, l.area), l.leak, formatNumber(l.cases), l.amount === null ? 'Check bills' : money0(l.amount)]),
       { total: true, cells: ['Total', 'Estimated leakage this month', '', money0(p.leakTotal)] }]) : h('p', {}, 'No leakage signals this month.'),
-    h('h3', { class: 'sec-title' }, '8. Recommendations – process audit for cost control'),
+    h('h3', { class: 'sec-title' }, '6. Recommendations – process audit for cost control'),
     T([['Area'], ['Finding'], ['Recommendation'], ['Owner'], ['Expected saving', true]], p.recommendations.map((x) => [h('b', {}, x.area), rich(x.finding), rich(x.action), x.owner, x.saving ? money0(x.saving) : '—'])),
     h('p', { class: 'note' }, 'Estimates are worked out from this month\'s entries in OTMS (benchmarks, 3-month averages, budgets and fixed costs); they show where to look, not proven losses.'),
-    await ackBlock(), printedLine());
+    printedLine());
   const sheet = h('div', { class: 'print-sheet mis-pack' }, page1, page2, page3);
-  printNow(sheet, { title: `OTMS Transport MIS ${monthName(p.month)}` });
+  printNow(sheet, { title: `OTMS Transport MIS ${monthName(p.month)}`, landscape: true });
 }
 
 // ---------------------------------------------------------------- Alerts

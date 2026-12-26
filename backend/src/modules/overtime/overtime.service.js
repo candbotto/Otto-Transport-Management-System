@@ -214,6 +214,19 @@ function createOvertimeService({ db, clock = () => new Date() }) {
      * Reports › Overtime (cost figures – Super Admin / Admin). month = YYYY-MM, or from/to.
      * Per driver: approved gross, cut by the daily cap, payable; pending and rejected shown separately.
      */
+    /**
+     * Overtime payment sheet for Daily entry › Overtime (26 Dec 2026): approved OT per driver after the daily cap,
+     * with Emp ID and bank account. Pending entries are not paid and are counted separately.
+     */
+    async payment(query = {}) {
+      const rep = await this.report(query);
+      const drivers = await db.repo('drivers').findAll();
+      const bank = new Map(drivers.map((d) => [d.Driver_ID, d.Bank_Acc_No || '']));
+      const rows = rep.drivers.filter((g) => g.payable > 0).map((g) => ({ Employee_ID: g.Employee_ID, Driver_Name: g.Driver_Name, Bank_Acc_No: bank.get(g.Driver_ID) || '', days: g.days, entries: g.entries, gross: g.gross, capCut: g.capCut, payable: g.payable }))
+        .sort((a, b) => String(a.Driver_Name).localeCompare(String(b.Driver_Name)));
+      return { from: rep.from, to: rep.to, rows, total: rep.totals.payable, pendingCount: rep.totals.pendingCount, pendingAmount: rep.totals.pendingAmount };
+    },
+
     async report(query = {}) {
       let { from, to } = query;
       if (query.month) {

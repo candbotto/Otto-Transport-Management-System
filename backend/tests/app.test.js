@@ -298,6 +298,11 @@ test('overtime, approvals and audit log: permissions over HTTP', { skip }, async
     assert.deepEqual(dec.data.done, [ot.OT_ID]);
     const rep = await (await call('/api/v1/overtime/report?month=2026-02', { token: admin.token })).json();
     assert.equal(rep.data.totals.payable, 75);
+    // data entry prints the overtime payment sheet (approved, after the cap) from Daily entry › Overtime
+    const pay = await (await call('/api/v1/overtime/payment?from=2026-02-01&to=2026-02-28', { token: opr.token })).json();
+    assert.equal(pay.data.total, 75);
+    assert.equal(pay.data.rows.length, 1);
+    assert.ok('Bank_Acc_No' in pay.data.rows[0]);
     const audit = await (await call('/api/v1/audit?entity=overtime', { token: admin.token })).json();
     assert.ok(audit.total >= 2);
   });

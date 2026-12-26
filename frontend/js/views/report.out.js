@@ -81,8 +81,8 @@ const roleName = (r) => ({ OPERATOR: 'Data entry', SUPERVISOR: 'Supervisor', MAN
 export function printNow(sheet, { title, landscape = false }) {
   document.body.appendChild(sheet);
   document.body.classList.add('printing');
-  const page = h('style', { id: 'print-page' }, `@page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: 10mm; }`);
-  document.head.appendChild(page);
+  // A stylesheet file, not an inline <style>: the page security policy (style-src 'self') blocks inline styles.
+  const page = h('link', { rel: 'stylesheet', id: 'print-page', href: `assets/css/page-${landscape ? 'landscape' : 'portrait'}.css` });
   const before = document.title;
   document.title = title; // becomes the PDF file name
   const done = () => {
@@ -90,7 +90,12 @@ export function printNow(sheet, { title, landscape = false }) {
     window.removeEventListener('afterprint', done);
   };
   window.addEventListener('afterprint', done);
-  setTimeout(() => window.print(), 80);
+  let started = false;
+  const go = () => { if (started) return; started = true; setTimeout(() => window.print(), 80); };
+  page.addEventListener('load', go);
+  page.addEventListener('error', go);
+  setTimeout(go, 1500); // never wait longer than this
+  document.head.appendChild(page);
 }
 export const masthead = () => h('div', { class: 'masthead' }, h('img', { class: 'logo-l', width: 56, height: 56, src: 'assets/img/otto-logo.png', alt: 'OTTO' }),
   h('div', { class: 'company' }, 'Otto Clothing Pvt Ltd'), h('img', { class: 'logo-r', width: 119, height: 38, src: 'assets/img/cb-logo.jpg', alt: 'C&B Consulting & Beyond' }));
@@ -114,7 +119,7 @@ export async function printTable({ title, info = [], head, rows, total = null, n
 }
 
 /** Opens the print dialog with a clean copy of `root` (buttons, filters and boxes left out). */
-export async function printReport(root, { title, period = '', landscape = false }) {
+export async function printReport(root, { title, period = '', landscape = false, ack = false }) {
   const copy = root.cloneNode(true);
   copy.querySelectorAll('button, input, select, .filter-bar, .tbl-tools button, .progress, .no-print, dialog').forEach((el) => el.remove());
   copy.querySelectorAll('details').forEach((d) => d.setAttribute('open', ''));
@@ -122,7 +127,7 @@ export async function printReport(root, { title, period = '', landscape = false 
     h('div', { class: 'report-title' }, title),
     period ? h('div', { class: 'header' }, h('span', {}, h('b', {}, 'Period: '), period)) : null,
     copy,
-    await ackBlock(), printedLine());
+    ack ? await ackBlock() : null, printedLine()); // 26 Dec 2026: the sign-off is only on entry-module sheets (food, cleaning, overtime)
   printNow(sheet, { title: `OTMS ${title}${period ? ` ${period}` : ''}`, landscape });
 }
 
