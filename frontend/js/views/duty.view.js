@@ -191,6 +191,26 @@ export async function render(outlet) {
     }, 'Apply');
   }
 
+  /**
+   * Bus column (27 Dec 2026): a dropdown for whoever can save the plan (data entry included) – the duty's bus, the
+   * driver's last vehicle (trips / fuel / cleaning / food), then every active bus. Picking one marks the row as
+   * changed by hand; Save changes keeps it.
+   */
+  function busCell(r) {
+    if (!canSave || state.swapFrom) return r.Vehicle_No || '—';
+    const d = state.p.drivers.find((x) => x.Driver_ID === r.Driver_ID);
+    const last = d && d.lastVehicle ? d.lastVehicle : '';
+    const list = [...new Set([r.Vehicle_No, last, ...buses.map((b) => b.Vehicle_No).sort()].filter(Boolean))];
+    return h('select', { class: 'dp-bus-sel', 'data-no-seg': '', 'aria-label': `Bus for ${r.Driver_Name}, ${r.dutyName}, ${formatDate(r.date)}`,
+      onchange: (e) => {
+        const no = e.target.value;
+        const rows = state.p.rows.map((x) => (x === r ? { ...x, Vehicle_No: no, manual: true } : x));
+        rerender(rows, `${no || 'No bus'} for ${r.Driver_Name} on ${r.dutyName}, ${formatDate(r.date)} – remember to save`);
+      } },
+    h('option', { value: '', selected: !r.Vehicle_No }, '— No bus —'),
+    list.map((no) => h('option', { value: no, selected: no === r.Vehicle_No }, no === last && no !== r.Vehicle_No ? `${no} (last vehicle)` : no)));
+  }
+
   function draw() {
     const p = state.p;
     const days = [...new Set(p.rows.map((r) => r.date))];
@@ -204,7 +224,7 @@ export async function render(outlet) {
       h('tbody', {}, days.flatMap((d) => p.rows.filter((r) => r.date === d).map((r, i, all) => h('tr', { class: `${r.manual ? 'dp-manual' : ''}${swapping === r ? ' dp-swap' : ''}` },
         i === 0 ? h('td', { rowspan: all.length }, h('b', {}, `${r.day}`), h('div', { class: 's' }, `${r.dayTa} · ${formatDate(d)}`)) : null,
         h('td', {}, r.dutyName, h('div', { class: 's' }, r.dutyTa)), h('td', {}, h('b', {}, r.Driver_Name)), h('td', {}, r.Employee_ID || '—'),
-        h('td', {}, r.Vehicle_No || '—'), h('td', {}, h('span', { class: `pill ${PRI[r.priority][0]}` }, PRI[r.priority][1])),
+        h('td', {}, busCell(r)), h('td', {}, h('span', { class: `pill ${PRI[r.priority][0]}` }, PRI[r.priority][1])),
         h('td', { class: 's' }, r.manual ? h('span', { class: 'pill warn' }, 'Changed by hand') : r.reason),
         actions(r))))));
     const sum = h('table', { class: 'tbl' },

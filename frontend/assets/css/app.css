@@ -687,3 +687,6 @@ tr.hl > td { background: var(--brand-soft, #fff3dc); }
 /* Reports in parts (27 Dec 2026) */
 .sheet-tabs .sheet-part { align-self: center; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 0 6px 0 14px; white-space: nowrap; }
 .sheet-tabs .sheet-part:first-child { padding-left: 2px; }
+/* Duty plan bus dropdown (27 Dec 2026) */
+select.dp-bus-sel { min-width: 140px; padding: 4px 6px; font: inherit; font-size: 13px; }
+@media (pointer: coarse) { select.dp-bus-sel { min-height: 40px; } }

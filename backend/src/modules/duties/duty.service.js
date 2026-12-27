@@ -1,5 +1,7 @@
 'use strict';
 
+const { createDriverMatcher } = require('../../utils/driverMatch');
+
 const { toIstDate } = require('../../utils/dates');
 const { anyDate } = require('../expenses/expense.common');
 const { ValidationError } = require('../../utils/errors');
@@ -51,14 +53,15 @@ function createDutyService({ db, clock = () => new Date() }) {
     const vehicleId = (row) => key(row.Vehicle_ID) || idByNo.get(nameKey(row.Vehicle_No)) || '';
     // Only drivers whose Driver_Type is exactly "Bus" in the driver master (26 Dec 2026).
     const active = drivers.filter((d) => String(d.Status || 'Active') !== 'Inactive' && String(d.Driver_Type || '').trim().toLowerCase() === 'bus');
-    const byId = new Map(active.map((d) => [key(d.Driver_ID), d]));
-    const byName = new Map(active.map((d) => [nameKey(d.Driver_Name), d]));
+    // Driver by ID, else by name with the shared rules (initials and word order: "C.BALAJI" = "BALAJI C"), 27 Dec 2026.
+    const match = createDriverMatcher(active);
+    const driverOf = (row) => match(row.Driver_ID, row.Driver_Name);
     const T = [];
     for (const t of trips) {
       const d = anyDate(t.Trip_Date); if (!d) continue;
       const v = vehicleId(t);
       if (bus.size && !bus.has(v)) continue; // bus trips only
-      const m = byId.get(key(t.Driver_ID)) || byName.get(nameKey(t.Driver_Name)); if (!m) continue;
+      const m = driverOf(t); if (!m) continue;
       const km = num(t.Total_KM) || Math.max(0, num(t.Closing_KM) - num(t.Start_KM));
       T.push({ d, driver: key(m.Driver_ID), km, v });
     }
@@ -70,7 +73,7 @@ function createDutyService({ db, clock = () => new Date() }) {
     for (const [rows, dateCol, rank] of SOURCES) {
       for (const row of rows) {
         const d = anyDate(row[dateCol]); if (!d) continue;
-        const m = byId.get(key(row.Driver_ID)) || byName.get(nameKey(row.Driver_Name)); if (!m) continue;
+        const m = driverOf(row); if (!m) continue;
         const no = String(row.Vehicle_No || '').trim() || vNo.get(key(row.Vehicle_ID)) || '';
         if (!no) continue;
         const k = key(m.Driver_ID); const cur = last.get(k);
