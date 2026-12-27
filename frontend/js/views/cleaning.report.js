@@ -72,7 +72,7 @@ export async function renderCleaningAmount(outlet) {
 
     const tools = h('div', { class: 'cln-tools' },
       h('button', { class: 'btn small', type: 'button', disabled: !r.rows.length, onclick: downloadReport }, 'Download report (CSV)'),
-      h('button', { class: 'btn small', type: 'button', disabled: !r.rows.length, onclick: printReport }, 'Print / save as PDF'),
+      h('button', { class: 'btn small', type: 'button', disabled: !r.rows.length, onclick: printReport }, 'Payment sheet (Print / Save as PDF)'),
       can.update ? h('button', { class: 'btn small', type: 'button', disabled: !r.rows.length || !r.workingDays, title: 'Write this report into the Cleaning_Monthly_Summary sheet', onclick: saveToSheet }, 'Save to sheet') : null);
 
     mount(reportBox,
