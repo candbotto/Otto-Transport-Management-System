@@ -550,3 +550,10 @@ vehicle to its entries. Cards show short Indian amounts (₹50K, ₹2.03 L, ₹2
   Approval_Comment. Each new or changed maintenance entry is a job card (Pending) approved in Approvals › Maintenance
   job cards; entries created before 27 Dec 2026 count as approved. Pending/rejected job cards stop the month's bill.
 - Every bill decision is also written to the `Approvals` tab (Entity `bill.<module>`).
+
+### 27 Dec 2026 – new menu (approved by the owner)
+Daily Entry (Trips · Fuel · FASTag · Maintenance · Food allowance · Cleaning · Overtime) · Monthly Bills (Bills · Cleaning
+amount · Food allowance · Overtime payment) · Approvals (Monthly bills · Overtime entries · Maintenance job cards) ·
+Fleet Planning (Duty plan · Bus allocation) · Registers (Accidents · Tyres · Other expenses) · Reports in three parts
+(Management · Cost · Drivers & compliance) · Masters · Admin. Old #/expenses/… and moved #/daily/… links redirect.
+No sheet changes.

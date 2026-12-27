@@ -684,3 +684,6 @@ tr.hl > td { background: var(--brand-soft, #fff3dc); }
 @media (pointer: coarse) {
   td.actions .btn.small { min-height: 40px; min-width: 84px; }
 }
+/* Reports in parts (27 Dec 2026) */
+.sheet-tabs .sheet-part { align-self: center; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 0 6px 0 14px; white-space: nowrap; }
+.sheet-tabs .sheet-part:first-child { padding-left: 2px; }

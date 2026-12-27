@@ -1,8 +1,10 @@
 /**
  * Menu and routes. A menu item only shows if the user's role can open at least one of its tabs.
  * Related screens are grouped as tabs (like Masters):
- *   Daily entry – Trips · Cleaning checks · Overtime · Accidents
- *   Expenses    – Fuel · Maintenance · FASTag · Food allowance · Tyres · Other expenses
+ *   Daily Entry    – Trips · Fuel · FASTag · Maintenance · Food allowance · Cleaning · Overtime (the 7 data entry modules)
+ *   Monthly Bills  – Bills (send / status) · Cleaning amount · Food allowance · Overtime payment
+ *   Approvals      – Monthly bills · Overtime entries · Maintenance job cards
+ *   Fleet Planning – Duty plan · Bus allocation;  Registers – Accidents · Tyres · Other expenses
  *   Reports     – Fleet MIS · Alerts · cost reports · Driver scorecard · Budget vs actual · Tyres · Compliance ·
  *                 Budgets · Savings tracker; reports:read = Super Admin and Admin only
  *   Admin       – Users · Audit log · Month lock · Alert settings
@@ -22,54 +24,68 @@ const view = (file, fn = 'render') => () => import(`./views/${file}`).then((m) =
 });
 
 export const GROUPS = {
+  // 27 Dec 2026 (approved by the owner): Daily Entry holds only the 7 data entry modules.
   daily: {
-    title: 'Daily entry',
+    title: 'Daily Entry',
     tabs: [
       { key: 'trips', label: 'Trips', perm: 'trips:read', load: view('trips.view.js') },
-      { key: 'cleaning', label: 'Cleaning checks', perm: 'cleaning:read', load: view('cleaning.view.js') },
-      { key: 'cleaning-amount', label: 'Cleaning amount', perm: 'cleaning:read', load: view('cleaning.report.js', 'renderCleaningAmount') },
+      { key: 'fuel', label: 'Fuel', perm: 'fuel:read', load: view('fuel.view.js') },
+      { key: 'fastag', label: 'FASTag', perm: 'fastag:read', load: view('fastag.view.js') },
+      { key: 'maintenance', label: 'Maintenance', perm: 'maintenance:read', load: view('maintenance.view.js') },
+      { key: 'food', label: 'Food allowance', perm: 'food:read', load: view('food.view.js') },
+      { key: 'cleaning', label: 'Cleaning', perm: 'cleaning:read', load: view('cleaning.view.js') },
       { key: 'overtime', label: 'Overtime', perm: 'overtime:read', load: view('overtime.view.js') },
-      { key: 'accidents', label: 'Accidents', perm: 'accidents:read', load: view('registers.view.js', 'renderAccidents') },
-      { key: 'bus-allocation', label: 'Bus allocation', perm: 'busAllocations:read', load: view('registers.view.js', 'renderBusAllocations') },
-      { key: 'duty-plan', label: 'Duty plan', perm: 'duties:read', load: view('duty.view.js') },
     ],
   },
-  expenses: {
-    title: 'Expenses',
+  // Monthly bill of each module (send for approval, status) and the payment sheets.
+  bills: {
+    title: 'Monthly Bills',
     tabs: [
-      { key: 'fuel', label: 'Fuel', perm: 'fuel:read', load: view('fuel.view.js') },
-      { key: 'maintenance', label: 'Maintenance', perm: 'maintenance:read', load: view('maintenance.view.js') },
-      { key: 'fastag', label: 'FASTag', perm: 'fastag:read', load: view('fastag.view.js') },
-      { key: 'food', label: 'Food allowance', perm: 'food:read', load: view('food.view.js') },
-      { key: 'food-report', label: 'Food allowance report', perm: 'food:read', load: view('reports.view.js', 'renderFood') },
+      { key: 'status', label: 'Bills', perm: 'bills:create', load: view('bills.view.js') },
+      { key: 'cleaning-amount', label: 'Cleaning amount', perm: 'cleaning:read', load: view('cleaning.report.js', 'renderCleaningAmount') },
+      { key: 'food', label: 'Food allowance', perm: 'food:read', load: view('reports.view.js', 'renderFood') },
+      { key: 'overtime', label: 'Overtime payment', perm: 'overtime:read', load: view('payments.view.js', 'renderOvertimePayment') },
+    ],
+  },
+  planning: {
+    title: 'Fleet Planning',
+    tabs: [
+      { key: 'duty-plan', label: 'Duty plan', perm: 'duties:read', load: view('duty.view.js') },
+      { key: 'bus-allocation', label: 'Bus allocation', perm: 'busAllocations:read', load: view('registers.view.js', 'renderBusAllocations') },
+    ],
+  },
+  registers: {
+    title: 'Registers',
+    tabs: [
+      { key: 'accidents', label: 'Accidents', perm: 'accidents:read', load: view('registers.view.js', 'renderAccidents') },
       { key: 'tyres', label: 'Tyres', perm: 'tyres:read', load: view('registers.view.js', 'renderTyres') },
       { key: 'other', label: 'Other expenses', perm: 'otherExpenses:read', load: view('registers.view.js', 'renderOtherExpenses') },
     ],
   },
   reports: {
     title: 'Reports',
-    // Summary first (Fleet MIS, alerts, scorecard, budget, compliance), then the cost reports, then planning registers.
+    // Three parts (27 Dec 2026): Management · Cost · Drivers & compliance. Super Admin, C&B Admin and Admin only.
     tabs: [
-      { key: 'mis', label: 'Fleet MIS', perm: 'reports:read', load: view('mis.view.js', 'renderMis') },
-      { key: 'alerts', label: 'Alerts', perm: 'reports:read', load: view('mis.view.js', 'renderAlerts') },
-      { key: 'drivers', label: 'Driver scorecard', perm: 'reports:read', load: view('mis.view.js', 'renderDrivers') },
-      { key: 'budget', label: 'Budget vs actual', perm: 'reports:read', load: view('mis.view.js', 'renderBudget') },
-      { key: 'compliance', label: 'Compliance', perm: 'reports:read', load: view('mis.view.js', 'renderCompliance') },
-      { key: 'costs', label: 'Cost summary', perm: 'reports:read', load: view('reports.view.js', 'renderCosts') },
-      { key: 'fuel', label: 'Fuel', perm: 'reports:read', load: view('reports.view.js', 'renderFuel') },
-      { key: 'maintenance', label: 'Maintenance', perm: 'reports:read', load: view('reports.view.js', 'renderMaintenance') },
-      { key: 'fastag', label: 'FASTag', perm: 'reports:read', load: view('reports.view.js', 'renderFastag') },
-      { key: 'overtime', label: 'Overtime', perm: 'reports:read', load: view('reports.view.js', 'renderOvertime') },
-      { key: 'tyres', label: 'Tyres', perm: 'reports:read', load: view('mis.view.js', 'renderTyreReport') },
-      { key: 'budgets', label: 'Budgets', perm: 'budgets:read', load: view('registers.view.js', 'renderBudgets') },
-      { key: 'savings', label: 'Savings tracker', perm: 'savings:read', load: view('registers.view.js', 'renderSavings') },
+      { key: 'mis', label: 'Fleet MIS', part: 'Management', perm: 'reports:read', load: view('mis.view.js', 'renderMis') },
+      { key: 'alerts', label: 'Alerts', part: 'Management', perm: 'reports:read', load: view('mis.view.js', 'renderAlerts') },
+      { key: 'budget', label: 'Budget vs actual', part: 'Management', perm: 'reports:read', load: view('mis.view.js', 'renderBudget') },
+      { key: 'budgets', label: 'Budgets', part: 'Management', perm: 'budgets:read', load: view('registers.view.js', 'renderBudgets') },
+      { key: 'savings', label: 'Savings tracker', part: 'Management', perm: 'savings:read', load: view('registers.view.js', 'renderSavings') },
+      { key: 'costs', label: 'Cost summary', part: 'Cost', perm: 'reports:read', load: view('reports.view.js', 'renderCosts') },
+      { key: 'fuel', label: 'Fuel', part: 'Cost', perm: 'reports:read', load: view('reports.view.js', 'renderFuel') },
+      { key: 'maintenance', label: 'Maintenance', part: 'Cost', perm: 'reports:read', load: view('reports.view.js', 'renderMaintenance') },
+      { key: 'fastag', label: 'FASTag', part: 'Cost', perm: 'reports:read', load: view('reports.view.js', 'renderFastag') },
+      { key: 'overtime', label: 'Overtime', part: 'Cost', perm: 'reports:read', load: view('reports.view.js', 'renderOvertime') },
+      { key: 'tyres', label: 'Tyres', part: 'Cost', perm: 'reports:read', load: view('mis.view.js', 'renderTyreReport') },
+      { key: 'drivers', label: 'Driver scorecard', part: 'Drivers & compliance', perm: 'reports:read', load: view('mis.view.js', 'renderDrivers') },
+      { key: 'compliance', label: 'Compliance', part: 'Drivers & compliance', perm: 'reports:read', load: view('mis.view.js', 'renderCompliance') },
     ],
   },
   // 27 Dec 2026: three-level approval – monthly bills, overtime entries, maintenance job cards.
   approvals: {
     title: 'Approvals',
     tabs: [
-      { key: 'bills', label: 'Monthly bills', perm: 'bills:read', load: view('bills.view.js') },
+      { key: 'bills', label: 'Monthly bills', perm: 'bills:approve', load: view('bills.view.js') },
       { key: 'overtime', label: 'Overtime entries', perm: 'approvals:read', load: view('approvals.view.js') },
       { key: 'maintenance', label: 'Maintenance job cards', perm: 'approvals:read', load: view('approvals.view.js') },
     ],
@@ -89,11 +105,13 @@ const anyTab = (g) => GROUPS[g].tabs.map((t) => t.perm);
 
 export const NAV = [
   { name: 'dashboard', label: 'Dashboard', icon: 'home', perm: 'dashboard:read' },
-  { name: 'daily', label: 'Daily entry', icon: 'trip', perms: anyTab('daily') },
-  { name: 'expenses', label: 'Expenses', icon: 'fuel', perms: anyTab('expenses') },
-  { name: 'masters', label: 'Masters', icon: 'database', perm: 'vehicles:read' },
+  { name: 'daily', label: 'Daily Entry', icon: 'trip', perms: anyTab('daily') },
+  { name: 'bills', label: 'Monthly Bills', icon: 'card', perms: anyTab('bills') },
   { name: 'approvals', label: 'Approvals', icon: 'check', perms: anyTab('approvals') },
+  { name: 'planning', label: 'Fleet Planning', icon: 'route', perms: anyTab('planning') },
+  { name: 'registers', label: 'Registers', icon: 'tag', perms: anyTab('registers') },
   { name: 'reports', label: 'Reports', icon: 'chart', perm: 'reports:read' },
+  { name: 'masters', label: 'Masters', icon: 'database', perm: 'vehicles:read' },
   { name: 'admin', label: 'Admin', icon: 'users', perms: anyTab('admin') },
   // C&B only (Super Admin and C&B Admin): sheet sizes and the archive.
   { name: 'storage', label: 'Storage', icon: 'archive', perm: 'storage:read' },
@@ -102,8 +120,13 @@ export const NAV = [
 // Old addresses (#/trips, #/fuel …) open the same screen in its group.
 const MOVED = {
   trips: 'daily/trips', cleaning: 'daily/cleaning', overtime: 'daily/overtime',
-  fuel: 'expenses/fuel', maintenance: 'expenses/maintenance', fastag: 'expenses/fastag', food: 'expenses/food',
+  fuel: 'daily/fuel', maintenance: 'daily/maintenance', fastag: 'daily/fastag', food: 'daily/food',
   users: 'admin/users', audit: 'admin/audit',
+  // 27 Dec 2026 menu: Expenses is gone; screens moved to Daily Entry, Monthly Bills, Fleet Planning and Registers.
+  expenses: 'daily/fuel', 'expenses/fuel': 'daily/fuel', 'expenses/maintenance': 'daily/maintenance', 'expenses/fastag': 'daily/fastag',
+  'expenses/food': 'daily/food', 'expenses/food-report': 'bills/food', 'expenses/tyres': 'registers/tyres', 'expenses/other': 'registers/other',
+  'daily/cleaning-amount': 'bills/cleaning-amount', 'daily/accidents': 'registers/accidents', 'daily/bus-allocation': 'planning/bus-allocation',
+  'daily/duty-plan': 'planning/duty-plan',
 };
 
 export function buildRoutes() {

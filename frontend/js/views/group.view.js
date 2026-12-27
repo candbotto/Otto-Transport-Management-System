@@ -3,8 +3,8 @@ import { auth } from '../core/auth.js';
 import { GROUPS } from '../nav.js';
 
 /**
- * A menu group with sheet-style tabs (Daily entry, Expenses, Reports, Admin) – same look as Masters.
- * A tab swaps only the area below it; the address (#/expenses/fuel …) follows the tab, so a refresh
+ * A menu group with sheet-style tabs (Daily Entry, Monthly Bills, Approvals, Fleet Planning, Registers, Reports, Admin) – same look as Masters.
+ * A tab swaps only the area below it; the address (#/daily/fuel …) follows the tab, so a refresh
  * or a shared link opens the same tab. Tabs the user's role cannot open are not shown.
  */
 export async function render(outlet, { route, name }) {
@@ -41,8 +41,12 @@ export async function render(outlet, { route, name }) {
     }
   }
 
+  // Reports are shown in parts (Management · Cost · Drivers & compliance): a small label before each part's first tab.
+  let lastPart = null;
   const bar = h('div', { class: 'sheet-tabs', role: 'tablist', 'aria-label': group.title },
-    tabs.map((t) => {
+    tabs.flatMap((t) => {
+      const label = t.part && t.part !== lastPart ? h('span', { class: 'sheet-part', 'aria-hidden': 'true' }, t.part) : null;
+      lastPart = t.part || lastPart;
       const b = h('button', { type: 'button', role: 'tab', class: 'sheet-tab', onclick: () => { if (t.key !== current) show(t.key); } }, t.label);
       b.addEventListener('keydown', (e) => {
         if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
@@ -51,7 +55,7 @@ export async function render(outlet, { route, name }) {
         show(next); buttons[next].focus();
       });
       buttons[t.key] = b;
-      return b;
+      return label ? [label, b] : [b];
     }));
   mount(outlet, tabs.length > 1 ? bar : null, area);
   await show(current);

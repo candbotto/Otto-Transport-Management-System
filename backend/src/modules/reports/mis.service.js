@@ -286,14 +286,14 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     const has = (rows, f) => rows.filter((r) => String(r[f] ?? '').trim() !== '').length;
     return [
       { field: 'Driver salary / benefits', where: 'Masters › Drivers', filled: Math.max(has(d, 'Monthly_Salary'), has(d, 'Monthly_Benefits')), of: d.length, needed: 'Employee cost per KM, fixed cost' },
-      { field: 'EMI, insurance, road tax, permit cost', where: 'Masters › Vehicles (or Expenses › Other expenses)', filled: Math.max(...['EMI_Lease_Monthly', 'Insurance_Annual_Cost', 'Road_Tax_Annual_Cost', 'Permit_Annual_Cost'].map((f) => has(v, f))), of: v.length, needed: 'Fixed and overall cost' },
+      { field: 'EMI, insurance, road tax, permit cost', where: 'Masters › Vehicles (or Registers › Other expenses)', filled: Math.max(...['EMI_Lease_Monthly', 'Insurance_Annual_Cost', 'Road_Tax_Annual_Cost', 'Permit_Annual_Cost'].map((f) => has(v, f))), of: v.length, needed: 'Fixed and overall cost' },
       { field: 'Benchmark KM per litre', where: 'Masters › Vehicles', filled: has(v, 'Benchmark_KMPL'), of: v.length, needed: 'Expected litres, excess fuel cost, mileage alerts' },
       { field: 'Monthly target KM', where: 'Masters › Vehicles', filled: has(v, 'Monthly_Target_KM'), of: v.length, needed: 'KM utilization %' },
       { field: 'Branch', where: 'Masters › Vehicles', filled: has(v, 'Branch'), of: v.length, needed: 'Branch filter, budgets by branch' },
       { field: 'Service interval (KM or days)', where: 'Masters › Vehicles', filled: Math.max(has(v, 'Service_Interval_KM'), has(v, 'Service_Interval_Days')), of: v.length, needed: 'Preventive service due alerts' },
-      { field: 'Full tank? on fuel fills', where: 'Expenses › Fuel', filled: data.Fu.filter((f) => f.full).length, of: data.Fu.length, needed: 'Exact full-to-full KM per litre' },
-      { field: 'Workshop in / out dates', where: 'Expenses › Maintenance', filled: data.M.filter((m) => m.in).length, of: data.M.length, needed: 'Downtime, availability %' },
-      { field: 'Empty KM on trips', where: 'Daily entry › Trips', filled: data.T.filter((t) => t.empty !== null).length, of: data.T.length, needed: 'Dead KM %' },
+      { field: 'Full tank? on fuel fills', where: 'Daily Entry › Fuel', filled: data.Fu.filter((f) => f.full).length, of: data.Fu.length, needed: 'Exact full-to-full KM per litre' },
+      { field: 'Workshop in / out dates', where: 'Daily Entry › Maintenance', filled: data.M.filter((m) => m.in).length, of: data.M.length, needed: 'Downtime, availability %' },
+      { field: 'Empty KM on trips', where: 'Daily Entry › Trips', filled: data.T.filter((t) => t.empty !== null).length, of: data.T.length, needed: 'Dead KM %' },
       { field: 'Monthly budgets', where: 'Reports › Budgets', filled: data.budgets.length, of: null, needed: 'Budget vs actual, targets on the cards' },
     ];
   }
@@ -752,7 +752,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     const rec = [];
     const add = (area, finding, action, owner, saving = null) => rec.push({ area, finding, action, owner, saving });
     if (byType('Low mileage').length) add('Fuel control', `**${n(byType('Low mileage').length, 'vehicle')}** below mileage norm`, 'Mark every fill **Full tank Yes/No**, set a **benchmark KM/L** per vehicle, and audit the bunk bill against the **odometer** weekly.', 'Manager – Fleet', r2(sumImpact('Low mileage')));
-    if (noFuel.length || noTrips.length) add('Fuel control', '**Fuel and trips do not match** for some vehicles', 'No fuel without a **trip entry**; no trip over 300 KM without a **fuel bill** – check daily in Expenses › Fuel.', 'Data entry + Manager – Fleet');
+    if (noFuel.length || noTrips.length) add('Fuel control', '**Fuel and trips do not match** for some vehicles', 'No fuel without a **trip entry**; no trip over 300 KM without a **fuel bill** – check daily in Daily Entry › Fuel.', 'Data entry + Manager – Fleet');
     if (byType('Repeat repair').length) add('Maintenance', `**${n(byType('Repeat repair').length, 'repeat repair')}** in 30 days`, 'Ask for **root cause** and **warranty** on the first job; use **2 quotations** for bills above ₹10,000.', 'Sr. Manager – Admin', r2(sumImpact('Repeat repair')));
     if (byType('Idle vehicle').length) add('Fleet use', `**${n(byType('Idle vehicle').length, 'vehicle')} idle** over ${al.limits.idleDays} days`, 'Re-assign idle buses through **Bus allocation**; review whether the fleet size is right.', 'Manager – Fleet', r2(sumImpact('Idle vehicle')));
     if (k.deadKmPct !== null && k.deadKmPct > 20) add('Routes', `**Dead KM ${k.deadKmPct}%**`, 'Re-plan routes and **parking points** to cut empty running.', 'Manager – Fleet');

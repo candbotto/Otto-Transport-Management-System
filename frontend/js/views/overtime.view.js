@@ -57,6 +57,23 @@ const UNIT = { trips: 'Trips', loads: 'Total loads that day', meals: 'Meals (BF 
  * the server works out the amount. New and edited entries wait for approval (Approvals screen);
  * approved entries are locked. Monthly OT per driver, with the daily cap, is in Reports › Overtime.
  */
+/** Payment sheet (26 Dec 2026): approved OT after the daily cap, per driver, with the sign-off block. Also used by Monthly Bills › Overtime payment. */
+export async function printOvertimePayment(from, to) {
+  try {
+    const p = await api.get(`/api/v1/overtime/payment?from=${from}&to=${to}`);
+    if (!p.rows.length) { toast('No approved overtime to pay in this period', 'warn'); return; }
+    const inr = (v) => `₹${new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)}`;
+    await printTable({
+      title: 'Overtime – payment sheet', landscape: true, file: `OTMS Overtime ${from} to ${to}`, bill: wholeMonth(p.from, p.to, 'overtime'),
+      info: [['Period', `${formatDate(p.from)} – ${formatDate(p.to)}`], ['Drivers', formatNumber(p.rows.length)]],
+      head: [['S.no', true], ['Emp Id'], ['Driver Name'], ['Bank Acc No'], ['OT days', true], ['Entries', true], ['Approved OT', true], ['Daily cap cut', true], ['Total Amount', true]],
+      rows: p.rows.map((r, i) => [String(i + 1), r.Employee_ID || '', h('b', {}, r.Driver_Name), r.Bank_Acc_No || '', formatNumber(r.days), formatNumber(r.entries), inr(r.gross), r.capCut ? inr(r.capCut) : '—', h('b', {}, inr(r.payable))]),
+      total: ['', '', h('b', {}, 'Total'), '', '', '', '', '', h('b', {}, inr(p.total))],
+      notes: [`Only approved entries; the daily cap is applied per driver per day.${p.pendingCount ? ` ${formatNumber(p.pendingCount)} entries (${inr(p.pendingAmount)}) are still waiting for approval and are not included.` : ''}`],
+    });
+  } catch (err) { toast(err.message, 'bad'); }
+}
+
 export async function render(outlet) {
   const can = { create: auth.can('overtime:create'), update: auth.can('overtime:update'), delete: auth.can('overtime:delete') };
   const [vehicles, drivers, ruleSet] = await Promise.all([
@@ -283,22 +300,7 @@ export async function render(outlet) {
     } catch (err) { toast(err.message, 'bad'); } finally { btn.disabled = false; }
   }
 
-  // Payment sheet (26 Dec 2026): approved OT after the daily cap, per driver, with the sign-off block.
-  async function printPayment() {
-    try {
-      const p = await api.get(`/api/v1/overtime/payment?from=${state.from}&to=${state.to}`);
-      if (!p.rows.length) { toast('No approved overtime to pay in this period', 'warn'); return; }
-      const inr = (v) => `₹${new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)}`;
-      await printTable({
-        title: 'Overtime – payment sheet', landscape: true, file: `OTMS Overtime ${state.from} to ${state.to}`, bill: wholeMonth(p.from, p.to, 'overtime'),
-        info: [['Period', `${formatDate(p.from)} – ${formatDate(p.to)}`], ['Drivers', formatNumber(p.rows.length)]],
-        head: [['S.no', true], ['Emp Id'], ['Driver Name'], ['Bank Acc No'], ['OT days', true], ['Entries', true], ['Approved OT', true], ['Daily cap cut', true], ['Total Amount', true]],
-        rows: p.rows.map((r, i) => [String(i + 1), r.Employee_ID || '', h('b', {}, r.Driver_Name), r.Bank_Acc_No || '', formatNumber(r.days), formatNumber(r.entries), inr(r.gross), r.capCut ? inr(r.capCut) : '—', h('b', {}, inr(r.payable))]),
-        total: ['', '', h('b', {}, 'Total'), '', '', '', '', '', h('b', {}, inr(p.total))],
-        notes: [`Only approved entries; the daily cap is applied per driver per day.${p.pendingCount ? ` ${formatNumber(p.pendingCount)} entries (${inr(p.pendingAmount)}) are still waiting for approval and are not included.` : ''}`],
-      });
-    } catch (err) { toast(err.message, 'bad'); }
-  }
+  const printPayment = () => printOvertimePayment(state.from, state.to);
   const exportBtn = h('button', { class: 'btn' }, 'Export CSV');
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,

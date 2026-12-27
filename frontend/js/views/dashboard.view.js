@@ -69,18 +69,18 @@ export async function render(outlet) {
   if (entryCounts && entryCounts.overtime) todo.push(h('li', {}, h('b', {}, `${entryCounts.overtime} overtime entr${entryCounts.overtime === 1 ? 'y' : 'ies'}`), ' to approve ', h('a', { href: '#/approvals/overtime' }, 'Open')));
   if (entryCounts && entryCounts.maintenance) todo.push(h('li', {}, h('b', {}, `${entryCounts.maintenance} maintenance job card${entryCounts.maintenance === 1 ? '' : 's'}`), ' to approve ', h('a', { href: '#/approvals/maintenance' }, 'Open')));
   const sentBack = bills && auth.can('bills:create') ? bills.data.filter((b) => b.stage === 'Rejected') : [];
-  if (sentBack.length) todo.push(h('li', {}, h('span', { class: 'pill bad' }, 'Sent back'), ' ', sentBack.slice(0, 6).map((b) => `${b.label} ${monthName(b.month)}${b.rejected ? ` (${b.rejected.reason})` : ''}`).join('; '), ' – fix and send again ', h('a', { href: '#/approvals/bills' }, 'Open')));
+  if (sentBack.length) todo.push(h('li', {}, h('span', { class: 'pill bad' }, 'Sent back'), ' ', sentBack.slice(0, 6).map((b) => `${b.label} ${monthName(b.month)}${b.rejected ? ` (${b.rejected.reason})` : ''}`).join('; '), ' – fix and send again ', h('a', { href: '#/bills/status' }, 'Open')));
   const lastMonth = (() => { const [y, m] = d.today.split('-').map(Number); return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7); })();
   const unsent = bills && auth.can('bills:create') && Number(d.today.slice(8, 10)) >= 3 ? bills.data.filter((b) => b.month === lastMonth && b.stage === 'None' && b.entries) : [];
-  if (unsent.length) todo.push(h('li', {}, h('b', {}, `${monthName(lastMonth)} bills not sent yet: `), unsent.map((b) => b.label).join(', '), ' ', h('a', { href: '#/approvals/bills' }, 'Send')));
+  if (unsent.length) todo.push(h('li', {}, h('b', {}, `${monthName(lastMonth)} bills not sent yet: `), unsent.map((b) => b.label).join(', '), ' ', h('a', { href: '#/bills/status' }, 'Send')));
   if (auth.can('trips:create') && t.missingToday && t.missingToday.length) todo.push(h('li', {}, h('b', {}, `${t.missingToday.length} vehicle${t.missingToday.length === 1 ? '' : 's'} with no trip entered today `), h('span', { class: 's' }, '(ran in the last 7 days): '), t.missingToday.slice(0, 20).join(', '), t.missingToday.length > 20 ? ' …' : ''));
   const todoCard = todo.length ? h('div', { class: 'card todo-card' }, h('h2', {}, 'Waiting for you'), h('ul', { class: 'todo-list' }, todo)) : null;
 
   const quick = [
     auth.can('trips:create') ? h('a', { class: 'btn primary', href: '#/daily/trips' }, 'Enter trips') : null,
     auth.can('cleaning:create') ? h('a', { class: 'btn', href: '#/daily/cleaning' }, 'Cleaning checks') : null,
-    auth.can('fuel:create') ? h('a', { class: 'btn', href: '#/expenses/fuel' }, 'Fuel fill') : null,
-    auth.can('maintenance:create') ? h('a', { class: 'btn', href: '#/expenses/maintenance' }, 'Maintenance bill') : null,
+    auth.can('fuel:create') ? h('a', { class: 'btn', href: '#/daily/fuel' }, 'Fuel fill') : null,
+    auth.can('maintenance:create') ? h('a', { class: 'btn', href: '#/daily/maintenance' }, 'Maintenance bill') : null,
     auth.can('reports:read') ? h('a', { class: 'btn', href: '#/reports/costs' }, 'Cost reports') : null,
   ];
 

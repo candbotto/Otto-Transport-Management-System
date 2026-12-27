@@ -80,7 +80,7 @@ export const MASTER_SCREENS = {
       { key: 'Mobile', label: 'Mobile number', type: 'text', max: 16, inputmode: 'tel', hint: '10-digit Indian mobile' },
       { key: 'License_No', label: 'Driving licence number', type: 'upper', max: 30 },
       { key: 'License_Expiry', label: 'Licence expiry', type: 'date' },
-      { key: 'Driver_Type', label: 'Driver type', type: 'suggest', values: ['Bus', 'Tanker', 'Gv', 'Car'], max: 30, hint: 'Bus, Tanker, Gv or Car. Only Bus drivers are planned in Daily entry › Duty plan.' },
+      { key: 'Driver_Type', label: 'Driver type', type: 'suggest', values: ['Bus', 'Tanker', 'Gv', 'Car'], max: 30, hint: 'Bus, Tanker, Gv or Car. Only Bus drivers are planned in Fleet Planning › Duty plan.' },
       { key: 'Employment_Type', label: 'Employment type', type: 'choice', values: ['DAYSCHOLAR', 'HOSTEL'] },
       { key: 'Bank_Acc_No', label: 'Bank account no', type: 'upper', max: 24, hint: 'For the cleaning and food allowance payment sheets.' },
       // Fleet MIS (optional – fill when available): employee cost per KM in Reports.
