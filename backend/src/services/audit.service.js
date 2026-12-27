@@ -22,20 +22,44 @@ function toJson(value) {
  * the failure is logged loudly instead of being reported to the user as a
  * failed save.
  */
-function createAuditService({ client, clock = () => new Date(), logger = defaultLogger, newId = randomUUID }) {
+function createAuditService({ client, clock = () => new Date(), logger = defaultLogger, newId = randomUUID, background = false }) {
   const def = getTab('auditLog');
+  // Background mode (Cloudflare, 27 Dec 2026): the line is queued and written right after the reply, several lines in
+  // one call – the save itself is already in the sheet, so the person does not wait for its history line.
+  const queue = [];
+  let running = null;
+  function drain() {
+    if (!running) {
+      running = (async () => {
+        while (queue.length) {
+          const batch = queue.splice(0, 200);
+          try { await client.appendRows(def.tab, batch.map((b) => b.row)); } catch (err) {
+            for (const b of batch) logger.error('audit.write_failed', { ...b.meta, error: err });
+          }
+        }
+      })().finally(() => { running = null; });
+    }
+    return running;
+  }
   return {
     async record({ action, entity, recordId, before, after, userId, requestId }) {
       const row = [
         newId(), toIstIso(clock()), userId || '', action, entity, recordId || '',
         toJson(before), toJson(after), requestId || '',
       ].map(sanitizeCell);
+      if (background) {
+        queue.push({ row, meta: { action, entity, recordId, requestId } });
+        drain().catch(() => {});
+        return;
+      }
       try {
         await client.appendRow(def.tab, row);
       } catch (err) {
         logger.error('audit.write_failed', { action, entity, recordId, requestId, error: err });
       }
     },
+    /** Waits until every queued line is written (tests, and before the server stops). */
+    async flush() { while (running || queue.length) await (running || drain()); },
   };
 }
 

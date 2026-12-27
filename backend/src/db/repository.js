@@ -1,5 +1,7 @@
 'use strict';
 
+const { logger: backgroundLogger } = require('../utils/logger');
+
 const { randomUUID } = require('node:crypto');
 const { quoteTab, rowRange, firstRowOf, columnLetter } = require('./a1');
 const { sanitizeCell, readBack } = require('./sanitize');
@@ -34,6 +36,7 @@ const clean = (v) => (typeof v === 'string' ? v.trim() : v);
  */
 class Repository {
   constructor({ entity, client, cache, lock, idGenerator, audit, clock = () => new Date(), monthLocked = null, billLocked = null }) {
+    this.pending = Promise.resolve(); // background writes of this tab, in order
     this.entity = entity;
     this.def = getTab(entity);
     // Month lock (Admin › Month lock): async (YYYY-MM) → true when that month accepts no changes.
@@ -131,7 +134,9 @@ class Repository {
     this._assertWritable();
     this._checkFields(patch);
     const expectedVersion = this._expectedVersion(ctx);
+    if (ctx.background) return this._updateInBackground(id, patch, expectedVersion, ctx);
     return this.lock.run(this.def.tab, async () => {
+      await this.pending; // background writes of this tab land first
       const { table, hit } = await this._loadForWrite(id);
       this._assertHeaderHas(table.header, Object.keys(patch));
       if (Number(hit.record.Version) !== expectedVersion) throw new ConflictError();
@@ -157,6 +162,7 @@ class Repository {
     this._assertWritable();
     const expectedVersion = this._expectedVersion(ctx);
     return this.lock.run(this.def.tab, async () => {
+      await this.pending;
       const { table, hit } = await this._loadForWrite(id);
       if (Number(hit.record.Version) !== expectedVersion) throw new ConflictError();
       if (this.monthLocked) await this._assertOpen(hit.record[this.def.dateColumn]);
@@ -271,7 +277,42 @@ class Repository {
     });
   }
 
+  /** Reads the whole tab again from the sheet (used to refresh the kept copy before it expires). */
+  async reload() {
+    return this.lock.run(this.def.tab, async () => { await this._load({ fresh: true }); });
+  }
+
+  /** Waits for this tab's background writes. */
+  async flush() { await this.pending; }
+
   // ------------------------------------------------------------- internals
+
+  /**
+   * Background update (27 Dec 2026, sign-in sessions only): the kept copy is changed at once and the row is written
+   * to the sheet right after, in order. Used where the server is the only writer (the locked auth sheet), so the copy
+   * is the truth; a failed write is logged and the copy dropped, so the next read takes the sheet as it is.
+   */
+  async _updateInBackground(id, patch, expectedVersion, ctx) {
+    return this.lock.run(this.def.tab, async () => {
+      const table = await this._load();
+      this._assertSystemColumns(table.header);
+      this._assertHeaderHas(table.header, Object.keys(patch));
+      const key = clean(id);
+      const hits = table.rows.filter((r) => clean(r.record[this.def.idColumn]) === key && !isTrue(r.record.Is_Deleted));
+      if (hits.length !== 1) throw new NotFoundError();
+      const hit = hits[0];
+      if (Number(hit.record.Version || 1) !== expectedVersion) throw new ConflictError();
+      const before = { ...hit.record };
+      const after = this._project(table.header, { ...before, ...patch, Updated_At: toIstIso(this.clock()), Updated_By: ctx.userId || '', Version: expectedVersion + 1 });
+      this._keep(table, hit.rowNumber, after);
+      const range = rowRange(this.def.tab, hit.rowNumber, table.header.length);
+      const row = table.header.map((h) => sanitizeCell(after[h]));
+      this.pending = this.pending.then(() => this.client.updateRange(range, [row]))
+        .catch((err) => { backgroundLogger.error('background.write_failed', { tab: this.def.tab, id: key, error: err }); this._drop(); });
+      this._audit('UPDATE', hit.record[this.def.idColumn], before, after, ctx).catch(() => {});
+      return after;
+    });
+  }
 
   _active(table) {
     return table.rows.filter((r) => !isTrue(r.record.Is_Deleted)).map((r) => ({ ...r.record }));

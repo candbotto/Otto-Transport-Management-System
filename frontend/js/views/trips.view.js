@@ -149,6 +149,9 @@ export async function render(outlet) {
     create: auth.can('trips:create'), update: auth.can('trips:update'),
     delete: auth.can('trips:delete'), manage: auth.can('trips:manage'),
   };
+  // The first page of trips (this month, no filters) is asked for together with the lists below (27 Dec 2026).
+  const firstQuery = new URLSearchParams({ from: monthStart(), to: todayIst(), page: '1', pageSize: String(PAGE), sort: 'entered' }).toString();
+  let prefetched = api.get(`/api/v1/trips?${firstQuery}`, { full: true }).catch(() => null);
   const [vehicles, drivers, routes] = await Promise.all([
     api.get('/api/v1/vehicles').catch(() => []),
     api.get('/api/v1/drivers?active=1').catch(() => []),
@@ -204,7 +207,10 @@ export async function render(outlet) {
     const mine = ++seq;
     busy.hidden = false;
     try {
-      const res = await api.get(`/api/v1/trips?${query({ page: state.page, pageSize: PAGE, sort: 'entered' })}`, { full: true });
+      const q = query({ page: state.page, pageSize: PAGE, sort: 'entered' });
+      const early = prefetched && q === firstQuery ? await prefetched : null;
+      prefetched = null;
+      const res = early || await api.get(`/api/v1/trips?${q}`, { full: true });
       if (mine !== seq) return;
       if (first) { first = false; if (autoLatestMonth(res, state, setRange)) return; }
       state.result = res;

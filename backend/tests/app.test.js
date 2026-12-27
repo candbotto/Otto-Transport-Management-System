@@ -17,8 +17,8 @@ const silent = { debug() {}, info() {}, warn() {}, error() {} };
 const PW = 'Test-pass-123';
 const ORIGIN = 'https://otms-test.example.com';
 
-async function withServer(fn) {
-  const f = createAuthFixture();
+async function withServer(fn, { fastWrites = false } = {}) {
+  const f = createAuthFixture({ fastWrites });
   const app = createApp({ config: f.config, db: f.db, logger: silent, googleVerify: null, passwordParams: f.passwordParams, clock: f.clock });
   const server = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -380,4 +380,29 @@ test('MIS pack works on the live setup (archive on, no test clock)', { skip }, a
       assert.ok(Array.isArray(j.data.months), qs);
     }
   } finally { await new Promise((r) => server.close(r)); }
+});
+
+test('fast writes (Cloudflare): sign in, refresh twice, log out – sessions written in the background', { skip }, async () => {
+  await withServer(async ({ login, f, call }) => {
+    await f.addUser({ username: 'test.op', password: PW });
+    const r = await login('test.op');
+    const h = { 'X-Requested-With': 'OTMS' };
+    const r1 = await call('/api/v1/auth/refresh', { method: 'POST', cookie: r.cookie, headers: h });
+    assert.equal(r1.status, 200);
+    const c1 = r1.headers.getSetCookie().find((c) => c.startsWith('otms_rt=')).split(';')[0];
+    const r2 = await call('/api/v1/auth/refresh', { method: 'POST', cookie: c1, headers: h });
+    assert.equal(r2.status, 200, 'second refresh uses the rotated token kept in memory');
+    const c2 = r2.headers.getSetCookie().find((c) => c.startsWith('otms_rt=')).split(';')[0];
+    await f.db.flush();
+    // After the background writes, a fresh read of the sheet agrees with memory: the newest token works, the old does not.
+    f.db.cache.clear();
+    // The token used just before: "refreshed in another tab" (409) inside the short grace window, as without fast writes.
+    assert.equal((await call('/api/v1/auth/refresh', { method: 'POST', cookie: c1, headers: h })).status, 409);
+    const r3 = await call('/api/v1/auth/refresh', { method: 'POST', cookie: c2, headers: h });
+    assert.equal(r3.status, 200, 'the newest token works after the sheet is read fresh');
+    const c3 = r3.headers.getSetCookie().find((c) => c.startsWith('otms_rt=')).split(';')[0];
+    const out = await call('/api/v1/auth/logout', { method: 'POST', cookie: c3, headers: h });
+    assert.equal(out.status, 204);
+    assert.equal((await call('/api/v1/auth/refresh', { method: 'POST', cookie: c3, headers: h })).status, 401);
+  }, { fastWrites: true });
 });

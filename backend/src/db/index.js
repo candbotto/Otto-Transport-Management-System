@@ -19,15 +19,16 @@ const { monthKey } = require('../utils/month');
  *   const db = createDb({ client });
  *   const vehicles = db.repo('vehicles');
  */
-function createDb({ client, authClient, cacheTtlMs = 30000, clock } = {}) {
+function createDb({ client, authClient, cacheTtlMs = 30000, clock, fastWrites = false } = {}) {
   const lock = new KeyedLock();
   const cache = new TtlCache({ ttlMs: cacheTtlMs });
   // Calculated results (lists, dashboard, reports) kept until the data changes – see db/remember.js.
   const results = new TtlCache({ ttlMs: cacheTtlMs });
   const clearData = cache.clear.bind(cache);
   cache.clear = () => { clearData(); results.clear(); };
-  const idGenerator = new IdGenerator({ client, lock, clock });
-  const audit = createAuditService({ client, clock });
+  // fastWrites (Cloudflare, 27 Dec 2026): counters kept in memory and history lines written after the reply.
+  const idGenerator = new IdGenerator({ client, lock, clock, remember: fastWrites });
+  const audit = createAuditService({ client, clock, background: fastWrites });
   const repos = new Map();
   // Month lock: months with Status Locked in Month_Locks. A sheet without that tab has no locks.
   let noLockTabUntil = 0; // a missing tab is remembered for 10 minutes (no extra read on every save)
@@ -68,6 +69,13 @@ function createDb({ client, authClient, cacheTtlMs = 30000, clock } = {}) {
     cache,
     results,
     audit,
+    fastWrites,
+    /** Waits for background writes (history lines, counters, session updates) – tests and shutdown. */
+    async flush() {
+      await idGenerator.flush();
+      for (const r of repos.values()) await r.flush();
+      await audit.flush();
+    },
     repo(entity) {
       if (!repos.has(entity)) {
         repos.set(entity, new Repository({

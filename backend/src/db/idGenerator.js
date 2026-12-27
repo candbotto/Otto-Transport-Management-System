@@ -1,5 +1,7 @@
 'use strict';
 
+const { logger: defaultLogger } = require('../utils/logger');
+
 const { quoteTab, rowRange } = require('./a1');
 const { getTab } = require('../config/sheets.map');
 const { ConfigError } = require('../utils/errors');
@@ -32,23 +34,43 @@ function maxExistingNumber(ids, prefix) {
  *   highest existing ID instead of creating a duplicate.
  */
 class IdGenerator {
-  constructor({ client, lock, clock = () => new Date() }) {
+  constructor({ client, lock, clock = () => new Date(), remember = false }) {
     this.client = client;
     this.lock = lock;
     this.clock = clock;
     this.def = getTab('counters');
+    this.remember = remember;
+    this.known = new Map(); // key → { index (row in Counters, 0 = header), next }
+    this.pending = Promise.resolve();
   }
+
+  /** Waits for counter writes still running in the background. */
+  async flush() { await this.pending; }
 
   /** Next ID. With `count` > 1, reserves a block and returns the first ID of it. */
   async next(key, opts) {
     return formatId(opts.prefix, await this.reserve(key, { ...opts, count: 1 }), opts.pad);
   }
 
-  /** Reserves `count` consecutive numbers and returns the first one. */
+  /**
+   * Reserves `count` consecutive numbers and returns the first one.
+   * With `remember` (Cloudflare, 27 Dec 2026) the Counters row is read once; later numbers come from memory and the
+   * new value is written in the background (in order). New IDs are also always above the highest ID in the tab
+   * (`existingMax`), so a lost counter write can never give a duplicate.
+   */
   async reserve(key, { prefix, pad, existingMax = 0, count = 1 }) {
     if (!Number.isInteger(count) || count < 1) throw new ConfigError('count must be a positive whole number');
     if (!prefix || !pad) throw new ConfigError(`No ID format configured for "${key}"`);
     return this.lock.run(COUNTERS_LOCK, async () => {
+      const k = this.remember ? this.known.get(key) : null;
+      if (k) {
+        const number = Math.max(k.next, existingMax + 1);
+        k.next = number + count;
+        const row = [key, prefix, k.next, pad, toIstIso(this.clock())];
+        this.pending = this.pending.then(() => this.client.updateRange(rowRange(this.def.tab, k.index + 1, this.def.columns.length), [row]))
+          .catch((err) => { this.known.delete(key); defaultLogger.error('counter.write_failed', { key, error: err }); });
+        return number;
+      }
       let rows;
       try {
         rows = await this.client.getValues(`${quoteTab(this.def.tab)}!A:E`);
@@ -70,6 +92,7 @@ class IdGenerator {
       if (index === -1) {
         const number = existingMax + 1;
         await this.client.appendRow(this.def.tab, [key, prefix, number + count, pad, now]);
+        if (this.remember) this.known.set(key, { index: rows.length, next: number + count });
         return number;
       }
 
@@ -80,6 +103,7 @@ class IdGenerator {
       const number = Math.max(stored, existingMax + 1);
       await this.client.updateRange(rowRange(this.def.tab, index + 1, expected.length),
         [[key, prefix, number + count, pad, now]]);
+      if (this.remember) this.known.set(key, { index, next: number + count });
       return number;
     });
   }

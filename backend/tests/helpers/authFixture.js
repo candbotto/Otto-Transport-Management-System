@@ -16,7 +16,7 @@ const TEST_CONFIG = Object.freeze({
 });
 
 /** Builds fake main + auth spreadsheets with EMPTY tabs (headers only) and a controllable clock. */
-function createAuthFixture() {
+function createAuthFixture({ fastWrites = false } = {}) {
   const header = (entity) => [...getTab(entity).columns, ...SYSTEM_COLUMNS];
   const main = createFakeSheets({
     User_Master: [header('users')],
@@ -43,7 +43,7 @@ function createAuthFixture() {
   });
   const time = { now: new Date('2026-03-01T04:30:00Z') };
   const clock = () => new Date(time.now.getTime());
-  const db = createDb({ client: main, authClient: auth, clock, cacheTtlMs: 30000 });
+  const db = createDb({ client: main, authClient: auth, clock, cacheTtlMs: 30000, fastWrites });
 
   /** Adds a clearly fake user (and optionally a password) directly through the repositories. */
   async function addUser({ username = 'test.user', role = 'OPERATOR', status = 'Active', email = '', password, mustChange = false } = {}) {

@@ -564,3 +564,12 @@ Admin → Head – Factory & WH like the monthly bills, kept in `Monthly_Bills` 
 Monday (YYYY-MM-DD). From sending until sent back (or reopened by an Admin) the week's Duty_Allocations rows cannot be
 changed. The duty plan's bus comes from the day's bus allocation, else the driver's last trip / fuel / cleaning / food
 entry (driver matched by ID or name with the shared rules), else his most-used bus; data entry can pick it per row.
+
+### 27 Dec 2026 – speed (no sheet changes)
+- Cloudflare: a 5-second keep-awake alarm in the Durable Object from 05:30 to 00:30 IST (Cloudflare unloads an idle
+  object after ~10 s; the 1-minute cron alone restarted it ~1,150 times a day). Kept tab copies are read again in the
+  background before they expire (30 min), so nobody waits for a reload from Google Sheets.
+- Fast writes on Cloudflare: the ID counter is read once and then kept in memory (written right after each save; new
+  IDs are always above the highest ID in the tab); Audit_Log lines are written right after the reply, several in one
+  call; sign-in sessions are refreshed from memory and written in the background. A save now waits for one Google call.
+- Trips screen asks for its first page together with the vehicle, driver and route lists.

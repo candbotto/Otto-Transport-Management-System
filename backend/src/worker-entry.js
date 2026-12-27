@@ -29,11 +29,12 @@ function createWorkerServer(envSource, { makeClient } = {}) {
   const authClient = mk(authSpreadsheetId);
   const reminderClient = reminderSheetId ? mk(reminderSheetId) : null;
   const archiveClient = archiveSheetId ? mk(archiveSheetId) : null;
-  const db = createDb({ client, authClient, cacheTtlMs: config.cacheTtlMs });
+  const db = createDb({ client, authClient, cacheTtlMs: config.cacheTtlMs, fastWrites: true });
   const app = createApp({ config, db, logger, reminderClient, archiveClient });
   logger.info('server.started', { platform: 'cloudflare', env: config.nodeEnv, serviceAccount: clientEmail });
 
   let warming = null;
+  let freshAt = Date.now(); // when the kept copies were last read in full
   /** Loads the tabs every screen needs, then the dashboard (one at a time; all of them take well under 128 MB). */
   function warm() {
     if (!warming) {
@@ -42,10 +43,30 @@ function createWorkerServer(envSource, { makeClient } = {}) {
           try { await db.repo(e).findAll(); } catch (err) { logger.warn('warmup.failed', { entity: e, message: err.message }); }
         }
         try { await app.locals.dashboardService.summary(); } catch (err) { logger.warn('warmup.failed', { entity: 'dashboard', message: err.message }); }
+        freshAt = Date.now();
         logger.info('warmup.done', { platform: 'cloudflare' });
       })();
     }
     return warming;
+  }
+
+  /**
+   * Called every few seconds by the server's timer (27 Dec 2026). Before the kept copies expire (cacheTtlMs, 30 min),
+   * they are read again in the background, one tab at a time, so a person never waits for a reload from Google Sheets.
+   */
+  let refreshing = null;
+  const KEEP = [...SMALL, ...BIG, 'sessions', 'credentials'];
+  function tick() {
+    const every = Math.max(60000, (config.cacheTtlMs || 1800000) - 5 * 60000);
+    if (refreshing || Date.now() - freshAt < every) return refreshing;
+    refreshing = (async () => {
+      for (const e of KEEP) {
+        try { await db.repo(e).reload(); } catch (err) { logger.warn('refresh.failed', { entity: e, message: err.message }); }
+      }
+      freshAt = Date.now();
+      logger.info('refresh.done', { platform: 'cloudflare' });
+    })().finally(() => { refreshing = null; });
+    return refreshing;
   }
 
   /**
@@ -69,7 +90,7 @@ function createWorkerServer(envSource, { makeClient } = {}) {
   }
 
   return {
-    app, config, db, warm, jobs,
+    app, config, db, warm, jobs, tick,
     fetch: (request) => handleFetch(app, request, { ip: request.headers.get('cf-connecting-ip') || '' }),
   };
 }

@@ -215,10 +215,13 @@ function createAuthService({
     return m ? { sessionId: m[1], token: m[2] } : null;
   }
 
+  // On Cloudflare (fastWrites) this server is the only writer of the locked auth sheet, so the kept copy of Sessions
+  // is the truth: no fresh read, and the rotated token is written right after the reply (27 Dec 2026).
+  const fast = Boolean(db.fastWrites);
   async function refresh({ cookieValue, meta = {} }) {
     const parsed = parseCookieValue(cookieValue);
     if (!parsed) throw new UnauthorizedError('Session expired. Please sign in again.');
-    const session = await sessions.findById(parsed.sessionId, { fresh: true });
+    const session = await sessions.findById(parsed.sessionId, { fresh: !fast });
     const expired = !session || session.Revoked_At || !timeOf(session.Expires_At) || timeOf(session.Expires_At) <= now().getTime();
     if (expired) throw new UnauthorizedError('Session expired. Please sign in again.');
 
@@ -246,7 +249,7 @@ function createAuthService({
         Token_Hash: hashRefreshToken(token, config.jwt.refreshSecret),
         Previous_Token_Hash: session.Token_Hash,
         Rotated_At: nowIso(),
-      }, { userId: user.User_ID, requestId: meta.requestId, expectedVersion: Number(session.Version) });
+      }, { userId: user.User_ID, requestId: meta.requestId, expectedVersion: Number(session.Version), background: fast });
     } catch (err) {
       if (err instanceof ConflictError) throw new RefreshRaceError();
       throw err;
@@ -261,7 +264,7 @@ function createAuthService({
   async function logout({ cookieValue, meta = {} }) {
     const parsed = parseCookieValue(cookieValue);
     if (!parsed) return;
-    const session = await sessions.findById(parsed.sessionId, { fresh: true });
+    const session = await sessions.findById(parsed.sessionId, { fresh: !fast });
     if (!session || session.Revoked_At) return;
     if (!safeEqual(hashRefreshToken(parsed.token, config.jwt.refreshSecret), session.Token_Hash)) return;
     await revokeSession(session.Session_ID, 'logout', meta);

@@ -116,10 +116,31 @@ export class OtmsServer extends DurableObject {
         const server = createWorkerServer(source);
         this.server = server;
         server.warm().catch(() => {});
+        await this.keepAwake();
         return server;
       })().catch((err) => { this.booting = null; throw err; });
     }
     return this.booting;
+  }
+
+  /**
+   * Keep-awake timer (27 Dec 2026): Cloudflare unloads an idle object after about 10 seconds, and a fresh object has
+   * to read the data from Google Sheets again (3–4 s). An alarm every 5 seconds from 05:30 to 00:30 IST keeps it
+   * loaded (about 8,800 GB-s of the free 13,000 a day, and about 13,700 of the free 100,000 requests a day). At night
+   * no new alarm is set; the first scheduled run after 05:30 IST starts the timer again.
+   */
+  static awake(now = new Date()) { return now.getUTCHours() <= 18; } // 00:00–18:59 UTC = 05:30–00:29 IST
+  async keepAwake() {
+    if (!OtmsServer.awake()) return;
+    if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + 5000);
+  }
+  async alarm() {
+    try {
+      const server = await this.boot();
+      if (server.tick) server.tick();
+    } finally {
+      if (OtmsServer.awake()) await this.ctx.storage.setAlarm(Date.now() + 5000);
+    }
   }
 
   async fetch(request) {
@@ -175,7 +196,7 @@ function main() {
     observability: { enabled: true },
     durable_objects: { bindings: [{ name: 'OTMS', class_name: 'OtmsServer' }] },
     migrations: [{ tag: 'v1', new_sqlite_classes: ['OtmsServer'] }],
-    // Every minute, 05:30–00:30 IST: keeps the data in memory (about 8,800 of the free 13,000 GB-s a day) and runs the jobs.
+    // Every minute, 05:30–00:30 IST: runs the jobs and (re)starts the 5-second keep-awake timer (see OtmsServer.alarm).
     triggers: { crons: ['* 0-18 * * *'] },
     vars,
   };
