@@ -127,7 +127,6 @@ export async function renderCleaningAmount(outlet) {
   async function printReport() {
     const r = report;
     // Emp Id and bank account come with the report, matched to Masters › Drivers by ID or exact name (27 Dec 2026).
-    const missing = r.rows.filter((d) => !d.In_Master);
     await printTable({
       title: 'Driver Cleaning Amount', landscape: true, file: `OTMS Cleaning Amount ${longMonth(r.month)}`,
       info: [['Month', longMonth(r.month)], ['Working days', r.workingDays ?? 'not entered'], ['Fixed amount', rupees(r.fixedAmount)], ['Daily rate', rupees(r.dailyRate)]],
@@ -136,8 +135,7 @@ export async function renderCleaningAmount(outlet) {
         formatNumber(d.Days_Checked), formatNumber(d.Cleaning_OK_Days), formatNumber(d.Alcohol_OK_Days), formatNumber(d.Uniform_OK_Days), formatNumber(d.Eligible_Days),
         r.workingDays ? money(d.Payable_Amount) : '—']),
       total: ['', '', `Total – ${formatNumber(r.rows.length)} drivers`, '', formatNumber(r.totals.checks), '', '', '', formatNumber(r.totals.eligibleDays), r.workingDays ? money(r.totals.payable) : '—'],
-      notes: [`A day is eligible only when Cleaning, Alcohol check and Uniform are all OK. Total amount = ${rupees(r.fixedAmount)} ÷ ${r.workingDays ?? '—'} working days × eligible days (rounded to the rupee).`,
-        ...(missing.length ? [`${formatNumber(missing.length)} name${missing.length === 1 ? '' : 's'} not found in the Driver Master (${missing.map((d) => d.Driver_Name).join(', ')}) – add them in Masters › Drivers or correct the name, then print again.`] : [])],
+      notes: [`A day is eligible only when Cleaning, Alcohol check and Uniform are all OK. Total amount = ${rupees(r.fixedAmount)} ÷ ${r.workingDays ?? '—'} working days × eligible days (rounded to the rupee).`],
     });
   }
 
