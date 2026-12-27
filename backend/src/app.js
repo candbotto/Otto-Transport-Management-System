@@ -42,6 +42,8 @@ const { createOvertimeService } = require('./modules/overtime/overtime.service')
 const { createApprovalsService } = require('./modules/approvals/approvals.service');
 const { createBillsService } = require('./modules/bills/bills.service');
 const { billsRoutes } = require('./modules/bills/bills.routes');
+const { createCleanupService } = require('./modules/cleanup/cleanup.service');
+const { cleanupRoutes } = require('./modules/cleanup/cleanup.routes');
 const { createAuditViewer } = require('./modules/audit/audit.viewer');
 const { overtimeRoutes, approvalsRoutes, auditRoutes } = require('./modules/overtime/overtime.routes');
 const { logger: defaultLogger } = require('./utils/logger');
@@ -134,6 +136,7 @@ function createApp({
   app.use('/api/v1/maintenance', requireUser, maintenanceRoutes({ service: maintenanceService }));
   app.use('/api/v1/fuel', requireUser, fuelRoutes({ service: fuelService }));
   app.use('/api/v1/fastag', requireUser, fastagRoutes({ service: fastagService }));
+  app.use('/api/v1/cleanup', requireUser, cleanupRoutes({ service: createCleanupService({ db }) }));
   app.use('/api/v1/payments', requireUser, paymentsRoutes({ db, clock }));
   app.get('/api/v1/signatories', requireUser, signatoriesHandler({ db }));
   app.get('/api/v1/vehicle-driver', requireUser, vehicleDriverHandler({ db, clock }));

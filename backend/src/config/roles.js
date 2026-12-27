@@ -21,7 +21,7 @@ const MODULES = Object.freeze([
   'trips', 'fuel', 'maintenance', 'fastag', 'food', 'cleaning', 'overtime',
   'approvals', 'reports', 'users', 'audit', 'storage',
   'otherExpenses', 'tyres', 'accidents', 'budgets', 'savings', 'monthLocks', 'settings',
-  'busAllocations', 'duties', 'bills',
+  'busAllocations', 'duties', 'bills', 'cleanup',
 ]);
 const ACTIONS = Object.freeze(['read', 'create', 'update', 'delete', 'approve', 'export', 'manage']);
 
@@ -54,6 +54,7 @@ const ROLES = Object.freeze({
       ...each([...MASTERS, ...TRANSACTIONS], ['read', 'create', 'update', 'delete', 'manage']),
       ...each(APPROVABLE, ['approve']),
       'approvals:read', 'approvals:approve', 'reports:read', 'reports:export',
+      'cleanup:read', 'cleanup:manage', // data clean-up: link names to the masters (27 Dec 2026)
       ...each(COST_ADMIN, ['read', 'create', 'update', 'delete', 'manage']),
     ],
   },
@@ -66,7 +67,7 @@ const ROLES = Object.freeze({
       ...each([...MASTERS, ...TRANSACTIONS], ['read', 'create', 'update', 'delete', 'manage']),
       ...each(APPROVABLE, ['approve']),
       'approvals:read', 'approvals:approve', 'reports:read', 'reports:export',
-      'storage:read', 'storage:manage',
+      'storage:read', 'storage:manage', 'cleanup:read', 'cleanup:manage',
       ...each(COST_ADMIN, ['read', 'create', 'update', 'delete', 'manage']),
     ],
   },

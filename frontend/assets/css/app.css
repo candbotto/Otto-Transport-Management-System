@@ -746,3 +746,9 @@ select.dp-bus-sel { min-width: 140px; padding: 4px 6px; font: inherit; font-size
 .login-v2 .login-powered { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 16px; color: var(--muted); font-size: 12px; }
 .login-v2 .login-powered img { height: 24px; width: auto; border-radius: 4px; }
 @media (max-width: 420px) { .login-card.login-v2 { padding: 22px 18px 16px; } }
+
+/* Admin › Data clean-up (27 Dec 2026) */
+.cleanup-table td.pick select { max-width: 280px; width: 100%; }
+.cleanup-table td.center { text-align: center; }
+.cleanup-table input[type=checkbox] { width: 20px; height: 20px; }
+.cleanup-confirm { max-height: 240px; overflow: auto; margin: 6px 0; padding-left: 18px; }

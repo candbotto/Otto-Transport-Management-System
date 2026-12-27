@@ -594,3 +594,10 @@ sheets (cleaning, food) list the month's bill approvals under the table. Prints 
   (sender and admins see the last two; last 45 days). Read / unread is kept per person in the browser.
   API: GET /api/v1/bills/notifications. Clicking an item opens that bill (?module=…&month=… on the bills tab).
 - Email alerts need a sending address (a domain on Cloudflare Email, or another mail service) – not set up yet.
+
+### 27 Dec 2026 – Admin › Data clean-up (no sheet changes)
+- Lists entries whose driver / vehicle is typed but not linked to the master, grouped by name, with a suggested
+  match: Sure (same name or vehicle number) or Check (close spelling – Admin must confirm). Admin ticks and links.
+- Only Driver_ID / Vehicle_ID is filled; typed names, amounts and dates never change. Never touched: Fuel
+  (2024–2026 data kept as is), FASTag, locked months, months whose bill is in approval / approved.
+- Permissions cleanup:read / cleanup:manage – Super Admin, C&B Admin, Admin. API: GET /api/v1/cleanup, POST /link.

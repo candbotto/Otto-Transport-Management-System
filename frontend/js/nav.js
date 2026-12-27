@@ -92,6 +92,7 @@ export const GROUPS = {
       { key: 'audit', label: 'Audit log', perm: 'audit:read', load: view('audit.view.js') },
       { key: 'locks', label: 'Month lock', perm: 'monthLocks:read', load: view('registers.view.js', 'renderMonthLocks') },
       { key: 'alert-settings', label: 'Alert settings', perm: 'settings:read', load: view('registers.view.js', 'renderSettings') },
+      { key: 'cleanup', label: 'Data clean-up', perm: 'cleanup:read', load: view('cleanup.view.js') },
     ],
   },
 };
