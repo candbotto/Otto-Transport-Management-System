@@ -207,7 +207,7 @@ export async function renderFastag(outlet) {
 // ---------------------------------------------------------------- Food
 /**
  * Food allowance payment sheet (27 Dec 2026, same layout as the cleaning amount sheet, A4 landscape):
- * Emp Id | Date | Driver Name | Acc No | No Of Days | Description | Total Amount – one line per driver per allowance
+ * S.No | Emp Id | Date | Driver Name | Acc No | No Of Days | Description | Total Amount – one line per driver per allowance
  * type (Description = allowance type entered by data entry), then the sign-off (with the month's bill approvals).
  */
 const MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -237,10 +237,10 @@ async function printFoodSheet(state) {
   await printTable({
     title: 'Driver Food Allowance', landscape: true, file: `OTMS Food Allowance ${r.from} to ${r.to}`, bill: wholeMonth(r.from, r.to, 'food'),
     info: [['Period', period], ['Drivers', formatNumber(drivers)], ['Lines', formatNumber(lines.length)]],
-    head: [['Emp Id'], ['Date'], ['Driver Name'], ['Acc No'], ['No Of Days', true], ['Description'], ['Total Amount', true]],
-    rows: lines.map((l) => [l.Employee_ID || '—', datesText(l.dates), l.Driver_Name, l.In_Master ? (l.Bank_Acc_No || 'Not in master') : 'Not in Driver Master',
+    head: [['S.No', true], ['Emp Id'], ['Date'], ['Driver Name'], ['Acc No'], ['No Of Days', true], ['Description'], ['Total Amount', true]],
+    rows: lines.map((l, i) => [String(i + 1), l.Employee_ID || '—', datesText(l.dates), l.Driver_Name, l.In_Master ? (l.Bank_Acc_No || 'Not in master') : 'Not in Driver Master',
       formatNumber(l.days), l.type, money(l.amount)]),
-    total: ['', '', `Total – ${formatNumber(drivers)} drivers`, '', formatNumber(lines.reduce((a, l) => a + l.days, 0)), '', money(r.total)],
+    total: ['', '', '', `Total – ${formatNumber(drivers)} drivers`, '', formatNumber(lines.reduce((a, l) => a + l.days, 0)), '', money(r.total)],
   });
 }
 
@@ -266,7 +266,7 @@ export async function renderFood(outlet) {
         r.byMonth.map((m) => h('tr', {}, td(monthName(m.month)), td(formatNumber(m.drivers), true), td(formatNumber(m.vehicles), true), td(formatNumber(m.entries), true), td(money(m.amount), true), td(money(m.vehicleAmount), true))));
       return [tileBox, h('h2', { class: 'sec-title' }, 'Food expense by vehicle'), veh,
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Driver-wise food expense'),
-          h('button', { class: 'btn primary', title: 'Emp Id · Date · Driver Name · Acc No · No Of Days · Description · Total Amount, with the sign-off', onclick: () => printFoodSheet(state) }, 'Payment sheet (Print / Save as PDF)'),
+          h('button', { class: 'btn primary', title: 'S.No · Emp Id · Date · Driver Name · Acc No · No Of Days · Description · Total Amount, with the sign-off', onclick: () => printFoodSheet(state) }, 'Payment sheet (Print / Save as PDF)'),
           h('button', { class: 'btn', onclick: () => downloadCsv('otms-food-by-driver.csv', ['Driver_Name', 'entries', 'amount', 'share'], r.byDriver) }, 'Export CSV')),
         drivers, h('div', { class: 'card' }, h('h2', {}, 'Every month', h('small', {}, ' all dates')), months)];
     },
