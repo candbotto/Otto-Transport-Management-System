@@ -707,12 +707,11 @@ select.dp-bus-sel { min-width: 140px; padding: 4px 6px; font: inherit; font-size
   .print-sheet.compact .print-ack .ack-line { height: 22mm; }
 }
 
-/* Sign-in page (27 Dec 2026): layout like the owner's reference, C&B colours (ink badge, orange button and rule). */
+/* Sign-in page (27 Dec 2026): layout like the owner's reference, C&B colours (orange button and rule). */
 .login-card.login-v2 { max-width: 380px; padding: 26px 28px 18px; border-radius: 14px; border-top: 3px solid var(--brand); box-shadow: 0 8px 28px rgba(11, 32, 20, .08); }
 .login-v2 .login-logo { display: block; margin: 0 auto; width: 60px; height: 60px; object-fit: contain; }
 .login-v2 .login-company { text-align: center; color: var(--muted); font-size: 12.5px; margin: 2px 0 18px; }
 .login-v2 .login-brand { display: flex; align-items: center; gap: 12px; }
-.login-v2 .login-badge { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 9px; background: var(--ink); color: #fff; font-weight: 700; font-size: 15px; letter-spacing: .5px; flex: none; }
 .login-v2 .login-title { font-size: 22px; font-weight: 700; margin: 0; color: var(--ink); line-height: 1.2; }
 .login-v2 .login-sub { color: var(--muted); font-size: 13px; margin: 8px 0 16px; }
 .login-v2 .login-form { gap: 4px; margin-top: 0; }

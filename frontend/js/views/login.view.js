@@ -55,16 +55,14 @@ export function renderLogin(container, { onSignedIn, message } = {}) {
   h('label', { for: 'password' }, 'Password'), password,
   submit);
 
-  // 27 Dec 2026: layout like the owner's reference (logo on top, badge + app name, labelled boxes, one full-width
+  // 27 Dec 2026: layout like the owner's reference (logo on top, app name, labelled boxes, one full-width
   // button, "Powered by C&B"), in the C&B theme colours.
   mount(container,
     h('div', { class: 'login-wrap' },
       h('div', { class: 'login-card login-v2' },
         h('img', { class: 'login-logo', width: 64, height: 64, src: 'assets/img/otto-logo.png', alt: 'OTTO' }),
         h('p', { class: 'login-company' }, COMPANY),
-        h('div', { class: 'login-brand' },
-          h('span', { class: 'login-badge', 'aria-hidden': 'true' }, 'TM'),
-          h('h1', { class: 'login-title' }, 'Transport Management')),
+        h('div', { class: 'login-brand' }, h('h1', { class: 'login-title' }, 'Transport Management')),
         h('p', { class: 'login-sub' }, 'Sign in with your username or email'),
         status, form, googleBox,
         h('p', { class: 'login-help' }, 'Forgot your password? Ask your OTMS administrator to reset it.'),
