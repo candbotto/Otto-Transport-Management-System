@@ -297,16 +297,32 @@ export async function render(outlet) {
     } catch (err) { toast(err.message, 'bad'); }
   }
 
+  /**
+   * Printed plan (27 Dec 2026: compact, so the week and the sign-off fit on one sheet): one row per day and duty,
+   * with that duty's drivers – name, Emp Id and bus – in one cell; day and date shown once per day.
+   */
   async function printPlan(p) {
     const groups = groupLeaves();
+    const lines = [];
+    for (const r of p.rows) {
+      const last = lines[lines.length - 1];
+      if (last && last.date === r.date && last.duty === r.dutyTa) last.list.push(r);
+      else lines.push({ date: r.date, day: `${r.dayTa} (${r.day})`, duty: r.dutyTa, list: [r] });
+    }
+    const who = (r) => h('span', { class: 'dp-who' }, h('b', {}, r.manual ? `${r.Driver_Name} *` : r.Driver_Name), r.Employee_ID ? ` ${r.Employee_ID}` : '', r.Vehicle_No ? ` · ${r.Vehicle_No}` : '');
+    const sep = () => h('span', { class: 'dp-sep' }, ' | ');
     await printTable({
       title: 'வாராந்திர சிறப்பு பணி ஒதுக்கீடு – Weekly Special Duty Allocation', landscape: true, file: `OTMS Duty Plan ${p.week}`, bill: { module: 'duties', month: p.week },
-      info: [['வாரம் / Week', `${formatDate(p.week)} – ${formatDate(p.end)}`], ...(groups.length ? [['விடுப்பு / Leave', groups.map((g) => `${g.name} (${g.days})`).join(', ')]] : [])],
-      head: [['S.No', true], ['நாள் / Day'], ['தேதி / Date'], ['பணி / Duty'], ['ஓட்டுநர் / Driver'], ['Emp Id'], ['பேருந்து / Bus']],
-      rows: p.rows.map((r, i) => [String(i + 1), `${r.dayTa} (${r.day})`, formatDate(r.date), r.dutyTa, r.manual ? `${r.Driver_Name} *` : r.Driver_Name, r.Employee_ID || '', r.Vehicle_No || '']),
+      info: [['வாரம் / Week', `${formatDate(p.week)} – ${formatDate(p.end)}`], ['பணிகள் / Duties', formatNumber(p.rows.length)], ...(groups.length ? [['விடுப்பு / Leave', groups.map((g) => `${g.name} (${g.days})`).join(', ')]] : [])],
+      head: [['நாள் / Day'], ['தேதி / Date'], ['பணி / Duty'], ['எண் / No.', true], ['ஓட்டுநர் · Emp Id · பேருந்து / Driver · Emp Id · Bus']],
+      rows: lines.map((l, i) => {
+        const first = i === 0 || lines[i - 1].date !== l.date;
+        return [first ? l.day : '', first ? formatDate(l.date) : '', l.duty, formatNumber(l.list.length), l.list.flatMap((r, j) => (j ? [sep(), who(r)] : [who(r)]))];
+      }),
       notes: ['Priority: least bus KM this month first, then drivers back after 3+ days off or without a bus the day before.', ...(p.rows.some((r) => r.manual) ? ['* changed by hand'] : [])],
     });
   }
+
 
   const setWeek = async (w) => {
     if (state.dirty && !await confirmDialog('Leave without saving?', 'The changes to this week are not saved yet.', 'Leave')) { weekInput.value = state.week; return; }

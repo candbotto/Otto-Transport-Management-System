@@ -96,6 +96,72 @@ export async function ackBlock(bill = null) {
 const roleName = (r) => ({ OPERATOR: 'Data entry', SUPERVISOR: 'Supervisor', MANAGER: 'Manager', ADMIN: 'Admin', SUPER_ADMIN: 'Super Admin', CB_ADMIN: 'C&B Admin', APPROVER: 'Approver', VIEWER: 'Viewer' }[r] || r);
 
 /** Shows `sheet` alone and opens the print window (A4; landscape when asked). */
+/**
+ * Fit to the paper (27 Dec 2026): the sheet is measured as it will print (A4, 10 mm margins). Print styles apply only
+ * while printing, so they are copied in for the measurement and taken out again in the same moment (nothing is drawn
+ * in between).
+ */
+const MM = 96 / 25.4;
+function printRules() {
+  const out = [];
+  for (const ss of [...document.styleSheets]) {
+    let rules; try { rules = ss.cssRules; } catch { continue; }
+    for (const r of [...rules]) {
+      if (r.media && /\bprint\b/.test(r.media.mediaText)) for (const inner of [...r.cssRules]) out.push(inner.cssText);
+    }
+  }
+  return out;
+}
+/**
+ * Picks the paper for a sheet (27 Dec 2026): tries the asked orientation and – when every column still fits across –
+ * the other one, and a slight scale-down (not below 75 %) when that saves a sheet; the choice with the fewest sheets
+ * wins (the asked orientation and full size on a tie). Sets the scale on the sheet; returns { landscape, zoom, pages }.
+ */
+export function choosePaper(sheet, landscape, canTurn = true) {
+  const keep = { landscape, zoom: 1, pages: 0 };
+  try {
+    if (typeof CSSStyleSheet === 'undefined' || !('adoptedStyleSheets' in document)) return keep;
+    const extra = new CSSStyleSheet();
+    for (const css of printRules()) { try { extra.insertRule(css, extra.cssRules.length); } catch { /* rule this browser does not take */ } }
+    const before = [...document.adoptedStyleSheets]; // a copy: the browser's list is live
+    document.adoptedStyleSheets = [...before, extra];
+    let base = 1;
+    const tries = [];
+    try {
+    sheet.style.zoom = '';
+    base = Number(getComputedStyle(sheet).zoom) || 1; // e.g. 0.8 for very wide tables
+    const measure = (land) => {
+      const pageW = (land ? 297 : 210) * MM - 20 * MM;
+      const pageH = ((land ? 210 : 297) * MM - 20 * MM) * 0.97; // a little room for rounding by the printer
+      sheet.style.width = `${pageW / base}px`;
+      const height = sheet.getBoundingClientRect().height;
+      const fits = sheet.scrollWidth <= pageW / base + 4; // nothing sticks out on the right
+      return { land, height, pageH, fits };
+    };
+    tries.push(measure(landscape));
+    if (canTurn) tries.push(measure(!landscape));
+    } finally {
+      sheet.style.width = '';
+      document.adoptedStyleSheets = before;
+    }
+    const options = [];
+    for (const t of tries) {
+      if (!t.height || (t.land !== landscape && !t.fits)) continue;
+      const pages = Math.max(1, Math.ceil(t.height / t.pageH));
+      options.push({ landscape: t.land, zoom: base, pages, rank: t.land === landscape ? 0 : 1 });
+      if (pages > 1) {
+        const factor = ((pages - 1) * t.pageH) / t.height;
+        if (factor >= 0.75) options.push({ landscape: t.land, zoom: Math.floor(base * factor * 1000) / 1000, pages: pages - 1, rank: (t.land === landscape ? 0 : 1) + 0.5 });
+      }
+    }
+    if (!options.length) return keep;
+    options.sort((a, b) => a.pages - b.pages || a.rank - b.rank);
+    const best = options[0];
+    if (best.zoom !== base) sheet.style.zoom = String(best.zoom);
+    return best;
+  } catch { return keep; }
+}
+
 export function printNow(sheet, { title, landscape = false }) {
   // Wide tables: landscape from 9 columns, smaller text from 12, scaled down from 15 – so no column falls off the paper.
   const cols = Math.max(0, ...[...sheet.querySelectorAll('table')].map((t) => Math.max(0, ...[...t.rows].map((r) => [...r.cells].reduce((n, c) => n + (c.colSpan || 1), 0)))));
@@ -104,6 +170,8 @@ export function printNow(sheet, { title, landscape = false }) {
   if (cols >= 15) sheet.classList.add('wider');
   document.body.appendChild(sheet);
   document.body.classList.add('printing');
+  // Fewest sheets: orientation (portrait allowed only below 9 columns) and a slight scale-down when it saves one.
+  landscape = choosePaper(sheet, landscape, cols < 9).landscape;
   // A stylesheet file, not an inline <style>: the page security policy (style-src 'self') blocks inline styles.
   const page = h('link', { rel: 'stylesheet', id: 'print-page', href: `assets/css/page-${landscape ? 'landscape' : 'portrait'}.css` });
   const before = document.title;
