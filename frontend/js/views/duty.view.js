@@ -89,8 +89,9 @@ export async function render(outlet) {
     };
     const label = (d) => `${d.Driver_Name}${d.Employee_ID ? ` (${d.Employee_ID})` : ''} · ${formatNumber(d.monthKm)} KM · ${tagOf(d)}`;
     const drv = h('select', { id: 'dp-drv' }, state.p.drivers.map((d) => h('option', { value: d.Driver_ID, selected: d.Driver_ID === row.Driver_ID }, label(d))));
+    const lastOf = new Set(state.p.drivers.map((d) => d.lastVehicle).filter(Boolean));
     const bus = h('select', { id: 'dp-bus' }, h('option', { value: '' }, '— No bus —'),
-      [...new Set([row.Vehicle_No, ...buses.map((b) => b.Vehicle_No)].filter(Boolean))].map((no) => h('option', { value: no, selected: no === row.Vehicle_No }, no)));
+      [...new Set([row.Vehicle_No, ...buses.map((b) => b.Vehicle_No), ...lastOf].filter(Boolean))].map((no) => h('option', { value: no, selected: no === row.Vehicle_No }, no)));
     const warn = h('div', { class: 's' });
     const check = () => { const d = state.p.drivers.find((x) => x.Driver_ID === drv.value); const t = d ? tagOf(d) : 'free'; warn.textContent = t !== 'free' && d.Driver_ID !== row.Driver_ID ? `Note: ${d.Driver_Name} ${t} that day.` : ''; };
     drv.addEventListener('change', () => {
@@ -98,6 +99,8 @@ export async function render(outlet) {
       // the new driver's own bus that day, if they already have one
       const other = state.p.rows.find((r) => r.date === row.date && r.Driver_ID === drv.value && r.Vehicle_No);
       if (other) bus.value = other.Vehicle_No;
+      // else the driver's last vehicle (from trips, fuel, cleaning or food allowance entries)
+      else { const d = state.p.drivers.find((x) => x.Driver_ID === drv.value); if (d && d.lastVehicle) bus.value = d.lastVehicle; }
     });
     check();
     dialog(`Change – ${row.dutyName}, ${DAY[dow(row.date)]} ${formatDate(row.date)}`, h('div', { class: 'form-grid' },

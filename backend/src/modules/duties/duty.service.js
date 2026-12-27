@@ -42,10 +42,13 @@ function mondayOf(iso) { const d = dow(iso); return addDays(iso, d === 0 ? -6 : 
 
 function createDutyService({ db, clock = () => new Date() }) {
   async function load() {
-    const [drivers, vehicles, trips, allocations] = await Promise.all(['drivers', 'vehicles', 'trips', 'busAllocations']
+    const [drivers, vehicles, trips, allocations, fuel, cleaning, food] = await Promise.all(['drivers', 'vehicles', 'trips', 'busAllocations', 'fuel', 'cleaning', 'food']
       .map((e) => db.repo(e).findAll().catch((err) => { if (/missing from the spreadsheet/.test(err.message)) return []; throw err; })));
     const bus = new Set(vehicles.filter((v) => String(v.Vehicle_Type || '').toLowerCase() === 'bus').map((v) => key(v.Vehicle_ID)));
     const vNo = new Map(vehicles.map((v) => [key(v.Vehicle_ID), v.Vehicle_No]));
+    // Trip rows often carry only the vehicle number (no Vehicle_ID): find the vehicle by its number (27 Dec 2026).
+    const idByNo = new Map(vehicles.map((v) => [nameKey(v.Vehicle_No), key(v.Vehicle_ID)]));
+    const vehicleId = (row) => key(row.Vehicle_ID) || idByNo.get(nameKey(row.Vehicle_No)) || '';
     // Only drivers whose Driver_Type is exactly "Bus" in the driver master (26 Dec 2026).
     const active = drivers.filter((d) => String(d.Status || 'Active') !== 'Inactive' && String(d.Driver_Type || '').trim().toLowerCase() === 'bus');
     const byId = new Map(active.map((d) => [key(d.Driver_ID), d]));
@@ -53,14 +56,28 @@ function createDutyService({ db, clock = () => new Date() }) {
     const T = [];
     for (const t of trips) {
       const d = anyDate(t.Trip_Date); if (!d) continue;
-      const v = key(t.Vehicle_ID);
+      const v = vehicleId(t);
       if (bus.size && !bus.has(v)) continue; // bus trips only
       const m = byId.get(key(t.Driver_ID)) || byName.get(nameKey(t.Driver_Name)); if (!m) continue;
       const km = num(t.Total_KM) || Math.max(0, num(t.Closing_KM) - num(t.Start_KM));
       T.push({ d, driver: key(m.Driver_ID), km, v });
     }
     const A = allocations.map((a) => ({ d: anyDate(a.Allocation_Date), driver: key(a.Driver_ID), v: key(a.Vehicle_ID) })).filter((a) => a.d);
-    return { active, T, A, vNo };
+    // Last vehicle of each driver (27 Dec 2026): the newest trip, fuel, cleaning or food allowance entry with a vehicle,
+    // matched by Driver_ID or by driver name. On the same day a trip counts first, then fuel, cleaning, food.
+    const last = new Map();
+    const SOURCES = [[trips, 'Trip_Date', 4], [fuel, 'Transaction_Date', 3], [cleaning, 'Cleaning_Date', 2], [food, 'Allowance_Date', 1]];
+    for (const [rows, dateCol, rank] of SOURCES) {
+      for (const row of rows) {
+        const d = anyDate(row[dateCol]); if (!d) continue;
+        const m = byId.get(key(row.Driver_ID)) || byName.get(nameKey(row.Driver_Name)); if (!m) continue;
+        const no = String(row.Vehicle_No || '').trim() || vNo.get(key(row.Vehicle_ID)) || '';
+        if (!no) continue;
+        const k = key(m.Driver_ID); const cur = last.get(k);
+        if (!cur || d > cur.d || (d === cur.d && rank > cur.rank)) last.set(k, { no, d, rank });
+      }
+    }
+    return { active, T, A, vNo, last };
   }
 
   const MANUAL = 'Changed by hand';
@@ -71,7 +88,7 @@ function createDutyService({ db, clock = () => new Date() }) {
   async function factsFor(start) {
     const today = toIstDate(clock());
     const asOf = addDays(start, -1) < today ? addDays(start, -1) : today;
-    const { active, T, A, vNo } = await load();
+    const { active, T, A, vNo, last } = await load();
     if (!active.length) throw new ValidationError('No active drivers with Driver type "Bus" in the driver master');
     const monthStart = `${asOf.slice(0, 7)}-01`;
     const facts = new Map(active.map((d) => [key(d.Driver_ID), { id: key(d.Driver_ID), Driver_ID: d.Driver_ID, name: d.Driver_Name, empNo: d.Employee_ID || '', monthKm: 0, dates: new Set(), bus: new Map() }]));
@@ -91,6 +108,7 @@ function createDutyService({ db, clock = () => new Date() }) {
       f.idlePrev = !f.dates.has(asOf);
       f.p1 = f.monthKm <= p1Limit;
       f.homeBus = [...f.bus.entries()].sort((x, y) => y[1] - x[1])[0];
+      f.lastVehicle = (last.get(f.id) || {}).no || '';
     }
     const priorityOf = (f) => (f.p1 ? 1 : (f.leave3 || f.idlePrev ? 2 : 3));
     const reasonOf = (f) => {
@@ -165,8 +183,10 @@ function createDutyService({ db, clock = () => new Date() }) {
           picked.push(f.id);
           const second = (usedToday.get(f.id) || 0) > 0;
           use(f.id);
-          const v = busOn.get(f.id) || (f.homeBus ? f.homeBus[0] : '');
-          out.push({ ...base, Driver_ID: f.Driver_ID, Driver_Name: f.name, Employee_ID: f.empNo, Vehicle_No: v ? vNo.get(v) || '' : '',
+          // Bus allocated for that day, else the driver's last vehicle (trips / fuel / cleaning / food), else his usual bus.
+          const onDay = busOn.get(f.id);
+          const vehicle = (onDay && vNo.get(onDay)) || f.lastVehicle || (f.homeBus ? vNo.get(f.homeBus[0]) || '' : '');
+          out.push({ ...base, Driver_ID: f.Driver_ID, Driver_Name: f.name, Employee_ID: f.empNo, Vehicle_No: vehicle,
             priority: priorityOf(f), reason: second ? `${reasonOf(f)} · 2nd duty today (not enough drivers)` : reasonOf(f), manual: false });
         }
       }
@@ -181,7 +201,7 @@ function createDutyService({ db, clock = () => new Date() }) {
     const summary = [...facts.values()].map((f) => ({ Driver_Name: f.name, Employee_ID: f.empNo, monthKm: Math.round(f.monthKm), priority: priorityOf(f), duties: count.get(f.id) || 0 }))
       .filter((x) => x.duties).sort((x, y) => y.duties - x.duties || x.monthKm - y.monthKm);
     const drivers = [...facts.values()].map((f) => ({ Driver_ID: f.Driver_ID, Driver_Name: f.name, Employee_ID: f.empNo, monthKm: Math.round(f.monthKm), priority: priorityOf(f),
-      homeBus: f.homeBus ? f.homeBus[0] : '' })).sort((x, y) => x.Driver_Name.localeCompare(y.Driver_Name));
+      homeBus: f.homeBus ? f.homeBus[0] : '', lastVehicle: f.lastVehicle || '' })).sort((x, y) => x.Driver_Name.localeCompare(y.Driver_Name));
     return { week: start, end: days[days.length - 1], asOf, duties: DUTIES.map(({ key: k, name, ta, drivers: n, days: d }) => ({ key: k, name, ta, drivers: n, days: d })),
       rows, summary, drivers, leaves: leaveList(off), tamil: tamilText(start, days, rows, off, facts) };
   }
@@ -196,7 +216,7 @@ function createDutyService({ db, clock = () => new Date() }) {
       const d = anyDate(r.date); const duty = dutyOf(r.duty); if (!d || !duty) return null;
       const f = facts.get(key(r.Driver_ID));
       return { date: d, day: EN_DAYS[dow(d)], dayTa: TA_DAYS[dow(d)], duty: duty.key, dutyName: duty.name, dutyTa: duty.ta, slot: Number(r.slot) || 1,
-        Driver_ID: r.Driver_ID || '', Driver_Name: f ? f.name : String(r.Driver_Name || ''), Employee_ID: f ? f.empNo : String(r.Employee_ID || ''), Vehicle_No: String(r.Vehicle_No || ''),
+        Driver_ID: r.Driver_ID || '', Driver_Name: f ? f.name : String(r.Driver_Name || ''), Employee_ID: f ? f.empNo : String(r.Employee_ID || ''), Vehicle_No: String(r.Vehicle_No || '').trim() || (f ? f.lastVehicle : ''),
         priority: f ? priorityOf(f) : 3, reason: r.manual ? MANUAL : (r.reason || (f ? reasonOf(f) : '')), manual: Boolean(r.manual) };
     }).filter(Boolean).sort((x, y) => x.date.localeCompare(y.date) || DUTIES.findIndex((d) => d.key === x.duty) - DUTIES.findIndex((d) => d.key === y.duty) || x.slot - y.slot);
     return dress({ start, days, asOf, rows: clean, facts, priorityOf, off });
