@@ -113,7 +113,7 @@ export class OtmsServer extends DurableObject {
           source[k] = v;
         }
         if (!source.NODE_ENV) source.NODE_ENV = 'production';
-        const server = createWorkerServer(source);
+        const server = createWorkerServer(source, { store: this.ctx.storage }); // storage: daily backups
         this.server = server;
         server.warm().catch(() => {});
         await this.keepAwake();

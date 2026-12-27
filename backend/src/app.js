@@ -8,7 +8,7 @@ const { rateLimit } = require('express-rate-limit');
 const { requestId } = require('./middleware/requestId');
 const { compressReplies } = require('./middleware/compress');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
-const { authenticate } = require('./middleware/authenticate');
+const { authenticate, authorize } = require('./middleware/authenticate');
 const { healthRoutes } = require('./routes/health.routes');
 const { authRoutes } = require('./routes/auth.routes');
 const { rolesRoutes } = require('./routes/roles.routes');
@@ -49,6 +49,7 @@ const { rememberMethods } = require('./db/remember');
 const { createArchiveService } = require('./modules/storage/archive.service');
 const { createStorageService } = require('./modules/storage/storage.service');
 const { storageRoutes } = require('./modules/storage/storage.routes');
+const { createBackupService } = require('./modules/storage/backup.service');
 const { ARCHIVED } = require('./modules/storage/archive.service');
 const { createCombinedDb } = require('./db/combined');
 const { createDb } = require('./db');
@@ -62,7 +63,7 @@ const { anyDate } = require('./modules/expenses/expense.common');
  * `db` is passed in (not created here) so tests can supply a fake.
  */
 function createApp({
-  config, db, logger = defaultLogger, googleVerify, passwordParams, clock, reminderClient = null, archiveClient = null,
+  config, db, logger = defaultLogger, googleVerify, passwordParams, clock, reminderClient = null, archiveClient = null, store = null, health = null,
 }) {
   const verify = googleVerify !== undefined ? googleVerify : createGoogleVerifier({
     clientId: config.auth.googleClientId, allowedDomains: config.auth.googleAllowedDomains,
@@ -75,6 +76,11 @@ function createApp({
   app.disable('x-powered-by');
   app.set('trust proxy', 1); // Render puts one proxy in front of the app
   app.locals.db = db;
+  // System health (27 Dec 2026): how long each answer took (Cloudflare only; see services/health.service.js).
+  if (health) {
+    app.locals.health = health;
+    app.use((req, res, next) => { const t = Date.now(); res.on('finish', () => health.request(Date.now() - t, res.statusCode)); next(); });
+  }
 
   app.use(requestId());
   app.use(compressReplies());
@@ -218,10 +224,19 @@ function createApp({
     db.cache.clear = () => { clearMain(); archiveDb.cache.clear(); combined.results.clear(); };
   }
   app.locals.archive = archive;
-  app.use('/api/v1/storage', requireUser, storageRoutes({ service: createStorageService({ db, archiveClient, archive }), archive }));
+  // Daily backup (27 Dec 2026) – needs the server's own storage (Cloudflare Durable Object).
+  const backup = createBackupService({ client: db.client, store, clock, logger });
+  app.locals.backup = backup;
+  app.use('/api/v1/storage', requireUser, storageRoutes({ service: createStorageService({ db, archiveClient, archive }), archive, backup }));
   const documentSync = createDocumentSync({ db, source: reminderClient, clock: clock || (() => new Date()), logger });
   app.locals.documentSync = documentSync;
   app.use('/api/v1/documents', requireUser, documentsRoutes({ service: documentSync }));
+  // GET /api/v1/system/health – C&B only (storage:read): errors and speed of the last 24 hours, last backup / archive.
+  app.get('/api/v1/system/health', requireUser, authorize('storage:read'), async (req, res) => {
+    const base = health ? await health.summary() : { since: null, last24: null, recent: [], daily: null };
+    const backups = app.locals.backup && app.locals.backup.enabled ? await app.locals.backup.list() : [];
+    res.json({ data: { ...base, enabled: Boolean(health), backup: backups[0] || null, archive: archive.status().lastRun || null } });
+  });
 
   app.use(notFound());
   app.use(errorHandler({ logger }));

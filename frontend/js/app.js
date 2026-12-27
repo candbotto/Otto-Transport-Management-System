@@ -56,11 +56,27 @@ async function refreshApprovalBadge(force = false) {
   badge.hidden = !n;
 }
 
+/** C&B (Super Admin, C&B Admin): a red count on Storage when the server had errors in the last 24 hours (27 Dec 2026). */
+let healthAt = 0;
+async function refreshHealthBadge() {
+  if (!auth.can('storage:read') || Date.now() - healthAt < 120000) return;
+  healthAt = Date.now();
+  const link = document.querySelector('#nav .nav-btn[data-name="storage"]');
+  if (!link) return;
+  const d = await api.get('/api/v1/system/health').catch(() => null);
+  const n = d && d.last24 ? (d.last24.errors || 0) + (d.last24.limits || 0) + (d.daily && !d.daily.ok ? 1 : 0) : 0;
+  let badge = link.querySelector('.nav-badge');
+  if (!badge) { badge = h('span', { class: 'nav-badge', 'aria-label': 'problems in the last 24 hours' }); link.appendChild(badge); }
+  badge.textContent = n ? String(n) : '';
+  badge.hidden = !n;
+}
+
 function setActive({ name, title }) {
   $('page-title').textContent = title;
   document.title = `${title} · OTMS`;
   const top = String(name || '').split('/')[0];
   refreshApprovalBadge();
+  refreshHealthBadge();
   // The Otto logo, company name and C&B logo show on the Dashboard only.
   $('app-masthead').hidden = top !== 'dashboard';
   document.querySelectorAll('#nav .nav-btn').forEach((a) => {

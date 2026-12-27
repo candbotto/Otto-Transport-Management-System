@@ -2,6 +2,7 @@ import { h, mount, formatDate, formatNumber, formatDateTime } from '../core/dom.
 import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { tiles, toast } from './expense.parts.js';
+import { downloadXlsx } from '../core/xlsx.js';
 
 /**
  * Storage – C&B only (Super Admin and C&B Admin). How full the main and archive Google Sheets are, and the archive:
@@ -95,7 +96,10 @@ export async function render(outlet) {
     });
   }
 
+  const [healthCard, backups] = await Promise.all([healthSection(), backupsCard()]);
   mount(outlet,
+    healthCard,
+    backups,
     h('section', { class: 'card' },
       h('h2', {}, 'Storage'),
       h('p', { class: 'note' }, 'Google counts every cell of every tab (empty ones too) against a limit of 20 million cells per spreadsheet. Only C&B (Super Admin and C&B Admin) can see this page.'),
@@ -107,4 +111,73 @@ export async function render(outlet) {
       status.configured ? planTable(plan) : h('p', { class: 'status error' }, 'The archive sheet is not connected to the server yet (ARCHIVE_SPREADSHEET_ID).')),
     h('section', { class: 'card' }, h('h2', { class: 'sec-title' }, `Main sheet${main.title ? ` – ${main.title}` : ''}`), sheetTable(main)),
     h('section', { class: 'card' }, h('h2', { class: 'sec-title' }, `Archive sheet${archive && archive.title ? ` – ${archive.title}` : ''}`), sheetTable(archive, { archive: true })));
+}
+
+/**
+ * Daily backups (27 Dec 2026): every tab of the main sheet each night at 23:00 IST, kept 30 days in the server's own
+ * storage (apart from Google). Download a day as Excel – one sheet per tab, values exactly as stored.
+ */
+async function backupsCard() {
+  const r = await api.get('/api/v1/storage/backups').catch(() => ({ enabled: false, list: [] }));
+  const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+  const download = async (date, btn) => {
+    btn.disabled = true; const label = btn.textContent; btn.textContent = 'Preparing…';
+    try {
+      const b = await api.get(`/api/v1/storage/backups/${date}`);
+      const sheets = Object.entries(b.tabs).map(([name, rows]) => ({
+        name, title: `OTMS backup ${formatDate(date)} – ${name}`, meta: [`Taken ${formatDateTime(b.at)} · values exactly as stored in the sheet`],
+        head: rows[0] || [], rows: rows.slice(1), types: (rows[0] || []).map(() => 'text'),
+      }));
+      downloadXlsx(`OTMS backup ${date}.xlsx`, sheets, { title: `OTMS backup ${date}` });
+    } catch (err) { toast(err.message, 'bad'); } finally { btn.disabled = false; btn.textContent = label; }
+  };
+  const runBtn = auth.can('storage:manage') && r.enabled ? h('button', { class: 'btn primary', type: 'button' }, 'Back up now') : null;
+  if (runBtn) runBtn.addEventListener('click', async () => {
+    runBtn.disabled = true; runBtn.textContent = 'Backing up…';
+    try { const m = await api.post('/api/v1/storage/backups', {}); toast(`Backup done: ${m.tabs} tabs, ${formatNumber(m.rows)} rows`); window.dispatchEvent(new HashChangeEvent('hashchange')); } catch (err) { toast(err.message, 'bad'); runBtn.disabled = false; runBtn.textContent = 'Back up now'; }
+  });
+  const rows = r.list.map((m) => {
+    const btn = h('button', { class: 'btn small', type: 'button' }, 'Download Excel');
+    btn.addEventListener('click', () => download(m.date, btn));
+    return h('tr', {}, h('td', {}, h('b', {}, formatDate(m.date))), h('td', {}, formatDateTime(m.at)), h('td', { class: 'num' }, formatNumber(m.tabs)),
+      h('td', { class: 'num' }, formatNumber(m.rows)), h('td', { class: 'num' }, kb(m.bytes)), h('td', {}, m.trigger === 'manual' ? 'By hand' : 'Nightly'), h('td', { class: 'actions' }, btn));
+  });
+  const last = r.list[0];
+  return h('section', { class: 'card' },
+    h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Daily backups'), runBtn),
+    h('p', { class: 'note' }, r.enabled
+      ? `Every night at 23:00 the server copies every tab of the main sheet – exactly as stored, deleted rows too – and keeps the last ${r.keepDays} days in its own storage, apart from Google. Password and session data are never copied. Download a day as Excel to look at it or to put rows back.`
+      : 'Backups run on the live (Cloudflare) server.'),
+    last ? h('p', { class: 'status' }, `Last backup: ${formatDateTime(last.at)} – ${formatNumber(last.tabs)} tabs, ${formatNumber(last.rows)} rows.`) : (r.enabled ? h('p', { class: 'status warn' }, 'No backup yet – the first one runs tonight at 23:00, or press "Back up now".') : null),
+    rows.length ? h('div', { class: 'tbl-wrap' }, h('table', { class: 'list-cards' },
+      h('thead', {}, h('tr', {}, ['Day', 'Taken', 'Tabs', 'Rows', 'Size', 'How', ''].map((x, i) => h('th', { class: [2, 3, 4].includes(i) ? 'num' : null }, x)))),
+      h('tbody', {}, rows))) : null);
+}
+
+/** System health (27 Dec 2026): errors, Google limits and speed of the last 24 hours, the daily check, last backup. */
+async function healthSection() {
+  const d = await api.get('/api/v1/system/health').catch(() => null);
+  if (!d || !d.enabled) return h('section', { class: 'card' }, h('h2', { class: 'sec-title' }, 'System health'), h('p', { class: 'note' }, 'Shown on the live (Cloudflare) server.'));
+  const l = d.last24 || {};
+  const sec = (ms) => (ms === null || ms === undefined ? '—' : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+  const problems = (l.errors || 0) + (l.limits || 0);
+  const backupAge = d.backup ? (Date.now() - Date.parse(d.backup.at)) / 3600000 : null;
+  const top = h('div', { class: 'tiles' });
+  tiles(top, [
+    ['Status', problems ? `${problems} problem${problems === 1 ? '' : 's'}` : 'All OK', problems ? 'in the last 24 hours – see below' : 'no errors in the last 24 hours'],
+    ['Speed', sec(l.p50), `half the answers within this · 95% within ${sec(l.p95)}`],
+    ['Requests (24 h)', formatNumber(l.requests || 0), `${formatNumber(l.slow || 0)} slower than 1.5 s`],
+    ['Google limit hits', formatNumber(l.limits || 0), 'Sheets read/write limit per minute'],
+    ['Last backup', d.backup ? formatDateTime(d.backup.at) : 'None yet', backupAge !== null && backupAge > 26 ? 'More than a day old!' : d.backup ? `${formatNumber(d.backup.rows)} rows` : 'First one tonight at 23:00'],
+  ]);
+  const daily = d.daily ? h('p', { class: `status${d.daily.ok ? '' : ' error'}` }, h('b', {}, `Daily check ${formatDate(d.daily.date)}: `), d.daily.ok ? 'all OK.' : d.daily.issues.join(' · ')) : null;
+  const list = d.recent.length
+    ? h('div', { class: 'tbl-wrap' }, h('table', { class: 'list-cards' },
+      h('thead', {}, h('tr', {}, ['When', 'What', 'Where', 'Details'].map((x) => h('th', {}, x)))),
+      h('tbody', {}, d.recent.map((e) => h('tr', {}, h('td', { class: 'nowrap' }, formatDateTime(e.at)), h('td', {}, h('span', { class: `pill ${e.level === 'error' ? 'bad' : 'warn'}` }, e.what)),
+        h('td', {}, [e.method, e.path].filter(Boolean).join(' ') || '—'), h('td', {}, e.detail || '—'))))))
+    : h('p', { class: 'note' }, '✓ No errors in the last 24 hours.');
+  return h('section', { class: 'card' }, h('h2', { class: 'sec-title' }, 'System health'),
+    h('p', { class: 'note' }, `The server records every error, every time Google's limit is reached and how long each answer takes. A check runs every morning at 09:00. Running since ${formatDateTime(d.since)}.`),
+    top, daily, h('h2', { class: 'sec-title' }, 'Errors in the last 24 hours'), list);
 }

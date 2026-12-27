@@ -580,3 +580,11 @@ tabs give a Summary sheet (the boxes) plus one sheet per table; lists, masters a
 period on top, orange bold header row (frozen, with filters), auto column widths, numbers and dates as real values in
 Indian format (₹1,23,456.00, 28-Dec-2026), IDs / account / phone / licence numbers kept as text, bold total row; payment
 sheets (cleaning, food) list the month's bill approvals under the table. Prints from Excel fit the page width.
+
+### 27 Dec 2026 – backups and system health (no sheet changes)
+- Daily backup at 23:00 IST of every main-sheet tab (values as stored, deleted rows too; never the auth sheet's
+  password or session data), gzip in the Durable Object's storage, newest 30 days kept. Storage page: list, "Back up
+  now", download a day as Excel (one sheet per tab). API: GET/POST /api/v1/storage/backups, GET /backups/:date.
+- System health: every error and important warning (Google limits, failed background writes, backup/sync failures)
+  and the time of each answer are recorded per hour for 24 hours (kept across restarts); daily check at 09:00 IST.
+  Storage page panel + red count on the Storage menu. API: GET /api/v1/system/health (C&B only).

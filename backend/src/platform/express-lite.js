@@ -141,8 +141,13 @@ async function toNodeLike(request, { ip = '' } = {}) {
   const out = { status: 200, headers: new Headers(), cookies: [], body: null, done: false };
   let resolveDone;
   const finished = new Promise((r) => { resolveDone = r; });
+  // res.on('finish', fn) as in Node (27 Dec 2026: the System health panel times each answer).
+  const onFinish = [];
+  finished.then(() => { for (const fn of onFinish) { try { fn(); } catch { /* a listener must not break the answer */ } } });
   const res = {
     locals: {},
+    on(event, fn) { if (event === 'finish' || event === 'close') onFinish.push(fn); return res; },
+    once(event, fn) { return res.on(event, fn); },
     get statusCode() { return out.status; },
     set statusCode(v) { out.status = v; },
     get headersSent() { return out.done; },

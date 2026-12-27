@@ -20,9 +20,16 @@ function redact(value, depth = 0) {
   return out;
 }
 
+// Listeners for warnings and errors (27 Dec 2026: the System health panel counts them). Never throw from here.
+const listeners = new Set();
+function onProblem(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+
 function createLogger({ level = process.env.LOG_LEVEL || 'info', write = (line) => process.stdout.write(line + '\n') } = {}) {
   const min = LEVELS[level] ?? LEVELS.info;
   const log = (lvl, msg, meta) => {
+    if (LEVELS[lvl] >= LEVELS.warn && listeners.size) {
+      for (const fn of listeners) { try { fn(lvl, msg, redact(meta || {})); } catch { /* a listener must not break logging */ } }
+    }
     if (LEVELS[lvl] < min) return;
     write(JSON.stringify({ time: new Date().toISOString(), level: lvl, msg, ...redact(meta || {}) }));
   };
@@ -36,4 +43,4 @@ function createLogger({ level = process.env.LOG_LEVEL || 'info', write = (line) 
 
 const logger = createLogger();
 
-module.exports = { logger, createLogger, redact };
+module.exports = { logger, createLogger, redact, onProblem };

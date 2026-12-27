@@ -12,7 +12,8 @@ const { loadEnv } = require('./config/env');
 const { createSheetsClient } = require('./db/sheetsClient');
 const { createDb } = require('./db');
 const { createApp } = require('./app');
-const { logger } = require('./utils/logger');
+const { logger, onProblem } = require('./utils/logger');
+const { createHealth } = require('./services/health.service');
 const { toIstIso, toIstDate } = require('./utils/dates');
 const { google } = require('./platform/google-lite');
 const { handleFetch } = require('./platform/express-lite');
@@ -21,7 +22,7 @@ const SMALL = ['vehicles', 'drivers', 'routes', 'vendors', 'fuelCards', 'otSlabs
 const ARCHIVE_EVERY_MS = 3 * 60 * 60 * 1000;
 const BIG = ['trips', 'cleaning', 'overtime', 'fuel', 'food', 'maintenance', 'fastag'];
 
-function createWorkerServer(envSource, { makeClient } = {}) {
+function createWorkerServer(envSource, { makeClient, store = null } = {}) {
   const config = loadEnv(envSource);
   const { spreadsheetId, authSpreadsheetId, reminderSheetId, archiveSheetId, clientEmail, privateKey } = config.sheets;
   const mk = makeClient || ((id) => createSheetsClient({ spreadsheetId: id, clientEmail, privateKey, google }));
@@ -30,7 +31,10 @@ function createWorkerServer(envSource, { makeClient } = {}) {
   const reminderClient = reminderSheetId ? mk(reminderSheetId) : null;
   const archiveClient = archiveSheetId ? mk(archiveSheetId) : null;
   const db = createDb({ client, authClient, cacheTtlMs: config.cacheTtlMs, fastWrites: true });
-  const app = createApp({ config, db, logger, reminderClient, archiveClient });
+  // System health (27 Dec 2026): every warning and error logged anywhere is counted; answers are timed.
+  const health = createHealth({ store });
+  onProblem((level, msg, meta) => health.record(level, msg, meta));
+  const app = createApp({ config, db, logger, reminderClient, archiveClient, store, health });
   logger.info('server.started', { platform: 'cloudflare', env: config.nodeEnv, serviceAccount: clientEmail });
 
   let warming = null;
@@ -81,6 +85,17 @@ function createWorkerServer(envSource, { makeClient } = {}) {
     if (reminderClient && hour >= 6 && next.syncDate !== today) {
       out.reminderSync = await app.locals.documentSync.run({ trigger: 'schedule' }).then((r) => r.ok).catch(() => false);
       if (out.reminderSync) next.syncDate = today;
+    }
+    // Daily health check from 09:00 IST (27 Dec 2026): "all OK" or the problems, shown on the Storage page.
+    if (hour >= 9 && next.healthDate !== today) {
+      const last = app.locals.backup && app.locals.backup.enabled ? (await app.locals.backup.list())[0] : null;
+      out.health = await health.check({ lastBackupAt: last ? last.at : null }).then((d) => (d.ok ? 'all OK' : d.issues.join('; '))).catch((err) => err.message);
+      next.healthDate = today;
+    }
+    // Daily backup from 23:00 IST (27 Dec 2026), once a day.
+    if (app.locals.backup && app.locals.backup.enabled && hour >= 23 && next.backupDate !== today) {
+      out.backup = await app.locals.backup.run({ trigger: 'schedule' }).then((m) => `${m.tabs} tabs, ${m.rows} rows`).catch((err) => { logger.error('backup.failed', { error: err }); return `failed: ${err.message}`; });
+      if (!String(out.backup).startsWith('failed')) next.backupDate = today;
     }
     if (archiveClient && !(next.archiveAt > now.getTime() - ARCHIVE_EVERY_MS)) {
       out.archive = await app.locals.archive.autoRun().then((r) => (r ? r.moved : 0)).catch((err) => err.message);
