@@ -270,20 +270,28 @@ function createDutyService({ db, clock = () => new Date() }) {
     const end = addDays(start, 6);
     const days = [0, 1, 2, 3, 4, 5].map((i) => addDays(start, i));
     const repo = db.repo('duties');
-    const old = (await repo.findAll()).filter((r) => { const d = anyDate(r.Duty_Date); return d && d >= start && d <= end; });
-    for (const r of old) await repo.softDelete(r.Duty_ID, { ...ctx, expectedVersion: Number(r.Version) || 1 });
-    let n = 0;
+    // A week that is sent for approval (or approved) cannot be changed – same check as a single entry.
+    await repo._assertOpen(start);
+    // 27 Dec 2026: written in bulk – one write to retire the old rows and one append for the new ones (40 rows one by one
+    // went over the Cloudflare and Google Sheets request limits).
+    const records = [];
     for (const r of rows) {
       const d = anyDate(r.date); const duty = dutyOf(r.duty || r.dutyName);
       if (!d || d < start || d > end || !duty) continue;
-      await repo.insert({ Duty_Date: d, Duty: duty.name, Slot: Number(r.slot) || 1, Driver_ID: r.Driver_ID || '', Driver_Name: String(r.Driver_Name || '').slice(0, 80), Vehicle_No: String(r.Vehicle_No || '').slice(0, 20),
-        Priority: `P${Number(r.priority) || 3}`, Reason: String(r.reason || '').slice(0, 120), Remarks: r.manual ? MANUAL : '' }, ctx);
-      n += 1;
+      records.push({ Duty_Date: d, Duty: duty.name, Slot: Number(r.slot) || 1, Driver_ID: r.Driver_ID || '', Driver_Name: String(r.Driver_Name || '').slice(0, 80), Vehicle_No: String(r.Vehicle_No || '').slice(0, 20),
+        Priority: `P${Number(r.priority) || 3}`, Reason: String(r.reason || '').slice(0, 120), Remarks: r.manual ? MANUAL : '' });
     }
+    if (!records.length) throw new ValidationError('Nothing to save');
+    const n = records.length;
     const names = new Map((await db.repo('drivers').findAll()).map((x) => [key(x.Driver_ID), x.Driver_Name]));
     for (const l of leaveList(leaveSet(leaves, days))) {
-      await repo.insert({ Duty_Date: l.date, Duty: 'LEAVE', Slot: 0, Driver_ID: l.Driver_ID, Driver_Name: names.get(key(l.Driver_ID)) || '', Vehicle_No: '', Priority: '', Reason: 'Leave', Remarks: MANUAL }, ctx);
+      records.push({ Duty_Date: l.date, Duty: 'LEAVE', Slot: 0, Driver_ID: l.Driver_ID, Driver_Name: names.get(key(l.Driver_ID)) || '', Vehicle_No: '', Priority: '', Reason: 'Leave', Remarks: MANUAL });
     }
+    const inWeek = (r) => { const d = anyDate(r.Duty_Date); return d && d >= start && d <= end; };
+    const res = await repo.bulkPatch(async (active) => new Map(active.filter(inWeek).map((r) => [String(r.Duty_ID).trim(), { Is_Deleted: true }])),
+      { ...ctx, auditNote: { duty_plan_replaced: start } });
+    const old = { length: res.changed || 0 };
+    await repo.bulkInsert(async () => ({ records }), { ...ctx, auditNote: { duty_plan_saved: start, duties: n } });
     return { week: start, saved: n, replaced: old.length };
   }
 

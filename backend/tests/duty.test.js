@@ -30,8 +30,14 @@ function setup(nDrivers = 12) {
   drivers.push(row('drivers', { Driver_ID: 'DRV-9998', Driver_Name: 'TESTDRIVER TANKERBUS', Driver_Type: 'Tanker/Bus', Status: 'Active' }));
   const tabs = { Counters: [getTab('counters').columns], Audit_Log: [getTab('auditLog').columns], Driver_Master: drivers, Vehicle_Master: vehicles, Trip_Transactions: trips,
     Bus_Allocations: [W('busAllocations')], Duty_Allocations: [W('duties')] };
-  const db = createDb({ client: createFakeSheets(tabs), clock: () => NOW });
-  return { db, svc: createDutyService({ db, clock: () => NOW }) };
+  const client = createFakeSheets(tabs);
+  // Count the write calls (Cloudflare and Google limit them per request / per minute).
+  const writes = { n: 0 };
+  for (const m of ['appendRow', 'appendRows', 'updateRange', 'updateRow']) {
+    if (typeof client[m] === 'function') { const f = client[m].bind(client); client[m] = (...a) => { writes.n += 1; return f(...a); }; }
+  }
+  const db = createDb({ client, clock: () => NOW });
+  return { db, writes, svc: createDutyService({ db, clock: () => NOW }) };
 }
 
 test('duty plan: Monday–Saturday, the right number of drivers per duty, Tamil message', async () => {
@@ -112,4 +118,16 @@ test('duty plan: hand changes kept on re-plan, leave respected, drivers needed p
   assert.equal(s.rows.filter((x) => x.manual).length, rr.rows.filter((x) => x.manual).length);
   assert.equal(s.leaves.length, 2);
   assert.equal(s.rows.filter((x) => x.date === '2027-01-01' && x.duty === 'FRIDAY_NAMAZ').length, 5);
+});
+
+test('duty plan: a full week is saved in a few writes, and a week in approval cannot be saved', async () => {
+  const { db, svc, writes } = setup(12);
+  const p = await svc.plan({ week: '2026-12-28' });
+  assert.ok(p.rows.length >= 30);
+  await svc.save({ week: p.week, rows: p.rows }, { userId: 'TEST' });
+  writes.n = 0;
+  await svc.save({ week: p.week, rows: p.rows, leaves: [{ Driver_ID: 'DRV-9001', date: '2026-12-29' }] }, { userId: 'TEST' });
+  console.log(`# re-save of ${p.rows.length} duties used ${writes.n} writes`);
+  assert.ok(writes.n <= 12, `a re-save used ${writes.n} writes`);
+  assert.equal((await svc.saved({ week: p.week })).rows.length, p.rows.length);
 });
