@@ -1,0 +1,99 @@
+'use strict';
+/**
+ * Screen tests (27 Dec 2026). Needs server.js running. Signs in as each role, opens every screen that role has,
+ * and fails on a script error, an error box, a page that scrolls sideways on a phone, or a broken approval flow.
+ * Run:  node e2e/server.js &  then  node e2e/smoke.js
+ */
+let chromium;
+try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require('/opt/npm-tools/node_modules/playwright')); }
+
+const SITE = 'http://localhost:5500/index.html';
+const PASSWORD = 'Test-pass-123'; // fake users of the in-memory test server only
+const ROUTES = {
+  op: ['dashboard', 'daily/trips', 'daily/fuel', 'daily/fastag', 'daily/maintenance', 'daily/food', 'daily/cleaning', 'daily/overtime', 'daily/other', 'bills/status', 'bills/food', 'bills/cleaning-amount', 'planning/duty-plan', 'planning/bus-allocation', 'masters/vehicles', 'masters/drivers'],
+  l1: ['dashboard', 'approvals/bills', 'approvals/overtime', 'approvals/maintenance', 'reports/mis'],
+  l3: ['dashboard', 'approvals/bills'],
+  ad: ['dashboard', 'reports/mis', 'reports/costs', 'reports/fuel', 'reports/overtime', 'reports/drivers', 'reports/alerts', 'reports/accidents', 'bills/status', 'bills/overtime', 'bills/tyres', 'admin/users', 'admin/audit', 'admin/locks', 'admin/cleanup'],
+  sa: ['admin/storage', 'admin/users'],
+};
+const failures = [];
+const fail = (who, where, what) => { failures.push(`${who} · ${where}: ${what}`); console.log(`  ✗ ${where}: ${what}`); };
+
+async function signIn(browser, user, viewport = { width: 1366, height: 900 }, mobile = false) {
+  const ctx = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(SITE);
+  await page.fill('input[autocomplete="username"], input[name="username"]', user);
+  await page.fill('input[type="password"]', PASSWORD);
+  await page.click('button:has-text("Sign in")');
+  await page.waitForSelector('.tiles', { timeout: 20000 });
+  return { ctx, page, errors };
+}
+
+async function visit(page, errors, who, route) {
+  const before = errors.length;
+  const t0 = Date.now();
+  await page.goto(`${SITE}#/${route}`);
+  await page.waitForFunction(() => !document.querySelector('main .note') || !/^Loading/.test(document.querySelector('main .note').textContent), null, { timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(600);
+  const ms = Date.now() - t0;
+  const state = await page.evaluate(() => {
+    const err = [...document.querySelectorAll('main .status.error, main [role=alert].error')].filter((x) => x.offsetParent && x.textContent.trim()).map((x) => x.textContent.trim().slice(0, 120));
+    return { err, sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth, title: document.getElementById('page-title').textContent };
+  });
+  if (errors.length > before) fail(who, route, `script error: ${errors.slice(before).join(' | ')}`);
+  if (state.err.length) fail(who, route, `error shown: ${state.err.join(' | ')}`);
+  if (state.sideways > 2) fail(who, route, `page scrolls sideways by ${state.sideways}px`);
+  if (/not allowed|no access/i.test(state.title)) fail(who, route, 'screen not allowed for this role');
+  console.log(`  ${state.err.length || errors.length > before ? '✗' : '✓'} ${route} (${ms} ms)`);
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  for (const [who, routes] of Object.entries(ROUTES)) {
+    console.log(`${who}:`);
+    const { ctx, page, errors } = await signIn(browser, who);
+    for (const r of routes) await visit(page, errors, who, r);
+    await ctx.close();
+  }
+
+  console.log('phone (390 px):');
+  {
+    const { ctx, page, errors } = await signIn(browser, 'ad', { width: 390, height: 844 }, true);
+    for (const r of ['dashboard', 'daily/trips', 'bills/food', 'reports/fuel', 'planning/duty-plan', 'admin/cleanup']) await visit(page, errors, 'ad-phone', r);
+    await ctx.close();
+  }
+
+  console.log('approval flow: data entry sends the fuel bill, the three approvers approve it in turn:');
+  {
+    const month = (() => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); })();
+    const { ctx, page } = await signIn(browser, 'op');
+    const sent = await page.evaluate(async (m) => { const { api } = await import('./js/core/api.js'); return api.post('/api/v1/bills/send', { module: 'fuel', month: m }).then((x) => x.stage, (e) => `ERR ${e.message}`); }, month);
+    if (sent !== 'L1') fail('op', 'send bill', `expected L1, got ${sent}`); else console.log('  ✓ sent');
+    await ctx.close();
+    for (const who of ['l1', 'l2', 'l3']) {
+      const s = await signIn(browser, who);
+      await s.page.waitForTimeout(1200);
+      const bell = await s.page.$eval('#bell-count', (x) => (x.hidden ? '0' : x.textContent));
+      if (bell !== '1') fail(who, 'bell', `expected 1 new, got ${bell}`);
+      await s.page.click('#bell-btn');
+      await s.page.click('.bell-list li a');
+      await s.page.waitForSelector('.bill-card', { timeout: 15000 });
+      await s.page.locator('.bill-actions button.primary').click();
+      await s.page.locator('dialog[open] button[type=submit]').click();
+      await s.page.waitForTimeout(1500);
+      console.log(`  ✓ ${who} approved (bell showed ${bell})`);
+      await s.ctx.close();
+    }
+    const s = await signIn(browser, 'op');
+    const stage = await s.page.evaluate(async (m) => { const { api } = await import('./js/core/api.js'); return (await api.get(`/api/v1/bills/fuel/${m}`)).stage; }, month);
+    if (stage !== 'Approved') fail('op', 'approval flow', `expected Approved, got ${stage}`); else console.log('  ✓ fully approved, fuel month locked');
+    await s.ctx.close();
+  }
+
+  await browser.close();
+  if (failures.length) { console.log(`\n${failures.length} problem(s):\n${failures.join('\n')}`); process.exit(1); }
+  console.log('\nAll screens OK.');
+})().catch((e) => { console.error('FAILED:', e.message); process.exit(1); });

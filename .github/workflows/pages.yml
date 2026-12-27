@@ -50,3 +50,15 @@ jobs:
           git add -A
           git commit -q -m "Publish frontend from ${GITHUB_SHA::7}"
           git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+      - name: Live check after publish
+        run: |
+          # 27 Dec 2026: wait until GitHub Pages serves this version, then check the page and its script load.
+          V="${GITHUB_SHA::7}"
+          SITE=https://candbotto.github.io/Otto-Transport-Management-System
+          for i in $(seq 1 30); do
+            if curl -fsS "$SITE/index.html?nocache=$i$V" | grep -q "js-$V/app.js"; then
+              curl -fsS -o /dev/null "$SITE/js-$V/app.js" && curl -fsS -o /dev/null "$SITE/assets/css/app.css" && { echo "Site serves $V."; exit 0; }
+            fi
+            sleep 10
+          done
+          echo "::error::GitHub Pages did not serve version $V within 5 minutes"; exit 1

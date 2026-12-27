@@ -47,3 +47,29 @@ jobs:
 
       - name: Dependency audit (high and critical)
         run: npm audit --omit=dev --audit-level=high
+
+  # Screen tests (27 Dec 2026): the real backend on fake in-memory data + the frontend, opened in Chromium as each
+  # role (data entry, managers, Factory Head, admin, super admin, a phone). Fails on a script error, an error box,
+  # sideways scrolling on a phone, or a broken bill approval flow. No Google account or secret is used.
+  screens:
+    runs-on: ubuntu-latest
+    needs: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install backend packages and Chromium
+        run: |
+          (cd backend && npm install --no-audit --no-fund)
+          cd e2e && npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1 && npx playwright install --with-deps chromium
+      - name: Start the test server (fake data)
+        run: |
+          node e2e/server.js > /tmp/e2e-server.log 2>&1 &
+          for i in $(seq 1 30); do grep -q ready /tmp/e2e-server.log && break; sleep 1; done
+          cat /tmp/e2e-server.log
+      - name: Screen tests
+        run: cd e2e && node smoke.js
+      - name: Server log (on failure)
+        if: failure()
+        run: cat /tmp/e2e-server.log

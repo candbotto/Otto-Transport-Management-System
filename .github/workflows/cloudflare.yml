@@ -49,10 +49,20 @@ jobs:
       - name: Deploy
         if: steps.gate.outputs.go == 'yes'
         run: npx --yes wrangler@4 deploy --config dist/wrangler.json
-      - name: Health check
+      - name: Live check after deploy
         if: steps.gate.outputs.go == 'yes'
         run: |
+          # 27 Dec 2026: the deploy fails if the live backend does not answer properly within a minute.
+          API=https://otms-backend.candb-otms.workers.dev
+          ok=no
           for i in 1 2 3 4 5 6; do
-            if curl -fsS "https://otms-backend.candb-otms.workers.dev/api/v1/health"; then exit 0; fi; sleep 10
+            if curl -fsS "$API/api/v1/health" | grep -q '"ok"'; then ok=yes; break; fi; sleep 10
           done
-          echo "::warning::Health check did not answer yet (the Google key secret may not be set)."
+          [ "$ok" = yes ] || { echo "::error::Health check did not answer 'ok'"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$API/api/v1/trips")
+          [ "$code" = 401 ] || { echo "::error::A protected list answered $code without sign-in (expected 401)"; exit 1; }
+          cors=$(curl -s -D - -o /dev/null -H 'Origin: https://candbotto.github.io' "$API/api/v1/health" | tr -d '\r' | grep -i '^access-control-allow-origin:' || true)
+          echo "$cors" | grep -q 'candbotto.github.io' || { echo "::error::The website is not allowed (CORS) – sign-in would fail"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://evil.example.com' "$API/api/v1/health")
+          [ "$code" = 403 ] || { echo "::error::Another website was not refused (answered $code)"; exit 1; }
+          echo "Live backend OK: health, sign-in protection, CORS."
