@@ -113,3 +113,17 @@ test('cleaning: daily sheet lists that day\'s trips and saves many checks at onc
   assert.equal((await svc.day('2026-11-02')).entered, 2);
   assert.deepEqual(await svc.suggest({ date: '2026-11-02', vehicle: 'VEH-9001' }), { Driver_ID: 'DRV-9001', Driver_Name: 'TESTDRIVER ONE', Route_ID: 'RTE-9001', Route_Name: 'TEST ROUTE MORNING' });
 });
+
+test('cleaning: checks saved with a name only get Emp Id and bank account from the Driver Master', () => {
+  const drivers = [{ Driver_ID: 'DRV-9001', Employee_ID: '9001', Driver_Name: 'S TESTRAJA', Bank_Acc_No: '50100001' }];
+  const checks = [
+    { Cleaning_Date: '2026-11-02', Driver_ID: '', Driver_Name: 'TESTRAJA S', ...ok },
+    { Cleaning_Date: '2026-11-03', Driver_ID: '', Driver_Name: 'TESTRAJA.S', ...ok },
+    { Cleaning_Date: '2026-11-03', Driver_ID: '', Driver_Name: 'TESTNEWMAN', ...ok },
+  ];
+  const { rows } = monthlySummary('2026-11', checks, { workingDays: 25, fixedAmount: 2500, drivers });
+  const raja = rows.find((r) => r.Driver_ID === 'DRV-9001');
+  assert.deepEqual([raja.Employee_ID, raja.Bank_Acc_No, raja.In_Master, raja.Days_Checked, raja.Driver_Name], ['9001', '50100001', true, 2, 'S TESTRAJA']);
+  const other = rows.find((r) => r.Driver_Name === 'TESTNEWMAN');
+  assert.deepEqual([other.Employee_ID, other.Bank_Acc_No, other.In_Master], ['', '', false]);
+});

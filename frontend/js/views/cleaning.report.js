@@ -61,7 +61,7 @@ export async function renderCleaningAmount(outlet) {
     const t = r.totals;
     const body = r.rows.length ? r.rows.map((d) => h('tr', {},
       h('td', {}, h('b', {}, d.Driver_Name)),
-      h('td', {}, d.Employee_ID || h('span', { class: 's' }, '—')),
+      h('td', {}, d.Employee_ID || h('span', { class: 's status-red', title: 'Name not found in Masters › Drivers – add the driver or correct the name in the checks' }, 'Not in Driver Master')),
       h('td', { class: 'num' }, formatNumber(d.Days_Checked)),
       h('td', { class: 'num' }, formatNumber(d.Cleaning_OK_Days)),
       h('td', { class: 'num' }, formatNumber(d.Alcohol_OK_Days)),
@@ -113,7 +113,7 @@ export async function renderCleaningAmount(outlet) {
   function downloadReport() {
     const r = report;
     const rows = r.rows.map((d, i) => ({
-      'S.No': i + 1, Month: longMonth(r.month), 'Driver ID': d.Driver_ID, 'Emp No': d.Employee_ID, 'Driver Name': d.Driver_Name,
+      'S.No': i + 1, Month: longMonth(r.month), 'Driver ID': d.Driver_ID, 'Emp No': d.Employee_ID || 'Not in Driver Master', 'Driver Name': d.Driver_Name, 'Bank Acc No': d.Bank_Acc_No || '',
       'Days Checked': d.Days_Checked, 'Cleaning OK': d.Cleaning_OK_Days, 'Alcohol OK': d.Alcohol_OK_Days, 'Uniform OK': d.Uniform_OK_Days,
       'Eligible Days': d.Eligible_Days, 'Not Eligible Days': d.Not_Eligible_Days, 'Not Eligible Dates': d.Not_Eligible_Dates.map(formatDate).join('; '),
       'Working Days': r.workingDays ?? 'Not entered', 'Fixed Amount': r.fixedAmount, 'Daily Rate': r.dailyRate ?? '', 'Cleaning Amount': r.workingDays ? d.Payable_Amount : '',
@@ -126,17 +126,18 @@ export async function renderCleaningAmount(outlet) {
   // Uniform OK | Eligible Days | Total Amount, then the acknowledgement block.
   async function printReport() {
     const r = report;
-    const drivers = await api.get('/api/v1/drivers').catch(() => []);
-    const bank = new Map(drivers.map((d) => [d.Driver_ID, d.Bank_Acc_No || '']));
+    // Emp Id and bank account come with the report, matched to Masters › Drivers by ID or exact name (27 Dec 2026).
+    const missing = r.rows.filter((d) => !d.In_Master);
     await printTable({
       title: 'Driver Cleaning Amount', landscape: true, file: `OTMS Cleaning Amount ${longMonth(r.month)}`,
       info: [['Month', longMonth(r.month)], ['Working days', r.workingDays ?? 'not entered'], ['Fixed amount', rupees(r.fixedAmount)], ['Daily rate', rupees(r.dailyRate)]],
       head: [['S.No', true], ['Emp Id'], ['Driver Name'], ['Bank Acc No'], ['Days Checked', true], ['Cleaning OK', true], ['Alcohol OK', true], ['Uniform OK', true], ['Eligible Days', true], ['Total Amount', true]],
-      rows: r.rows.map((d, i) => [String(i + 1), d.Employee_ID || '', d.Driver_Name, bank.get(d.Driver_ID) || '',
+      rows: r.rows.map((d, i) => [String(i + 1), d.Employee_ID || '—', d.Driver_Name, d.In_Master ? (d.Bank_Acc_No || 'Not in master') : 'Not in Driver Master',
         formatNumber(d.Days_Checked), formatNumber(d.Cleaning_OK_Days), formatNumber(d.Alcohol_OK_Days), formatNumber(d.Uniform_OK_Days), formatNumber(d.Eligible_Days),
         r.workingDays ? money(d.Payable_Amount) : '—']),
       total: ['', '', `Total – ${formatNumber(r.rows.length)} drivers`, '', formatNumber(r.totals.checks), '', '', '', formatNumber(r.totals.eligibleDays), r.workingDays ? money(r.totals.payable) : '—'],
-      notes: [`A day is eligible only when Cleaning, Alcohol check and Uniform are all OK. Total amount = ${rupees(r.fixedAmount)} ÷ ${r.workingDays ?? '—'} working days × eligible days (rounded to the rupee).`],
+      notes: [`A day is eligible only when Cleaning, Alcohol check and Uniform are all OK. Total amount = ${rupees(r.fixedAmount)} ÷ ${r.workingDays ?? '—'} working days × eligible days (rounded to the rupee).`,
+        ...(missing.length ? [`${formatNumber(missing.length)} name${missing.length === 1 ? '' : 's'} not found in the Driver Master (${missing.map((d) => d.Driver_Name).join(', ')}) – add them in Masters › Drivers or correct the name, then print again.`] : [])],
     });
   }
 

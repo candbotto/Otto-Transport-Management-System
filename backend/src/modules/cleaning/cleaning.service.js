@@ -1,5 +1,7 @@
 'use strict';
 
+const { createDriverMatcher, signature } = require('../../utils/driverMatch');
+
 const { toIstDate, toIstIso } = require('../../utils/dates');
 const { quoteTab } = require('../../db/a1');
 const { sanitizeCell } = require('../../db/sanitize');
@@ -39,7 +41,7 @@ function statusOf(v) {
 const isOk = (v) => statusOf(v) === 'OK';
 const eligibleOf = (r) => CHECKS.every((c) => isOk(r[c]));
 /** The driver a check belongs to: the master ID when known, else the name without spaces, dots or case. */
-const driverKey = (r) => collapse(r.Driver_ID).toUpperCase() || `NAME:${letters(r.Driver_Name)}`;
+const driverKey = (r) => collapse(r.Driver_ID).toUpperCase() || `NAME:${signature(r.Driver_Name)}`;
 const dupKey = (r) => `${anyDate(r.Cleaning_Date) || ''}|${driverKey(r)}`;
 const daysInMonth = (month) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
 
@@ -62,7 +64,8 @@ class DuplicateCleaningError extends AppError {
 
 /** Works out one month's payout from the checks of that month. */
 function monthlySummary(month, checks, { workingDays, fixedAmount, drivers = [] }) {
-  const master = new Map(drivers.map((d) => [collapse(d.Driver_ID).toUpperCase(), d]));
+  // Checks saved with a name only still get their Emp Id and bank account: strict name match to the Driver Master.
+  const match = createDriverMatcher(drivers);
   const fixed = Number.isFinite(fixedAmount) ? fixedAmount : DEFAULT_FIXED_AMOUNT;
   const rate = workingDays > 0 ? fixed / workingDays : 0;
   const groups = new Map();
@@ -75,8 +78,8 @@ function monthlySummary(month, checks, { workingDays, fixedAmount, drivers = [] 
   }
   const rows = [...groups.values()].map((g) => {
     const days = [...g.days.values()];
-    const id = collapse(g.r.Driver_ID).toUpperCase();
-    const m = master.get(id);
+    const m = match(g.r.Driver_ID, [...g.names.entries()].sort((a, b) => b[1] - a[1])[0][0]);
+    const id = m ? collapse(m.Driver_ID).toUpperCase() : collapse(g.r.Driver_ID).toUpperCase();
     const eligibleDays = days.filter(eligibleOf).length;
     const paidDays = workingDays > 0 ? Math.min(eligibleDays, workingDays) : 0;
     const failed = days.filter((d) => !eligibleOf(d)).map((d) => anyDate(d.Cleaning_Date)).sort();
@@ -84,6 +87,8 @@ function monthlySummary(month, checks, { workingDays, fixedAmount, drivers = [] 
       Month: month,
       Driver_ID: id,
       Employee_ID: m ? collapse(m.Employee_ID) : '',
+      Bank_Acc_No: m ? collapse(m.Bank_Acc_No) : '',
+      In_Master: Boolean(m),
       Driver_Name: m ? m.Driver_Name : [...g.names.entries()].sort((a, b) => b[1] - a[1])[0][0],
       Days_Checked: days.length,
       Cleaning_OK_Days: days.filter((d) => isOk(d.Cleaning_Status)).length,
