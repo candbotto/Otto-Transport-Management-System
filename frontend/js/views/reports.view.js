@@ -60,8 +60,16 @@ export function periodScreen(outlet, opts) {
   }
   // PDF and one-file download of every table, on every report tab.
   const period = () => `${formatDate(state.from)} – ${formatDate(state.to)}`;
-  const out = h('div', { class: 'tbl-tools report-out' }, h('span', { class: 'grow' }),
-    ...reportButtons(() => body, () => ({ title: name, period: period(), file: `${name}-${state.from}-to-${state.to}`, ack: !!opts.ack })));
+  const buttons = reportButtons(() => body, () => ({ title: name, period: period(), file: `${name}-${state.from}-to-${state.to}`, ack: !!opts.ack }));
+  // A tab can put its own print in place of the plain PDF (Food allowance: the payment sheet, 27 Dec 2026).
+  if (opts.print) {
+    buttons[1] = h('button', { class: 'btn primary', type: 'button', title: opts.print.title || '', onclick: async (e) => {
+      e.currentTarget.disabled = true;
+      const btn = e.currentTarget;
+      try { await opts.print.run(state); } catch (err) { toast(err.message, 'bad'); } finally { btn.disabled = false; }
+    } }, opts.print.label);
+  }
+  const out = h('div', { class: 'tbl-tools report-out' }, h('span', { class: 'grow' }), ...buttons);
   mount(outlet, h('header', { class: 'filter-bar' }, filterBar(filters, setRange, { years: true })), out, busy,
     title ? h('h2', { class: 'sec-title' }, title) : null, body, note ? h('p', { class: 'note' }, note) : null);
   return load();
@@ -248,6 +256,8 @@ export async function renderFood(outlet) {
   await periodScreen(outlet, {
     name: 'Food Allowance Report',
     ack: true, // Expenses module: printed with the sign-off
+    // The payment sheet replaces the plain PDF at the top (27 Dec 2026).
+    print: { label: 'Payment sheet (Print / Save as PDF)', title: 'S.No · Emp Id · Date · Driver Name · Acc No · No Of Days · Description · Total Amount, with the sign-off', run: (state) => printFoodSheet(state) },
     note: 'Vehicle-wise: entries linked to a vehicle in the vehicle master. Driver-wise: names that differ only in spaces, dots or capitals are one driver.',
     draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/food?${qs(state)}`);
@@ -266,7 +276,6 @@ export async function renderFood(outlet) {
         r.byMonth.map((m) => h('tr', {}, td(monthName(m.month)), td(formatNumber(m.drivers), true), td(formatNumber(m.vehicles), true), td(formatNumber(m.entries), true), td(money(m.amount), true), td(money(m.vehicleAmount), true))));
       return [tileBox, h('h2', { class: 'sec-title' }, 'Food expense by vehicle'), veh,
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Driver-wise food expense'),
-          h('button', { class: 'btn primary', title: 'S.No · Emp Id · Date · Driver Name · Acc No · No Of Days · Description · Total Amount, with the sign-off', onclick: () => printFoodSheet(state) }, 'Payment sheet (Print / Save as PDF)'),
           h('button', { class: 'btn', onclick: () => downloadCsv('otms-food-by-driver.csv', ['Driver_Name', 'entries', 'amount', 'share'], r.byDriver) }, 'Export CSV')),
         drivers, h('div', { class: 'card' }, h('h2', {}, 'Every month', h('small', {}, ' all dates')), months)];
     },
