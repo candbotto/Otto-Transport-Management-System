@@ -151,7 +151,7 @@ export async function renderMis(outlet) {
         ['KM / L', 1], ['Full-tank KM / L', 1], ['Benchmark', 1], ['Excess fuel', 1], ['Days used %', 1], ['KM vs target %', 1], ['Dead KM %', 1], ['Availability %', 1]], vehRows);
       const csv = h('button', { class: 'btn', onclick: () => downloadCsv(`otms-fleet-mis-${r.from}-to-${r.to}.csv`,
         ['Vehicle_No', 'Vehicle_Type', 'Branch', 'trips', 'km', 'passengers', 'fuel', 'adblue', 'fuelLitres', 'maintenance', 'tyres', 'tolls', 'food', 'overtime', 'accidents', 'otherVariable', 'emi', 'insuranceTaxPermit', 'salaryExpenses', 'operating', 'fixed', 'overall',
-          'costPerKm', 'operatingPerKm', 'costPerTrip', 'kmpl', 'fullTankKmpl', 'benchmark', 'expectedLitres', 'excessLitres', 'excessCost', 'dayUtilization', 'kmUtilization', 'deadKmPct', 'repairDays', 'availability'], r.vehicles) }, 'Export CSV');
+          'costPerKm', 'operatingPerKm', 'costPerTrip', 'kmpl', 'fullTankKmpl', 'benchmark', 'expectedLitres', 'excessLitres', 'excessCost', 'dayUtilization', 'kmUtilization', 'deadKmPct', 'repairDays', 'availability'], r.vehicles) }, 'Export Excel');
       const bar = (part, whole) => h('span', { class: 'bar', 'aria-hidden': 'true' }, h('i', { style: { width: `${whole > 0 ? Math.max(0, Math.min(100, (part / whole) * 100)) : 0}%` } }));
       const inputs = table([['Input'], ['Where to fill'], ['Filled', 1], [''], ['Completes']],
         r.inputs.map((i) => h('tr', {}, td(h('b', {}, i.field)), td(i.where), td(i.of === null ? formatNumber(i.filled) : `${formatNumber(i.filled)} of ${formatNumber(i.of)}`, true), h('td', { class: 'bar-cell' }, i.of === null ? null : bar(i.filled, i.of)), td(h('span', { class: 's' }, i.needed)))));
@@ -242,7 +242,7 @@ export async function renderAlerts(outlet) {
         td(h('span', { class: `pill ${sev[a.severity][0]}` }, sev[a.severity][1])), td(h('b', {}, a.type)), td(a.vehicle || '—'),
         td([h('div', {}, a.problem), h('div', { class: 's' }, `Action: ${a.action}`)]),
         td(a.impact === null ? h('span', { class: 's' }, '—') : short(a.impact), true)));
-      const csv = h('button', { class: 'btn', onclick: () => downloadCsv(`otms-alerts-${r.from}-to-${r.to}.csv`, ['severity', 'type', 'vehicle', 'problem', 'action', 'impact', 'due'], r.alerts) }, 'Export CSV');
+      const csv = h('button', { class: 'btn', onclick: () => downloadCsv(`otms-alerts-${r.from}-to-${r.to}.csv`, ['severity', 'type', 'vehicle', 'problem', 'action', 'impact', 'due'], r.alerts) }, 'Export Excel');
       return [tileBox,
         byType.length ? h('div', { class: 'chart-grid' }, chartCard('Alerts by type', `${formatNumber(r.alerts.length)} in all`, hBars({ rows: byType, format: (v) => formatNumber(v), color: C.s3 }))) : null,
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Alerts', h('small', {}, ` ${formatNumber(r.alerts.length)} · highest first`)), csv),
@@ -278,7 +278,7 @@ export async function renderDrivers(outlet) {
         td(plain(d.daysDriven), true), td(or(d.utilization, pct), true), td(plain(d.trips), true), td(plain(d.km), true),
         td(or(d.onTimePct, pct), true), td(or(d.cleanPct, pct), true), td(d.alcoholFail ? h('span', { class: 'status-red' }, String(d.alcoholFail)) : '0', true),
         td(plain(d.accidents), true), td(d.overtime ? rs(d.overtime) : '—', true), td(d.food ? rs(d.food) : '—', true)));
-      const csv = h('button', { class: 'btn', onclick: () => downloadCsv(`otms-driver-scorecard-${r.from}-to-${r.to}.csv`, ['Driver_Name', 'Employee_ID', 'joiningDate', 'experience', 'score', 'daysDriven', 'utilization', 'trips', 'km', 'passengers', 'onTime', 'late', 'onTimePct', 'checks', 'cleanPct', 'alcoholFail', 'uniformPct', 'accidents', 'accidentCost', 'overtime', 'food'], r.rows) }, 'Export CSV');
+      const csv = h('button', { class: 'btn', onclick: () => downloadCsv(`otms-driver-scorecard-${r.from}-to-${r.to}.csv`, ['Driver_Name', 'Employee_ID', 'joiningDate', 'experience', 'score', 'daysDriven', 'utilization', 'trips', 'km', 'passengers', 'onTime', 'late', 'onTimePct', 'checks', 'cleanPct', 'alcoholFail', 'uniformPct', 'accidents', 'accidentCost', 'overtime', 'food'], r.rows) }, 'Export Excel');
       return [tileBox, chart,
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Driver performance', h('small', {}, ' highest score first')), csv),
         table([['Driver'], ['Emp no'], ['Joined · experience at Otto'], ['Score'], ['Days driven', 1], ['Utilization', 1], ['Trips', 1], ['KM', 1], ['On time', 1], ['Cleaning OK', 1], ['Alcohol fails', 1], ['Accidents', 1], ['Overtime', 1], ['Food', 1]], rows)];
@@ -310,7 +310,7 @@ export async function renderBudget(outlet) {
       const rows = bud.map((b) => h('tr', {}, td(monthName(b.month)), td(h('b', {}, b.category)), td(b.budget ? rs(b.budget) : '—', true), td(rs(b.actual), true),
         td(b.variance === null ? '—' : h('span', { class: b.variance > 0 ? 'delta bad' : 'delta good' }, rs(b.variance)), true), td(or(b.variancePct, pct), true)));
       return [tileBox, h('div', { class: 'chart-grid' }, chart),
-        h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'By month and category'), h('button', { class: 'btn', onclick: () => downloadCsv(`otms-budget-vs-actual-${r.from}-to-${r.to}.csv`, ['month', 'category', 'budget', 'actual', 'variance', 'variancePct'], bud) }, 'Export CSV')),
+        h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'By month and category'), h('button', { class: 'btn', onclick: () => downloadCsv(`otms-budget-vs-actual-${r.from}-to-${r.to}.csv`, ['month', 'category', 'budget', 'actual', 'variance', 'variancePct'], bud) }, 'Export Excel')),
         table([['Month'], ['Category'], ['Budget', 1], ['Actual', 1], ['Variance', 1], ['Variance %', 1]], rows)];
     },
   });
@@ -332,7 +332,7 @@ export async function renderTyreReport(outlet) {
     td(t.km === null ? na() : plain(t.km), true), td(plain(t.retreads), true), td(rs(t.cost), true), td(t.costPerKm === null ? na() : `₹${t.costPerKm}`, true)));
   mount(outlet, tileBox, chart,
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Tyre life and cost per KM', h('small', {}, ' KM run = removed KM, or the vehicle\'s latest KM, − fitted KM')),
-      h('button', { class: 'btn', onclick: () => downloadCsv('otms-tyres.csv', ['Serial_No', 'Brand', 'Vehicle_No', 'Position', 'Status', 'fitted', 'fittedKm', 'endKm', 'km', 'retreads', 'cost', 'costPerKm'], r.rows) }, 'Export CSV')),
+      h('button', { class: 'btn', onclick: () => downloadCsv('otms-tyres.csv', ['Serial_No', 'Brand', 'Vehicle_No', 'Position', 'Status', 'fitted', 'fittedKm', 'endKm', 'km', 'retreads', 'cost', 'costPerKm'], r.rows) }, 'Export Excel')),
     table([['Serial no'], ['Brand'], ['Vehicle'], ['Position'], ['Status'], ['Fitted'], ['Fitted KM', 1], ['KM now / removed', 1], ['KM run', 1], ['Retreads', 1], ['Cost', 1], ['₹ / KM', 1]], rows),
     h('p', { class: 'note' }, 'Tyres are entered in Monthly Bills › Tyres. Tyre cost per KM = (tyre cost + retread cost) ÷ KM run by the tyre.'));
 }

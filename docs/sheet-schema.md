@@ -573,3 +573,10 @@ entry (driver matched by ID or name with the shared rules), else his most-used b
   IDs are always above the highest ID in the tab); Audit_Log lines are written right after the reply, several in one
   call; sign-in sessions are refreshed from memory and written in the background. A save now waits for one Google call.
 - Trips screen asks for its first page together with the vehicle, driver and route lists.
+
+### 27 Dec 2026 – Excel downloads (no sheet changes)
+Every download is now a real Excel file (.xlsx, made in the browser by frontend/js/core/xlsx.js – no library): report
+tabs give a Summary sheet (the boxes) plus one sheet per table; lists, masters and payment sheets one sheet. Title and
+period on top, orange bold header row (frozen, with filters), auto column widths, numbers and dates as real values in
+Indian format (₹1,23,456.00, 28-Dec-2026), IDs / account / phone / licence numbers kept as text, bold total row; payment
+sheets (cleaning, food) list the month's bill approvals under the table. Prints from Excel fit the page width.

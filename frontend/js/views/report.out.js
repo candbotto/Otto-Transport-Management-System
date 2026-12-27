@@ -1,14 +1,15 @@
 import { h, formatDate, todayIst } from '../core/dom.js';
 import { auth } from '../core/auth.js';
 import { api } from '../core/api.js';
-import { toast } from './expense.parts.js';
+import { toast, niceName } from './expense.parts.js';
+import { downloadXlsx } from '../core/xlsx.js';
 
 /**
  * Report output shared by every report tab:
  *   PDF            – a clean printable page (company header, report name, period, every table) that the browser
  *                    saves with "Save as PDF" (or sends to a printer).
- *   Download (CSV) – every table on the tab in one file that opens in Excel: each table under its heading,
- *                    amounts as plain numbers so Excel can total them.
+ *   Download Excel – every table on the tab in one .xlsx: a Summary sheet and a sheet per table, numbers and dates
+ *                    as real Excel values (see core/xlsx.js).
  */
 const slug = (s) => String(s || 'report').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const cellText = (el) => String(el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
@@ -18,43 +19,47 @@ function mainText(el) {
   c.querySelectorAll('.s, small').forEach((x) => x.remove());
   return String(c.textContent || '').replace(/\s+/g, ' ').trim() || cellText(el);
 }
-// "₹1,23,456.50" → 123456.5 and "1,234" → 1234, so Excel sees numbers; anything else stays as text.
-function plain(v) {
-  const t = v.replace(/^₹\s?/, '');
-  return /^-?[\d,]+(\.\d+)?$/.test(t) && /\d/.test(t) ? t.replace(/,/g, '') : v;
-}
-const csvCell = (v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-
-/** Every heading and table in `root`, in page order, as CSV lines. */
-function tablesToCsv(root, title, period) {
-  const lines = [csvCell(title), csvCell(period), ''];
+/**
+ * Every summary box and table in `root`, in page order, as Excel sheets (27 Dec 2026, was CSV):
+ * a "Summary" sheet with the boxes (label, value, note), then one sheet per table named after its heading.
+ */
+export function tablesToSheets(root, title, period, notes = []) {
+  const meta = [period, `Downloaded ${formatDate(todayIst())} ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} by ${(auth.user || {}).displayName || ''} from OTMS`];
+  const sheets = [];
+  const summary = [];
   let heading = '';
   root.querySelectorAll('h2, table, .tiles').forEach((el) => {
+    if (el.closest('dialog')) return;
     if (el.tagName === 'H2') { heading = cellText(el); return; }
-    if (el.classList.contains('tiles')) { // summary boxes: one "label, value, note" line each
-      if (heading) lines.push(csvCell(heading));
+    if (el.classList.contains('tiles')) {
       el.querySelectorAll('.tile').forEach((t) => {
         const k = t.querySelector('.k'); const v = t.querySelector('.v'); const n = t.querySelector('.s, .sub, small');
-        lines.push([k ? cellText(k) : '', v ? plain(cellText(v)) : '', n ? cellText(n) : ''].map(csvCell).join(','));
+        summary.push([k ? cellText(k) : '', v ? cellText(v) : '', n ? cellText(n) : '']);
       });
-      lines.push('');
       return;
     }
-    if (el.closest('dialog')) return;
-    const rows = [...el.querySelectorAll('tr')].filter((tr) => !tr.querySelector('td.empty'));
-    if (rows.length <= 1) return;
-    if (heading) lines.push(csvCell(heading));
-    for (const tr of rows) lines.push([...tr.children].map((c) => csvCell(plain(c.tagName === 'TH' ? cellText(c) : mainText(c)))).join(','));
-    lines.push('');
+    const all = [...el.querySelectorAll('tr')].filter((tr) => !tr.querySelector('td.empty'));
+    const headRows = all.filter((tr) => tr.parentElement && tr.parentElement.tagName === 'THEAD');
+    const head = headRows.length ? [...headRows[headRows.length - 1].children].map(cellText) : [...(all[0] ? all[0].children : [])].map(cellText);
+    const body = all.filter((tr) => !headRows.includes(tr) && (headRows.length || tr !== all[0]));
+    if (!body.length) return;
+    const totalTr = body.find((tr) => tr.classList.contains('total') || (tr.parentElement && tr.parentElement.tagName === 'TFOOT'));
+    const rows = body.filter((tr) => tr !== totalTr).map((tr) => [...tr.children].map(mainText));
+    sheets.push({ name: heading || `Table ${sheets.length + 1}`, title: `${title}${heading ? ` – ${heading}` : ''}`, meta, head, rows,
+      total: totalTr ? [...totalTr.children].flatMap((c) => [mainText(c), ...Array(Math.max(0, (c.colSpan || 1) - 1)).fill('')]) : null, notes });
   });
-  return lines.join('\r\n');
+  if (summary.length) sheets.unshift({ name: 'Summary', title, meta, head: ['Item', 'Value', 'Note'], rows: summary, notes });
+  return sheets;
 }
 
-function download(name, text) {
-  const a = h('a', { href: URL.createObjectURL(new Blob([`\ufeff${text}`], { type: 'text/csv;charset=utf-8' })), download: name });
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+/** Approvals of a month's bill as text lines for downloads (empty when the bill was not sent). */
+export async function signoffNotes(bill) {
+  if (!bill || !bill.module) return [];
+  const so = await api.get(`/api/v1/bills/${bill.module}/${bill.month}/signoff`).catch(() => null);
+  if (!so) return [];
+  const at = (iso) => (iso ? `${formatDate(String(iso).slice(0, 10))} ${String(iso).slice(11, 16)}` : 'waiting');
+  return [`Status: ${so.stageText}`, so.preparedBy ? `Checked & prepared by: ${so.preparedBy} (sent ${at(so.preparedAt)})` : '',
+    ...so.steps.map((st) => `${st.title}: ${st.name || '—'} – ${st.at ? `approved ${at(st.at)}` : 'not approved yet'}`)].filter(Boolean);
 }
 
 // ---------------------------------------------------------------- acknowledgement (every printout)
@@ -228,7 +233,7 @@ export async function printReport(root, { title, period = '', landscape = false,
  */
 export function reportButtons(getRoot, info) {
   const pdf = h('button', { class: 'btn', type: 'button', title: 'Opens the print window – choose "Save as PDF" to keep a PDF' }, 'PDF');
-  const csv = h('button', { class: 'btn', type: 'button', title: 'Every table on this tab in one file that opens in Excel' }, 'Download (Excel / CSV)');
+  const csv = h('button', { class: 'btn', type: 'button', title: 'Every table on this tab in one Excel file – a sheet per table, ready to total and filter' }, 'Download Excel');
   pdf.addEventListener('click', () => {
     const root = getRoot();
     if (!root || !root.querySelector('table')) { toast('Nothing to print yet', 'warn'); return; }
@@ -238,7 +243,8 @@ export function reportButtons(getRoot, info) {
     const root = getRoot();
     const i = info();
     if (!root || !root.querySelector('table')) { toast('Nothing to download yet', 'warn'); return; }
-    download(`otms-${slug(i.file || i.title)}.csv`, tablesToCsv(root, `OTMS – ${i.title}`, i.period ? `Period: ${i.period}` : ''));
+    signoffNotes(i.bill).then((notes) => downloadXlsx(`OTMS ${niceName(i.file || i.title)}.xlsx`.replace(/[\\/:*?"<>|]+/g, ' '),
+      tablesToSheets(root, `OTMS – ${i.title}`, i.period ? `Period: ${i.period}` : '', notes), { title: i.title }));
   });
   return [csv, pdf];
 }

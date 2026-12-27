@@ -3,7 +3,7 @@ import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
 import { money, downloadCsv, toast } from './expense.parts.js';
-import { printTable } from './report.out.js';
+import { printTable, signoffNotes } from './report.out.js';
 
 /**
  * Daily entry › Cleaning amount (moved from Reports on 26 Dec 2026; anyone who can read cleaning checks). Per driver, per month:
@@ -71,7 +71,7 @@ export async function renderCleaningAmount(outlet) {
       h('td', { class: 'num' }, r.workingDays ? h('b', {}, money(d.Payable_Amount)) : h('span', { class: 's' }, '—')))) : [h('tr', {}, h('td', { colspan: 9, class: 'empty' }, `No checks entered for ${monthName(r.month)} yet.`))];
 
     const tools = h('div', { class: 'cln-tools' },
-      h('button', { class: 'btn small', type: 'button', disabled: !r.rows.length, onclick: downloadReport }, 'Download report (CSV)'),
+      h('button', { class: 'btn small', type: 'button', disabled: !r.rows.length, onclick: downloadReport }, 'Download report (Excel)'),
       h('button', { class: 'btn small', type: 'button', disabled: !r.rows.length, onclick: printReport }, 'Payment sheet (Print / Save as PDF)'),
       can.update ? h('button', { class: 'btn small', type: 'button', disabled: !r.rows.length || !r.workingDays, title: 'Write this report into the Cleaning_Monthly_Summary sheet', onclick: saveToSheet }, 'Save to sheet') : null);
 
@@ -110,7 +110,7 @@ export async function renderCleaningAmount(outlet) {
   }
 
   // ---------------- report download / print / save
-  function downloadReport() {
+  async function downloadReport() {
     const r = report;
     const rows = r.rows.map((d, i) => ({
       'S.No': i + 1, Month: longMonth(r.month), 'Driver ID': d.Driver_ID, 'Emp No': d.Employee_ID || 'Not in Driver Master', 'Driver Name': d.Driver_Name, 'Bank Acc No': d.Bank_Acc_No || '',
@@ -118,8 +118,11 @@ export async function renderCleaningAmount(outlet) {
       'Eligible Days': d.Eligible_Days, 'Not Eligible Days': d.Not_Eligible_Days, 'Not Eligible Dates': d.Not_Eligible_Dates.map(formatDate).join('; '),
       'Working Days': r.workingDays ?? 'Not entered', 'Fixed Amount': r.fixedAmount, 'Daily Rate': r.dailyRate ?? '', 'Cleaning Amount': r.workingDays ? d.Payable_Amount : '',
     }));
-    rows.push({ 'Driver Name': 'TOTAL', 'Days Checked': r.totals.checks, 'Eligible Days': r.totals.eligibleDays, 'Not Eligible Days': r.totals.checks - r.totals.eligibleDays, 'Cleaning Amount': r.workingDays ? r.totals.payable : '' });
-    downloadCsv(`otms-cleaning-amount-${r.month}.csv`, Object.keys(rows[0]), rows);
+    const cols = Object.keys(rows[0]);
+    const total = { 'Driver Name': 'TOTAL', 'Days Checked': r.totals.checks, 'Eligible Days': r.totals.eligibleDays, 'Not Eligible Days': r.totals.checks - r.totals.eligibleDays, 'Cleaning Amount': r.workingDays ? r.totals.payable : '' };
+    // Excel (27 Dec 2026): bank account numbers stay text; the month's bill approvals are listed under the table.
+    const notes = await signoffNotes({ module: 'cleaning', month: r.month });
+    downloadCsv(`otms-cleaning-amount-${r.month}.csv`, cols, rows, { title: `OTMS – Driver Cleaning Amount ${longMonth(r.month)}`, total: cols.map((c) => total[c] ?? ''), notes });
   }
 
   // Payment sheet (A4 landscape): S.No | Emp Id | Driver Name | Bank Acc No | Days Checked | Cleaning OK | Alcohol OK |

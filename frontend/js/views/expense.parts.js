@@ -2,6 +2,7 @@ import { h, mount, clear, toast, formatDate, formatNumber, todayIst } from '../c
 import { api } from '../core/api.js';
 import { confirmDialog, dialog } from '../core/dialog.js';
 import { searchable } from '../core/searchselect.js';
+import { downloadXlsx, label } from '../core/xlsx.js';
 
 /** Pieces shared by the expense screens: money, tiles, vehicle table, pager, CSV, add / edit form. */
 
@@ -57,12 +58,26 @@ function csvCell(v) {
   if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
-export function downloadCsv(name, cols, rows) {
-  const lines = [cols.join(','), ...rows.map((r) => cols.map((c) => csvCell(r[c])).join(','))];
-  const a = h('a', { href: URL.createObjectURL(new Blob([`\ufeff${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' })), download: name });
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+/**
+ * List download (27 Dec 2026: an Excel file, was CSV): `name` like "otms-fuel-2026-12-01-to-2026-12-27.csv" becomes
+ * "OTMS fuel 2026-12-01 to 2026-12-27.xlsx" with one sheet – title, header row with readable names, the rows.
+ * opts: { title, notes, total } (notes = lines under the table, e.g. approvals).
+ */
+// Cost fields that are named after the cost itself ("fuel", "emi" …): shown with ₹ in Excel.
+const MONEY_KEYS = new Set(['fuel', 'adblue', 'maintenance', 'tyres', 'tolls', 'fastag', 'food', 'overtime', 'accidents', 'otherVariable', 'emi', 'insuranceTaxPermit',
+  'salaryExpenses', 'operating', 'fixed', 'overall', 'total', 'costPerKm', 'costPerEmployee', 'operatingPerKm', 'costPerTrip', 'excessCost', 'spares', 'labour', 'gross', 'capCut', 'payable', 'pendingAmount', 'budget', 'actual', 'variance', 'cost']);
+export function downloadCsv(name, cols, rows, opts = {}) {
+  const base = niceName(String(name).replace(/\.(csv|xlsx)$/i, '').replace(/^otms-/i, ''));
+  const title = opts.title || `OTMS – ${base.charAt(0).toUpperCase()}${base.slice(1)}`;
+  const meta = [`Downloaded ${formatDate(todayIst())} from OTMS · ${rows.length} rows`];
+  downloadXlsx(`OTMS ${base.charAt(0).toUpperCase()}${base.slice(1)}.xlsx`, [{ name: base.replace(/\s*\d{2}-[A-Za-z]{3}-\d{4}.*$|\s*\d{4}-\d{2}.*$/, '') || 'Data', title, meta, head: cols.map(label),
+    rows: rows.map((r) => cols.map((c) => r[c])), total: opts.total || null, notes: opts.notes || [], types: cols.map((c) => (MONEY_KEYS.has(c) ? 'money' : undefined)) }], { title });
+}
+const MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "fleet-mis-2026-12-01-to-2026-12-27" → "fleet mis 01-Dec-2026 to 27-Dec-2026" (file names and titles). */
+export function niceName(s) {
+  return String(s).replace(/(\d{4})-(\d{2})-(\d{2})/g, (m, y, mo, d) => `${d}#${MON3[Number(mo) - 1]}#${y}`).replace(/(\d{4})-(\d{2})(?!\d|-)/g, (m, y, mo) => `${MON3[Number(mo) - 1]}#${y}`)
+    .replace(/-to-/g, ' to ').replace(/-/g, ' ').replace(/#/g, '-').replace(/\s+/g, ' ').trim();
 }
 
 export const dateRange = (a, b) => (a ? `${formatDate(a)} – ${formatDate(b)}` : '');

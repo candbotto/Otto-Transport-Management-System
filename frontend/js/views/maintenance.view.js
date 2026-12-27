@@ -179,7 +179,7 @@ export async function render(outlet) {
     } catch (err) { toast(err.message, 'bad'); }
   }
 
-  const exportBtn = h('button', { class: 'btn' }, 'Export CSV');
+  const exportBtn = h('button', { class: 'btn' }, 'Export Excel');
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
     h('header', { class: 'filter-bar' }, filterBar(filters, setRange)),

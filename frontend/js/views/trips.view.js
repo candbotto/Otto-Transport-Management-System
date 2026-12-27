@@ -4,7 +4,7 @@ import { wireVehicleDriver } from '../core/vehicle-driver.js';
 import { viewButton } from './entry.view.js';
 import { auth } from '../core/auth.js';
 import { dialog, confirmDialog } from '../core/dialog.js';
-import { autoLatestMonth, filterBar } from './expense.parts.js';
+import { autoLatestMonth, filterBar, downloadCsv } from './expense.parts.js';
 import { searchable } from '../core/searchselect.js';
 
 const PAGE = 15;
@@ -580,12 +580,7 @@ export async function render(outlet) {
       const cols = ['Trip_ID', 'Trip_Date', 'Vehicle_No', 'Vehicle_ID', 'Driver_Name', 'Driver_ID', 'Route_Name', 'Route_ID',
         'Start_KM', 'Closing_KM', 'Total_KM', 'Trip_Type', 'Employees_Travelled', 'Seating_Capacity', 'Load_Status', 'Excess_Passengers',
         'Shift', 'Factory_Reach_Time', 'Arrival_Status', 'Minutes_Late', 'Remarks'];
-      const lines = [cols.join(','), ...res.data.map((r) => cols.map((c) => csvCell(r[c])).join(','))];
-      const blob = new Blob([`\ufeff${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
-      const a = h('a', { href: URL.createObjectURL(blob), download: `otms-trips-${state.from || 'all'}-to-${state.to || todayIst()}.csv` });
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      downloadCsv(`otms-trips-${state.from || 'all'}-to-${state.to || todayIst()}.csv`, cols, res.data); // Excel file
       if (res.total > res.data.length) toast(`Exported the first ${formatNumber(res.data.length)} of ${formatNumber(res.total)} trips. Narrow the dates for the rest.`, 'warn');
     } catch (err) {
       toast(err.message, 'bad');
@@ -594,7 +589,7 @@ export async function render(outlet) {
     }
   }
 
-  const exportBtn = h('button', { class: 'btn', title: 'Download the filtered trips as CSV' }, 'Export CSV');
+  const exportBtn = h('button', { class: 'btn', title: 'Download the filtered trips as Excel' }, 'Export Excel');
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
     h('header', { class: 'filter-bar' }, filterBar(filters, setRange)),

@@ -60,7 +60,7 @@ export function periodScreen(outlet, opts) {
   }
   // PDF and one-file download of every table, on every report tab.
   const period = () => `${formatDate(state.from)} – ${formatDate(state.to)}`;
-  const buttons = reportButtons(() => body, () => ({ title: name, period: period(), file: `${name}-${state.from}-to-${state.to}`, ack: !!opts.ack }));
+  const buttons = reportButtons(() => body, () => ({ title: name, period: period(), file: `${name}-${state.from}-to-${state.to}`, ack: !!opts.ack, bill: opts.bill ? opts.bill(state) : null }));
   // A tab can put its own print in place of the plain PDF (Food allowance: the payment sheet, 27 Dec 2026).
   if (opts.print) {
     buttons[1] = h('button', { class: 'btn primary', type: 'button', title: opts.print.title || '', onclick: async (e) => {
@@ -108,7 +108,7 @@ export async function renderCosts(outlet) {
         td(t.costPerKm === null ? '—' : money(t.costPerKm), true), td(t.costPerEmployee === null ? '—' : money(t.costPerEmployee), true), td(t.kmPerLitre ?? '—', true),
         td(`${t.lowMileage} low · ${t.tollNoTrip} toll days · ${t.overFill} over-fill`)) : null;
       const exportBtn = h('button', { class: 'btn', onclick: () => downloadCsv(`otms-vehicle-costs-${r.from || 'all'}-to-${r.to}.csv`,
-        ['Vehicle_No', 'Vehicle_Type', 'trips', 'km', 'passengers', 'fuel', 'fuelLitres', 'maintenance', 'fastag', 'food', 'total', 'costPerKm', 'costPerEmployee', 'kmPerLitre', 'lowMileage', 'tollNoTrip', 'overFill'], r.rows) }, 'Export CSV');
+        ['Vehicle_No', 'Vehicle_Type', 'trips', 'km', 'passengers', 'fuel', 'fuelLitres', 'maintenance', 'fastag', 'food', 'total', 'costPerKm', 'costPerEmployee', 'kmPerLitre', 'lowMileage', 'tollNoTrip', 'overFill'], r.rows) }, 'Export Excel');
       return [tileBox,
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Cost by vehicle', h('small', {}, ' vehicle master vehicles, highest cost first')), exportBtn),
         table([['Vehicle'], ['Type'], ['Trips', 1], ['KM', 1], ['Passengers', 1], ['Fuel', 1], ['Maintenance', 1], ['FASTag', 1], ['Food', 1], ['Total', 1], ['Cost / KM', 1], ['Cost / employee', 1], ['KM / L', 1], ['Checks']], rows, foot)];
@@ -153,7 +153,7 @@ export async function renderFuel(outlet) {
         r.byBunk.map((b) => h('tr', {}, td(h('b', {}, b.bunk)), td(formatNumber(b.fills), true), td(formatNumber(b.litres), true), td(money(b.amount), true), td(share(b.amount, bTot), true))));
       return [h('h2', { class: 'sec-title' }, 'By product'), prod,
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Fuel by vehicle'),
-          h('button', { class: 'btn', onclick: () => downloadCsv('otms-fuel-by-vehicle.csv', ['Vehicle_No', 'Vehicle_Type', 'Fuel_Type', 'fuelFills', 'fuelLitres', 'fuelAmount', 'amount', 'share'], list) }, 'Export CSV')),
+          h('button', { class: 'btn', onclick: () => downloadCsv('otms-fuel-by-vehicle.csv', ['Vehicle_No', 'Vehicle_Type', 'Fuel_Type', 'fuelFills', 'fuelLitres', 'fuelAmount', 'amount', 'share'], list) }, 'Export Excel')),
         veh,
         h('div', { class: 'two-cards' }, h('div', { class: 'card' }, h('h2', {}, 'Every month', h('small', {}, ' all dates')), months), h('div', { class: 'card' }, h('h2', {}, 'Bunk-wise expense'), bunks)),
         h('h2', { class: 'sec-title' }, 'Fuel card fills', h('small', {}, ' GV outstation trips – pool cards')),
@@ -186,7 +186,7 @@ export async function renderMaintenance(outlet) {
         r.byMonth.map((m) => h('tr', {}, td(monthName(m.month)), td(formatNumber(m.vehicles), true), td(formatNumber(m.jobs), true), td(money(m.spares), true), td(money(m.labour), true), td(money(m.total), true))));
       return [tileBox,
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Maintenance by vehicle'),
-          h('button', { class: 'btn', onclick: () => downloadCsv('otms-maintenance-by-vehicle.csv', ['Vehicle_No', 'Vehicle_Type', 'jobs', 'spares', 'labour', 'total', 'share'], r.byVehicle) }, 'Export CSV')),
+          h('button', { class: 'btn', onclick: () => downloadCsv('otms-maintenance-by-vehicle.csv', ['Vehicle_No', 'Vehicle_Type', 'jobs', 'spares', 'labour', 'total', 'share'], r.byVehicle) }, 'Export Excel')),
         veh,
         h('div', { class: 'two-cards' }, h('div', { class: 'card' }, h('h2', {}, 'Vendor-wise'), vendors), h('div', { class: 'card' }, h('h2', {}, 'Every month', h('small', {}, ' all dates')), months))];
     },
@@ -207,7 +207,7 @@ export async function renderFastag(outlet) {
       const box = h('div');
       vehicleTable(box, { list: r.byVehicle, outside: r.outside, countLabel: 'Crossings', showOutside: true, onPick: () => {} });
       return [tileBox, h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'FASTag expense by vehicle'),
-        h('button', { class: 'btn', onclick: () => downloadCsv('otms-fastag-by-vehicle.csv', ['Vehicle_No', 'count', 'amount'], r.byVehicle) }, 'Export CSV')), box];
+        h('button', { class: 'btn', onclick: () => downloadCsv('otms-fastag-by-vehicle.csv', ['Vehicle_No', 'count', 'amount'], r.byVehicle) }, 'Export Excel')), box];
     },
   });
 }
@@ -257,6 +257,7 @@ export async function renderFood(outlet) {
     name: 'Food Allowance Report',
     ack: true, // Expenses module: printed with the sign-off
     // The payment sheet replaces the plain PDF at the top (27 Dec 2026).
+    bill: (state) => wholeMonth(state.from, state.to, 'food'), // the month's Food bill approvals go into the Excel file
     print: { label: 'Payment sheet (Print / Save as PDF)', title: 'S.No · Emp Id · Date · Driver Name · Acc No · No Of Days · Description · Total Amount, with the sign-off', run: (state) => printFoodSheet(state) },
     note: 'Vehicle-wise: entries linked to a vehicle in the vehicle master. Driver-wise: names that differ only in spaces, dots or capitals are one driver.',
     draw: async (state, ctx) => {
@@ -276,7 +277,7 @@ export async function renderFood(outlet) {
         r.byMonth.map((m) => h('tr', {}, td(monthName(m.month)), td(formatNumber(m.drivers), true), td(formatNumber(m.vehicles), true), td(formatNumber(m.entries), true), td(money(m.amount), true), td(money(m.vehicleAmount), true))));
       return [tileBox, h('h2', { class: 'sec-title' }, 'Food expense by vehicle'), veh,
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Driver-wise food expense'),
-          h('button', { class: 'btn', onclick: () => downloadCsv('otms-food-by-driver.csv', ['Driver_Name', 'entries', 'amount', 'share'], r.byDriver) }, 'Export CSV')),
+          h('button', { class: 'btn', onclick: () => downloadCsv('otms-food-by-driver.csv', ['Driver_Name', 'entries', 'amount', 'share'], r.byDriver) }, 'Export Excel')),
         drivers, h('div', { class: 'card' }, h('h2', {}, 'Every month', h('small', {}, ' all dates')), months)];
     },
   });
@@ -313,7 +314,7 @@ export async function renderOvertime(outlet) {
       const csvRows = r.drivers.map((d) => ({ ...d, from: r.from, to: r.to }));
       return [tileBox,
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Overtime payable by driver', h('small', {}, ` ${formatDate(r.from)} – ${formatDate(r.to)}`)),
-          h('button', { class: 'btn', onclick: () => downloadCsv(`otms-overtime-${r.from}-to-${r.to}.csv`, ['from', 'to', 'Driver_ID', 'Employee_ID', 'Driver_Name', 'days', 'entries', 'gross', 'capCut', 'payable', 'pendingCount', 'pendingAmount', 'rejectedCount'], csvRows) }, 'Export CSV')),
+          h('button', { class: 'btn', onclick: () => downloadCsv(`otms-overtime-${r.from}-to-${r.to}.csv`, ['from', 'to', 'Driver_ID', 'Employee_ID', 'Driver_Name', 'days', 'entries', 'gross', 'capCut', 'payable', 'pendingCount', 'pendingAmount', 'rejectedCount'], csvRows) }, 'Export Excel')),
         drivers,
         h('h2', { class: 'sec-title' }, 'By OT rule', h('small', {}, ' approved, before the cap')), rules,
         h('h2', { class: 'sec-title' }, 'Days cut by the cap', h('small', {}, capped.length ? ` ${formatNumber(capped.length)} driver-days` : ' none')), days];
