@@ -157,7 +157,8 @@ td .pill + .pill { margin-left: 4px; }
 .tile .pq { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; margin-top: 2px; }
 .two-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .two-cards .card h2 small { font-weight: 400; color: var(--muted); font-size: 12px; }
-@media (max-width: 900px) { .product-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .two-cards { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .product-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .two-cards { grid-template-columns: minmax(0, 1fr); } }
+.two-cards > * { min-width: 0; }
 .prod-chip { display: inline-block; font-size: 11px; padding: 1px 7px; margin: 1px 3px 1px 0; border-radius: 999px; background: #f2f2f2; color: var(--ink); border: 1px solid var(--line); white-space: nowrap; }
 .prod-chip.diesel { background: #e7eef8; border-color: #c7d6ec; }
 .prod-chip.petrol { background: #fff3dc; border-color: #f3d9a6; }
@@ -657,6 +658,23 @@ body.printing .print-ack { display: grid; }
   table.list-cards td:first-child { grid-column: 1 / -1; font-weight: 700; font-size: 14px; padding-bottom: 4px; border-bottom: 1px solid #eceeef; margin-bottom: 2px; }
   table.list-cards td:first-child::before { display: inline; margin-right: 6px; }
   table.list-cards td.lc-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding-top: 6px; border-top: 1px solid #eceeef; margin-top: 2px; }
+  /* report tables turned into cards (27 Dec 2026): totals and group headings keep their colours */
+  .tbl-wrap:has(> table.auto-cards), .table-wrap:has(> table.auto-cards) { border: 0; background: transparent; overflow: visible; }
+  table.list-cards tfoot { display: block; width: 100%; }
+  table.list-cards tfoot tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 14px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; }
+  table.list-cards tr.total, table.list-cards tfoot tr { background: var(--brand-soft); border-left: 3px solid var(--brand-deep); font-weight: 700; }
+  table.list-cards tr.sub { background: var(--band); }
+  table.list-cards tr.group.lc-full { background: var(--ink); color: #fff; border-left-color: var(--ink); padding: 6px 12px; }
+  table.list-cards tr.group.lc-full td::before { content: none; }
+  table.auto-cards td.num { font-variant-numeric: tabular-nums; }
+  table.auto-cards .bar-cell { min-width: 0 !important; }
+}
+/* Phones and tablets: buttons and tabs big enough for a finger (27 Dec 2026) */
+@media (pointer: coarse) {
+  main button, main .btn, main a.btn, main .seg-btn, main select, main input:not([type=checkbox]):not([type=radio]), .tabs button, .tab-btn, #topbar .btn { min-height: 40px; }
+  main .btn.small, main button.small { min-height: 40px; padding-top: 6px; padding-bottom: 6px; }
+  main input[type=checkbox], main input[type=radio] { width: 22px; height: 22px; }
+  main a:not(.btn) { padding-block: 4px; }
 }
 /* Duty plan: rows changed by hand, the row being swapped, unsaved note */
 tr.dp-manual td { background: var(--brand-soft); }

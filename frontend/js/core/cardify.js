@@ -6,18 +6,30 @@
  */
 export function watchListCards(root) {
   let queued = false;
+  const phone = window.matchMedia('screen and (max-width: 760px)');
   const label = () => {
     queued = false;
+    // 27 Dec 2026: on a phone, a report table wider than the screen also becomes cards – unless it has a two-row
+    // heading (grouped columns, which only make sense as a table) or is marked `no-cards`.
+    if (phone.matches) {
+      root.querySelectorAll('main table:not(.list-cards):not(.no-cards)').forEach((t) => {
+        if (!t.offsetParent || t.closest('.print-sheet, dialog') || !t.tHead || t.tHead.rows.length !== 1) return;
+        const box = t.parentElement;
+        if (t.offsetWidth <= box.clientWidth + 2) return;
+        t.classList.add('list-cards', 'auto-cards');
+      });
+    }
     root.querySelectorAll('table.list-cards').forEach((t) => {
       const heads = [...t.querySelectorAll('thead th')].map((th) => th.textContent.replace(/\s+/g, ' ').trim());
-      t.querySelectorAll('tbody tr').forEach((tr) => {
+      t.querySelectorAll('tbody tr, tfoot tr').forEach((tr) => {
         [...tr.children].forEach((td, i) => {
           if (td.dataset.label === undefined) td.dataset.label = heads[i] || '';
           if (!td.dataset.label && td.querySelector('button, a')) td.classList.add('lc-actions');
         });
-        if (tr.children.length === 1) tr.classList.add('lc-full'); // "No entries" line
+        if (tr.children.length === 1) tr.classList.add('lc-full'); // "No entries" line, or a group heading row
       });
     });
   };
+  phone.addEventListener('change', () => { if (!queued) { queued = true; requestAnimationFrame(label); } });
   new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(label); } }).observe(root, { childList: true, subtree: true });
 }

@@ -79,7 +79,7 @@ export async function render(outlet) {
         h('td', { class: 'pick' }, pick));
     });
     mount(box, list.length
-      ? h('div', { class: 'table-wrap' }, h('table', { class: 'list-cards cleanup-table' },
+      ? h('div', { class: 'tbl-wrap' }, h('table', { class: 'list-cards cleanup-table' },
         h('thead', {}, h('tr', {}, h('th', {}, 'Link'), h('th', {}, `Typed ${what}`), h('th', {}, 'Where'), h('th', { class: 'num' }, 'Entries'), h('th', {}, 'Match'), h('th', {}, `Master ${what}`))),
         h('tbody', {}, rows)))
       : h('p', { class: 'note' }, `Every ${what} name is linked to the master. Nothing to clean up.`));
