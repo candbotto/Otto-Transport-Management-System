@@ -334,7 +334,7 @@ export async function renderTyreReport(outlet) {
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Tyre life and cost per KM', h('small', {}, ' KM run = removed KM, or the vehicle\'s latest KM, − fitted KM')),
       h('button', { class: 'btn', onclick: () => downloadCsv('otms-tyres.csv', ['Serial_No', 'Brand', 'Vehicle_No', 'Position', 'Status', 'fitted', 'fittedKm', 'endKm', 'km', 'retreads', 'cost', 'costPerKm'], r.rows) }, 'Export CSV')),
     table([['Serial no'], ['Brand'], ['Vehicle'], ['Position'], ['Status'], ['Fitted'], ['Fitted KM', 1], ['KM now / removed', 1], ['KM run', 1], ['Retreads', 1], ['Cost', 1], ['₹ / KM', 1]], rows),
-    h('p', { class: 'note' }, 'Tyres are entered in Registers › Tyres. Tyre cost per KM = (tyre cost + retread cost) ÷ KM run by the tyre.'));
+    h('p', { class: 'note' }, 'Tyres are entered in Monthly Bills › Tyres. Tyre cost per KM = (tyre cost + retread cost) ÷ KM run by the tyre.'));
 }
 
 // ---------------------------------------------------------------- Compliance

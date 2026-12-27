@@ -286,7 +286,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     const has = (rows, f) => rows.filter((r) => String(r[f] ?? '').trim() !== '').length;
     return [
       { field: 'Driver salary / benefits', where: 'Masters › Drivers', filled: Math.max(has(d, 'Monthly_Salary'), has(d, 'Monthly_Benefits')), of: d.length, needed: 'Employee cost per KM, fixed cost' },
-      { field: 'EMI, insurance, road tax, permit cost', where: 'Masters › Vehicles (or Registers › Other expenses)', filled: Math.max(...['EMI_Lease_Monthly', 'Insurance_Annual_Cost', 'Road_Tax_Annual_Cost', 'Permit_Annual_Cost'].map((f) => has(v, f))), of: v.length, needed: 'Fixed and overall cost' },
+      { field: 'EMI, insurance, road tax, permit cost', where: 'Masters › Vehicles (or Daily Entry › Other expenses)', filled: Math.max(...['EMI_Lease_Monthly', 'Insurance_Annual_Cost', 'Road_Tax_Annual_Cost', 'Permit_Annual_Cost'].map((f) => has(v, f))), of: v.length, needed: 'Fixed and overall cost' },
       { field: 'Benchmark KM per litre', where: 'Masters › Vehicles', filled: has(v, 'Benchmark_KMPL'), of: v.length, needed: 'Expected litres, excess fuel cost, mileage alerts' },
       { field: 'Monthly target KM', where: 'Masters › Vehicles', filled: has(v, 'Monthly_Target_KM'), of: v.length, needed: 'KM utilization %' },
       { field: 'Branch', where: 'Masters › Vehicles', filled: has(v, 'Branch'), of: v.length, needed: 'Branch filter, budgets by branch' },
