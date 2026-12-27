@@ -196,8 +196,8 @@ export const printedLine = () => h('p', { class: 'note' }, `Printed ${formatDate
  * A payment / register sheet: masthead, title, info band, one table (numbers right-aligned), notes, acknowledgement.
  * head: [label, isNumber?][], rows: cell[][], total: cell[] | null.
  */
-export async function printTable({ title, info = [], head, rows, total = null, notes = [], landscape = false, file, bill = null }) {
-  const sheet = h('div', { class: `print-sheet${landscape ? ' landscape' : ''}` }, masthead(),
+export async function printTable({ title, info = [], head, rows, total = null, notes = [], landscape = false, file, bill = null, compact = false }) {
+  const sheet = h('div', { class: `print-sheet${landscape ? ' landscape' : ''}${compact ? ' compact' : ''}` }, masthead(),
     h('div', { class: 'report-title' }, title),
     info.length ? h('div', { class: 'header' }, info.map(([k, v]) => h('span', {}, h('b', {}, `${k}: `), v))) : null,
     h('table', { class: 'pay-table' },

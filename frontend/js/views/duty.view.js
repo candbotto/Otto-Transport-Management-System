@@ -298,30 +298,30 @@ export async function render(outlet) {
   }
 
   /**
-   * Printed plan (27 Dec 2026: compact, so the week and the sign-off fit on one sheet): one row per day and duty,
-   * with that duty's drivers – name, Emp Id and bus – in one cell; day and date shown once per day.
+   * Printed plan: one row per driver on ONE sheet with the sign-off (27 Dec 2026). Day/date are shown on the first
+   * row of each day and the duty on the first row of each duty (the rows below belong to it); short day and date;
+   * compact header and sign-off (class "compact").
    */
   async function printPlan(p) {
     const groups = groupLeaves();
-    const lines = [];
-    for (const r of p.rows) {
-      const last = lines[lines.length - 1];
-      if (last && last.date === r.date && last.duty === r.dutyTa) last.list.push(r);
-      else lines.push({ date: r.date, day: `${r.dayTa} (${r.day})`, duty: r.dutyTa, list: [r] });
-    }
-    const who = (r) => h('span', { class: 'dp-who' }, h('b', {}, r.manual ? `${r.Driver_Name} *` : r.Driver_Name), r.Employee_ID ? ` ${r.Employee_ID}` : '', r.Vehicle_No ? ` · ${r.Vehicle_No}` : '');
-    const sep = () => h('span', { class: 'dp-sep' }, ' | ');
+    const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const shortDate = (iso) => `${Number(iso.slice(8, 10))} ${MON[Number(iso.slice(5, 7)) - 1]}`;
+    const rows = p.rows.map((r, i) => {
+      const prev = p.rows[i - 1];
+      const newDay = !prev || prev.date !== r.date;
+      const newDuty = newDay || prev.dutyTa !== r.dutyTa;
+      return [String(i + 1), newDay ? `${r.dayTa} · ${r.day.slice(0, 3)} ${shortDate(r.date)}` : '', newDuty ? r.dutyTa : '',
+        r.manual ? `${r.Driver_Name} *` : r.Driver_Name, r.Employee_ID || '', r.Vehicle_No || ''];
+    });
     await printTable({
-      title: 'வாராந்திர சிறப்பு பணி ஒதுக்கீடு – Weekly Special Duty Allocation', landscape: true, file: `OTMS Duty Plan ${p.week}`, bill: { module: 'duties', month: p.week },
+      title: 'வாராந்திர சிறப்பு பணி ஒதுக்கீடு – Weekly Special Duty Allocation', landscape: false, compact: true, file: `OTMS Duty Plan ${p.week}`, bill: { module: 'duties', month: p.week },
       info: [['வாரம் / Week', `${formatDate(p.week)} – ${formatDate(p.end)}`], ['பணிகள் / Duties', formatNumber(p.rows.length)], ...(groups.length ? [['விடுப்பு / Leave', groups.map((g) => `${g.name} (${g.days})`).join(', ')]] : [])],
-      head: [['நாள் / Day'], ['தேதி / Date'], ['பணி / Duty'], ['எண் / No.', true], ['ஓட்டுநர் · Emp Id · பேருந்து / Driver · Emp Id · Bus']],
-      rows: lines.map((l, i) => {
-        const first = i === 0 || lines[i - 1].date !== l.date;
-        return [first ? l.day : '', first ? formatDate(l.date) : '', l.duty, formatNumber(l.list.length), l.list.flatMap((r, j) => (j ? [sep(), who(r)] : [who(r)]))];
-      }),
-      notes: ['Priority: least bus KM this month first, then drivers back after 3+ days off or without a bus the day before.', ...(p.rows.some((r) => r.manual) ? ['* changed by hand'] : [])],
+      head: [['S.No', true], ['நாள் / Day'], ['பணி / Duty'], ['ஓட்டுநர் / Driver'], ['Emp Id'], ['பேருந்து / Bus']],
+      rows,
+      notes: [`Priority: least bus KM this month first, then drivers back after 3+ days off or without a bus the day before.${p.rows.some((r) => r.manual) ? ' * changed by hand.' : ''}`],
     });
   }
+
 
 
   const setWeek = async (w) => {

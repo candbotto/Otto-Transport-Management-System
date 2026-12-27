@@ -690,5 +690,17 @@ tr.hl > td { background: var(--brand-soft, #fff3dc); }
 /* Duty plan bus dropdown (27 Dec 2026) */
 select.dp-bus-sel { min-width: 140px; padding: 4px 6px; font: inherit; font-size: 13px; }
 @media (pointer: coarse) { select.dp-bus-sel { min-height: 40px; } }
-/* Printed duty plan, compact (27 Dec 2026) */
-@media print { .print-sheet .dp-who { white-space: nowrap; } .print-sheet .dp-sep { color: #9aa3ad; } }
+/* Compact printed sheet (duty plan, 27 Dec 2026): smaller header, rows and sign-off so a week fits one sheet. */
+@media print {
+  .print-sheet.compact .masthead { padding-bottom: 4px; margin-bottom: 4px; }
+  .print-sheet.compact .masthead .logo-l { width: 36px; height: 36px; }
+  .print-sheet.compact .masthead .logo-r { width: 90px; height: 29px; }
+  .print-sheet.compact .masthead .company { font-size: 18px; }
+  .print-sheet.compact .report-title { font-size: 14px; margin: 2px 0; }
+  .print-sheet.compact .header { padding: 3px 8px; margin: 4px 0; gap: 16px; font-size: 11px; }
+  .print-sheet.compact .pay-table th, .print-sheet.compact .pay-table td { padding: 2px 5px; font-size: 10.5px; line-height: 1.25; }
+  .print-sheet.compact .pay-table td:nth-child(2), .print-sheet.compact .pay-table td:nth-child(3) { white-space: nowrap !important; }
+  .print-sheet.compact .note { font-size: 9.5px; margin: 3px 0; }
+  .print-sheet.compact .print-ack { margin-top: 14px; gap: 12px; }
+  .print-sheet.compact .print-ack .ack-line { height: 20px; }
+}
