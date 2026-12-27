@@ -65,6 +65,15 @@ export const GROUPS = {
       { key: 'savings', label: 'Savings tracker', perm: 'savings:read', load: view('registers.view.js', 'renderSavings') },
     ],
   },
+  // 27 Dec 2026: three-level approval – monthly bills, overtime entries, maintenance job cards.
+  approvals: {
+    title: 'Approvals',
+    tabs: [
+      { key: 'bills', label: 'Monthly bills', perm: 'bills:read', load: view('bills.view.js') },
+      { key: 'overtime', label: 'Overtime entries', perm: 'approvals:read', load: view('approvals.view.js') },
+      { key: 'maintenance', label: 'Maintenance job cards', perm: 'approvals:read', load: view('approvals.view.js') },
+    ],
+  },
   admin: {
     title: 'Admin',
     tabs: [
@@ -83,7 +92,7 @@ export const NAV = [
   { name: 'daily', label: 'Daily entry', icon: 'trip', perms: anyTab('daily') },
   { name: 'expenses', label: 'Expenses', icon: 'fuel', perms: anyTab('expenses') },
   { name: 'masters', label: 'Masters', icon: 'database', perm: 'vehicles:read' },
-  { name: 'approvals', label: 'Approvals', icon: 'check', perm: 'approvals:read' },
+  { name: 'approvals', label: 'Approvals', icon: 'check', perms: anyTab('approvals') },
   { name: 'reports', label: 'Reports', icon: 'chart', perm: 'reports:read' },
   { name: 'admin', label: 'Admin', icon: 'users', perms: anyTab('admin') },
   // C&B only (Super Admin and C&B Admin): sheet sizes and the archive.
@@ -103,7 +112,6 @@ export function buildRoutes() {
     dashboard: { title: 'Dashboard', perm: 'dashboard:read', view: () => import('./views/dashboard.view.js') },
     'account/password': { title: 'Change password', view: () => import('./views/password.view.js') },
     masters: { title: 'Masters', perm: 'vehicles:read', view: () => import('./views/masters.view.js') },
-    approvals: { title: 'Approvals', perm: 'approvals:read', view: () => import('./views/approvals.view.js') },
     storage: { title: 'Storage', perm: 'storage:read', view: () => import('./views/storage.view.js') },
   };
   for (const [g, def] of Object.entries(GROUPS)) {

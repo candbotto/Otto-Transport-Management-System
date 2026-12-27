@@ -99,7 +99,9 @@ const TABS = Object.freeze({
       'Work_Description', 'Spare_Amount', 'Labour_Amount', 'Other_Amount', 'Total_Amount', 'Attachment_URL',
       'Entered_By_User_ID', 'Remarks',
       // 24 Dec 2026: Preventive / Breakdown and workshop days (downtime, availability).
-      'Service_Type', 'Workshop_In', 'Workshop_Out'],
+      'Service_Type', 'Workshop_In', 'Workshop_Out',
+      // 27 Dec 2026: job card approval (Approvals › Maintenance job cards)
+      'Approval_Status', 'Approved_By', 'Approved_At', 'Approval_Comment'],
   },
   fastag: {
     tab: 'FASTag_Transactions', dateColumn: 'Transaction_Date', kind: 'transaction', idColumn: 'FASTag_Transaction_ID', idPrefix: 'FTG', idPad: 6,
@@ -172,6 +174,14 @@ const TABS = Object.freeze({
     tab: 'Month_Locks', kind: 'master', idColumn: 'Lock_ID', idPrefix: 'LCK', idPad: 4,
     // A month with Status = Locked accepts no new entry, edit or delete in any daily entry or expense tab.
     columns: ['Lock_ID', 'Month', 'Status', 'Notes'],
+  },
+  bills: {
+    tab: 'Monthly_Bills', kind: 'master', idColumn: 'Bill_ID', idPrefix: 'BIL', idPad: 5,
+    // 27 Dec 2026: one bill per data entry module per month; Manager – Fleet → Sr. Manager – Admin → Head – Factory & WH.
+    // Stage: L1 | L2 | L3 | Approved | Rejected. While sent (L1–L3) or Approved, that module-month cannot be changed.
+    columns: ['Bill_ID', 'Module', 'Month', 'Stage', 'Entries', 'Amount', 'Submitted_By', 'Submitted_At',
+      'L1_By', 'L1_At', 'L1_Comment', 'L2_By', 'L2_At', 'L2_Comment', 'L3_By', 'L3_At', 'L3_Comment',
+      'Rejected_By', 'Rejected_At', 'Rejected_Level', 'Reject_Reason', 'Notes'],
   },
   settings: {
     tab: 'App_Settings', kind: 'master', idColumn: 'Setting_ID', idPrefix: 'SET', idPad: 3,

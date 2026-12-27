@@ -33,11 +33,12 @@ const clean = (v) => (typeof v === 'string' ? v.trim() : v);
  * Fields are mapped by HEADER NAME, so the column order in the sheet can change.
  */
 class Repository {
-  constructor({ entity, client, cache, lock, idGenerator, audit, clock = () => new Date(), monthLocked = null }) {
+  constructor({ entity, client, cache, lock, idGenerator, audit, clock = () => new Date(), monthLocked = null, billLocked = null }) {
     this.entity = entity;
     this.def = getTab(entity);
     // Month lock (Admin › Month lock): async (YYYY-MM) → true when that month accepts no changes.
     this.monthLocked = this.def.dateColumn ? monthLocked : null;
+    this.billLocked = this.def.dateColumn ? billLocked : null;
     this.client = client;
     this.cache = cache;
     this.lock = lock;
@@ -422,6 +423,14 @@ class Repository {
       if (iso) ym = `${iso[1]}-${iso[2]}`;
       else if (dmy) ym = `${dmy[3]}-${String(dmy[2]).padStart(2, '0')}`;
       if (!ym) continue;
+      const bill = this.billLocked ? await this.billLocked(ym, this.entity) : null;
+      if (bill) {
+        const [y, m] = ym.split('-').map(Number);
+        const name = new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+        const where = bill.Stage === 'Approved' ? 'is approved' : 'has been sent for approval';
+        throw new ValidationError(`The ${name} bill for this module ${where} – its entries cannot be added, changed or deleted. Ask an approver to send it back (or an Admin to reopen it) first.`,
+          { fields: { [this.def.dateColumn]: 'this month\'s bill is in approval' } });
+      }
       if (await this.monthLocked(ym)) {
         const [y, m] = ym.split('-').map(Number);
         const name = new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });

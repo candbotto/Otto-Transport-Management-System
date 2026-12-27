@@ -1,0 +1,127 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createFakeSheets } = require('./helpers/fakeSheets');
+const { createDb } = require('../src/db');
+const { getTab, SYSTEM_COLUMNS } = require('../src/config/sheets.map');
+const { createBillsService, jobStatus } = require('../src/modules/bills/bills.service');
+const { createApprovalsService } = require('../src/modules/approvals/approvals.service');
+
+// Clearly fake people, vehicles and figures.
+const NOW = new Date('2026-12-27T05:00:00Z');
+const op = { userId: 'USR-OP', role: 'OPERATOR' };
+const l1 = { userId: 'USR-L1', role: 'MANAGER' };
+const l2 = { userId: 'USR-L2', role: 'MANAGER' };
+const l3 = { userId: 'USR-L3', role: 'APPROVER' };
+const admin = { userId: 'USR-AD', role: 'ADMIN' };
+const W = (e) => [...getTab(e).columns, ...SYSTEM_COLUMNS];
+const row = (entity, vals) => {
+  const h = W(entity); const o = Array(h.length).fill('');
+  Object.entries(vals).forEach(([k, v]) => { o[h.indexOf(k)] = v; });
+  o[h.indexOf('Is_Deleted')] = 'FALSE'; o[h.indexOf('Version')] = 1;
+  return o;
+};
+
+function setup() {
+  const sheets = createFakeSheets({
+    Counters: [getTab('counters').columns], Audit_Log: [getTab('auditLog').columns], Approvals: [W('approvals')],
+    User_Master: [W('users'), ...[['USR-OP', 'Test Operator'], ['USR-L1', 'Test Manager Fleet'], ['USR-L2', 'Test Manager Admin'], ['USR-L3', 'Test Head'], ['USR-AD', 'Test Admin']]
+      .map(([id, n]) => row('users', { User_ID: id, Username: id.toLowerCase(), Display_Name: n }))],
+    App_Settings: [W('settings'), ...[1, 2, 3].map((n) => row('settings', { Setting_ID: `SET-90${n}`, Setting_Key: `approvalLevel${n}User`, Setting_Value: `USR-L${n}` }))],
+    Monthly_Bills: [W('bills')], FASTag_Transactions: [W('fastag')], Food_Allowance: [W('food')], Cleaning_Transactions: [W('cleaning')],
+    Month_Locks: [W('monthLocks')],
+    Fuel_Transactions: [W('fuel'),
+      row('fuel', { Fuel_ID: 'FUL-1', Transaction_Date: '2026-11-03', Vehicle_No: 'TEST 01 A 0001', Quantity: 50, Total_Amount: 4500, Odometer_KM: 1000 }),
+      row('fuel', { Fuel_ID: 'FUL-2', Transaction_Date: '2026-11-20', Vehicle_No: 'TEST 01 A 0001', Quantity: 40, Total_Amount: 3600, Odometer_KM: 900 })],
+    Trip_Transactions: [W('trips'), row('trips', { Trip_ID: 'TRP-1', Trip_Date: '2026-11-03', Vehicle_No: 'TEST 01 A 0001', Start_KM: 100, Closing_KM: 140, Total_KM: 40 })],
+    OT_Transactions: [W('overtime'), row('overtime', { OT_ID: 'OT-1', OT_Date: '2026-11-05', Driver_Name: 'TESTDRIVER ONE', Calculated_OT_Amount: 75, Approval_Status: 'Pending' })],
+    Maintenance_Transactions: [W('maintenance'),
+      row('maintenance', { Maintenance_ID: 'MNT-1', Maintenance_Date: '2026-11-04', Vehicle_No: 'TEST 01 A 0001', Total_Amount: 2000, Bill_No: 'B1', Created_At: '2026-11-04T10:00:00+05:30' }),
+      row('maintenance', { Maintenance_ID: 'MNT-2', Maintenance_Date: '2026-12-27', Vehicle_No: 'TEST 01 A 0001', Total_Amount: 900, Bill_No: 'B2', Created_At: '2026-12-27T09:00:00+05:30' })],
+  });
+  const db = createDb({ client: sheets, clock: () => NOW });
+  return { db, bills: createBillsService({ db, clock: () => NOW }), ap: createApprovalsService({ db, clock: () => NOW }) };
+}
+
+test('bill goes Manager – Fleet → Sr. Manager – Admin → Factory Head, then locks the month', async () => {
+  const { db, bills } = setup();
+  const sent = await bills.send({ module: 'fuel', month: '2026-11' }, op);
+  assert.equal(sent.stage, 'L1');
+  assert.equal(sent.entries, 2);
+  assert.equal(sent.amount, undefined, 'data entry does not see the amount');
+  assert.ok(sent.checks.some((c) => /backwards/.test(c.text)), 'odometer check is shown');
+
+  // Level 2 and the Factory Head cannot jump the queue; data entry cannot approve.
+  await assert.rejects(() => bills.decide({ module: 'fuel', month: '2026-11', version: sent.version, action: 'approve' }, l2), /waiting for Test Manager Fleet/);
+  await assert.rejects(() => bills.decide({ module: 'fuel', month: '2026-11', version: sent.version, action: 'approve' }, l3), /level 1/);
+
+  let b = await bills.decide({ module: 'fuel', month: '2026-11', version: sent.version, action: 'approve', comment: 'ok' }, l1);
+  assert.equal(b.stage, 'L2');
+  assert.equal(b.amount, 8100);
+  b = await bills.decide({ module: 'fuel', month: '2026-11', version: b.version, action: 'approve' }, l2);
+  assert.equal(b.stage, 'L3', 'after both managers it goes to the Factory Head by itself');
+  assert.equal(b.waitingFor, 'Test Head');
+  b = await bills.decide({ module: 'fuel', month: '2026-11', version: b.version, action: 'approve' }, l3);
+  assert.equal(b.stage, 'Approved');
+  assert.deepEqual(b.steps.map((s) => s.by), ['Test Manager Fleet', 'Test Manager Admin', 'Test Head']);
+
+  // Fuel of November is locked; trips of November are not.
+  await assert.rejects(() => db.repo('fuel').update('FUL-1', { Remarks: 'x' }, { userId: 'USR-OP', expectedVersion: 1 }), /bill for this module is approved/);
+  await db.repo('trips').update('TRP-1', { Remarks: 'ok' }, { userId: 'USR-OP', expectedVersion: 1 });
+
+  // Signoff for prints, and Admin reopen.
+  const so = await bills.signoff('fuel', '2026-11');
+  assert.equal(so.steps[2].name, 'Test Head');
+  await assert.rejects(() => bills.decide({ module: 'fuel', month: '2026-11', version: b.version, action: 'reopen', comment: 'fix' }, l1), /Only an Admin/);
+  b = await bills.decide({ module: 'fuel', month: '2026-11', version: b.version, action: 'reopen', comment: 'wrong rate' }, admin);
+  assert.equal(b.stage, 'Rejected');
+  await db.repo('fuel').update('FUL-1', { Remarks: 'fixed' }, { userId: 'USR-OP', expectedVersion: 1 });
+});
+
+test('send back needs a reason, and Admin override is recorded', async () => {
+  const { bills } = setup();
+  let b = await bills.send({ module: 'trips', month: '2026-11' }, op);
+  await assert.rejects(() => bills.decide({ module: 'trips', month: '2026-11', version: b.version, action: 'reject' }, l1), /reason/);
+  b = await bills.decide({ module: 'trips', month: '2026-11', version: b.version, action: 'reject', comment: 'trip missing' }, l1);
+  assert.equal(b.stage, 'Rejected');
+  assert.equal(b.rejected.reason, 'trip missing');
+  b = await bills.send({ module: 'trips', month: '2026-11' }, op);
+  assert.equal(b.stage, 'L1');
+  b = await bills.decide({ module: 'trips', month: '2026-11', version: b.version, action: 'approve' }, admin);
+  assert.equal(b.stage, 'L2');
+  assert.match(b.steps[0].comment, /override by Test Admin for level 1/);
+});
+
+test('pending overtime and job cards stop a bill from being sent', async () => {
+  const { bills, ap } = setup();
+  await assert.rejects(() => bills.send({ module: 'overtime', month: '2026-11' }, op), /waiting for approval/);
+  const pend = await ap.list({ entity: 'overtime' }, l1);
+  await ap.decide({ entity: 'overtime', action: 'approve', items: [{ id: 'OT-1', version: pend.data[0].version }] }, l1);
+  const b = await bills.send({ module: 'overtime', month: '2026-11' }, op);
+  assert.equal(b.stage, 'L1');
+
+  // Maintenance: entries before 27 Dec 2026 count as approved; new ones are job cards waiting.
+  assert.equal(jobStatus({ Created_At: '2026-11-04T10:00:00+05:30' }), 'Approved');
+  assert.equal(jobStatus({ Created_At: '2026-12-27T09:00:00+05:30' }), 'Pending');
+  await bills.send({ module: 'maintenance', month: '2026-11' }, op);
+  await assert.rejects(() => bills.send({ module: 'maintenance', month: '2026-12' }, op), /job card/);
+  const cards = await ap.list({ entity: 'maintenance' }, l1);
+  assert.equal(cards.counts.Pending, 1);
+  await ap.decide({ entity: 'maintenance', action: 'approve', items: [{ id: 'MNT-2', version: cards.data[0].version }] }, l1);
+  const m = await bills.send({ module: 'maintenance', month: '2026-12' }, op);
+  assert.equal(m.stage, 'L1');
+});
+
+test('list shows each approver only what waits for them', async () => {
+  const { bills } = setup();
+  await bills.send({ module: 'fuel', month: '2026-11' }, op);
+  const mine1 = await bills.list({ view: 'mine' }, l1);
+  assert.deepEqual(mine1.data.map((x) => x.module), ['fuel']);
+  assert.equal(mine1.waitingForMe, 1);
+  const mine2 = await bills.list({ view: 'mine' }, l2);
+  assert.equal(mine2.data.length, 0);
+  const all = await bills.list({}, op);
+  assert.ok(all.data.find((x) => x.module === 'trips' && x.stage === 'None' && x.canSend));
+  assert.ok(all.data.every((x) => x.amount === undefined));
+});

@@ -1,5 +1,5 @@
 import { h, mount, formatNumber, formatDate, todayIst } from '../core/dom.js';
-import { reportButtons, printTable } from './report.out.js';
+import { reportButtons, printTable, wholeMonth } from './report.out.js';
 import { api } from '../core/api.js';
 import {
   money, monthStart, monthRange, tiles, vehicleTable, downloadCsv, toast, filterBar,
@@ -211,7 +211,7 @@ async function printFoodSheet(state) {
   if (!r.rows.length) { toast('No food allowance in this period', 'warn'); return; }
   const period = `${formatDate(r.from)} – ${formatDate(r.to)}`;
   await printTable({
-    title: 'Driver Food Allowance', file: `OTMS Food Allowance ${r.from} to ${r.to}`,
+    title: 'Driver Food Allowance', file: `OTMS Food Allowance ${r.from} to ${r.to}`, bill: wholeMonth(r.from, r.to, 'food'),
     info: [['Period', period], ['Drivers', formatNumber(r.rows.length)]],
     head: [['S.No', true], ['Emp Id'], ['Driver Name'], ['Bank Acc No'], ['Total Amount', true]],
     rows: r.rows.map((d, i) => [String(i + 1), d.Employee_ID || '', d.Driver_Name, d.Bank_Acc_No || '', money(d.amount)]),

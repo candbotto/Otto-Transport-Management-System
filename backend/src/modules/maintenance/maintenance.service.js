@@ -75,6 +75,8 @@ const dupKey = (r) => [
   collapse(r.Bill_No).toUpperCase(), letters(r._typedVendor || r.Vendor_Name), letters(r.Work_Description), round2(toNum(r.Total_Amount) || 0),
 ].join('|');
 
+const JOB_CARD_PENDING = Object.freeze({ Approval_Status: 'Pending', Approved_By: '', Approved_At: '', Approval_Comment: '' });
+
 function createMaintenanceService({ db, clock = () => new Date(), logger }) {
   const repo = db.repo('maintenance');
 
@@ -234,6 +236,8 @@ function createMaintenanceService({ db, clock = () => new Date(), logger }) {
     async create(input, ctx = {}) {
       const { data, merged } = await entry(input, { creating: true });
       data.Entered_By_User_ID = ctx.userId || '';
+      // 27 Dec 2026: every new maintenance entry is a job card that a manager approves (Approvals › Maintenance job cards).
+      Object.assign(data, JOB_CARD_PENDING);
       return present(await repo.insert(data, { ...ctx, guard: guardFor(merged) }));
     },
 
@@ -242,6 +246,8 @@ function createMaintenanceService({ db, clock = () => new Date(), logger }) {
       const current = await repo.findById(id, { fresh: true });
       if (!current) throw new NotFoundError('Maintenance entry not found');
       const { data, merged } = await entry(body, { creating: false, current: present(current) });
+      // A changed job card goes back for approval (as overtime does).
+      Object.assign(data, JOB_CARD_PENDING);
       return present(await repo.update(id, data, { ...ctx, expectedVersion, guard: guardFor(merged) }));
     },
 

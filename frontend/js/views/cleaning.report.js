@@ -128,7 +128,7 @@ export async function renderCleaningAmount(outlet) {
     const r = report;
     // Emp Id and bank account come with the report, matched to Masters › Drivers by ID or exact name (27 Dec 2026).
     await printTable({
-      title: 'Driver Cleaning Amount', landscape: true, file: `OTMS Cleaning Amount ${longMonth(r.month)}`,
+      title: 'Driver Cleaning Amount', landscape: true, file: `OTMS Cleaning Amount ${longMonth(r.month)}`, bill: { module: 'cleaning', month: r.month },
       info: [['Month', longMonth(r.month)], ['Working days', r.workingDays ?? 'not entered'], ['Fixed amount', rupees(r.fixedAmount)], ['Daily rate', rupees(r.dailyRate)]],
       head: [['S.No', true], ['Emp Id'], ['Driver Name'], ['Bank Acc No'], ['Days Checked', true], ['Cleaning OK', true], ['Alcohol OK', true], ['Uniform OK', true], ['Eligible Days', true], ['Total Amount', true]],
       rows: r.rows.map((d, i) => [String(i + 1), d.Employee_ID || '—', d.Driver_Name, d.In_Master ? (d.Bank_Acc_No || 'Not in master') : 'Not in Driver Master',

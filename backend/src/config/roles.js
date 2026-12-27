@@ -21,7 +21,7 @@ const MODULES = Object.freeze([
   'trips', 'fuel', 'maintenance', 'fastag', 'food', 'cleaning', 'overtime',
   'approvals', 'reports', 'users', 'audit', 'storage',
   'otherExpenses', 'tyres', 'accidents', 'budgets', 'savings', 'monthLocks', 'settings',
-  'busAllocations', 'duties',
+  'busAllocations', 'duties', 'bills',
 ]);
 const ACTIONS = Object.freeze(['read', 'create', 'update', 'delete', 'approve', 'export', 'manage']);
 
@@ -34,6 +34,8 @@ const TRANSACTIONS = ['trips', 'fuel', 'maintenance', 'fastag', 'food', 'cleanin
 // Cost planning and control – Super Admin, C&B Admin and Admin only (costs stay with them).
 const COST_ADMIN = ['budgets', 'savings', 'monthLocks', 'settings'];
 const APPROVABLE = ['trips', 'fuel', 'maintenance', 'food', 'cleaning', 'overtime'];
+// Monthly bills (27 Dec 2026): read = see status; create = send for approval; approve = act at your level (see bills.service).
+const BILLS_ALL = ['bills:read', 'bills:create', 'bills:approve'];
 
 const each = (mods, actions) => mods.flatMap((m) => actions.map((a) => `${m}:${a}`));
 
@@ -47,6 +49,7 @@ const ROLES = Object.freeze({
     label: 'Admin',
     description: 'All transport data, cost reports and approvals; can see users but not change them',
     permissions: [
+      ...BILLS_ALL,
       'dashboard:read', 'users:read', 'audit:read',
       ...each([...MASTERS, ...TRANSACTIONS], ['read', 'create', 'update', 'delete', 'manage']),
       ...each(APPROVABLE, ['approve']),
@@ -58,6 +61,7 @@ const ROLES = Object.freeze({
     label: 'C&B Admin',
     description: 'Everything an Admin has, plus Storage (sheet size, archive) – for C&B Consulting & Beyond only',
     permissions: [
+      ...BILLS_ALL,
       'dashboard:read', 'users:read', 'audit:read',
       ...each([...MASTERS, ...TRANSACTIONS], ['read', 'create', 'update', 'delete', 'manage']),
       ...each(APPROVABLE, ['approve']),
@@ -70,6 +74,7 @@ const ROLES = Object.freeze({
     label: 'Transport Manager',
     description: 'All transport data, approvals and reports',
     permissions: [
+      ...BILLS_ALL,
       'dashboard:read', 'users:read', 'audit:read',
       ...each([...MASTERS, ...TRANSACTIONS], ['read', 'create', 'update', 'delete']),
       ...each(APPROVABLE, ['approve']),
@@ -80,6 +85,7 @@ const ROLES = Object.freeze({
     label: 'Supervisor / Approver',
     description: 'Enters and approves day-to-day transactions',
     permissions: [
+      'bills:read', 'bills:create',
       'dashboard:read',
       ...each(MASTERS, ['read']),
       ...each(TRANSACTIONS, ['read', 'create', 'update']),
@@ -92,6 +98,7 @@ const ROLES = Object.freeze({
     label: 'Approver (dashboard and approvals only)',
     description: 'Sees the dashboard and approves or rejects pending entries; cannot add, edit or delete entries',
     permissions: [
+      'bills:read', 'bills:approve',
       'dashboard:read',
       ...each(APPROVABLE, ['approve']),
       'approvals:read', 'approvals:approve',
@@ -101,6 +108,7 @@ const ROLES = Object.freeze({
     label: 'Data Entry Operator',
     description: 'Enters transactions; cannot delete or approve',
     permissions: [
+      'bills:read', 'bills:create',
       'dashboard:read',
       ...each(MASTERS, ['read']),
       ...each(TRANSACTIONS, ['read', 'create', 'update']),
@@ -110,6 +118,7 @@ const ROLES = Object.freeze({
     label: 'Viewer / Accounts',
     description: 'Read-only access to entries (no cost reports)',
     permissions: [
+      'bills:read',
       'dashboard:read',
       ...each([...MASTERS, ...TRANSACTIONS], ['read']),
       'approvals:read',

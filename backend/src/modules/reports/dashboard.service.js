@@ -25,6 +25,17 @@ function createDashboardService({ db, services, clock = () => new Date() }) {
 
       const todayRows = tripsToday ? tripsToday.data : [];
       const vehiclesToday = new Set(todayRows.map((t) => t.Vehicle_ID).filter(Boolean));
+      // 27 Dec 2026: vehicles that ran in the last 7 days but have no trip entered today (data entry checklist).
+      const weekAgo = new Date(Date.parse(`${today}T00:00:00Z`) - 7 * DAY).toISOString().slice(0, 10);
+      // Matched by vehicle number (older trip rows carry no Vehicle_ID).
+      const vno = (x) => String(x || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+      const enteredToday = new Set(todayRows.map((t) => vno(t.Vehicle_No)).filter(Boolean));
+      const ranLately = new Map();
+      for (const t of await db.repo('trips').findAll()) {
+        const d = anyDate(t.Trip_Date);
+        if (d >= weekAgo && d < today && vno(t.Vehicle_No)) ranLately.set(vno(t.Vehicle_No), String(t.Vehicle_No).trim());
+      }
+      const missingToday = [...ranLately].filter(([k]) => !enteredToday.has(k)).map(([, no]) => no).sort();
       const s = trips ? trips.summary : null;
       const timed = s ? s.onTime + s.late : 0;
 
@@ -69,6 +80,7 @@ function createDashboardService({ db, services, clock = () => new Date() }) {
           morning: todayRows.filter((t) => t.Shift === 'Morning').length,
           evening: todayRows.filter((t) => t.Shift === 'Evening').length,
           vehiclesWithTrip: vehiclesToday.size,
+          missingToday,
           cleaningChecks: cleaning.filter((c) => anyDate(c.Cleaning_Date) === today).length,
         },
         month: {

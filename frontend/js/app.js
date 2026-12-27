@@ -34,16 +34,22 @@ function buildSidebar() {
   refreshApprovalBadge();
 }
 
-/** Approvers see how many overtime entries wait for them next to "Approvals" in the menu. */
+/** Approvers see how many bills and entries wait for them next to "Approvals" in the menu. */
 let badgeAt = 0;
 window.addEventListener('otms:approvals-changed', () => refreshApprovalBadge(true));
 async function refreshApprovalBadge(force = false) {
-  if (!auth.can('approvals:approve') || (!force && Date.now() - badgeAt < 20000)) return;
+  if (!(auth.can('approvals:approve') || auth.can('bills:approve')) || (!force && Date.now() - badgeAt < 20000)) return;
   badgeAt = Date.now();
   const link = document.querySelector('#nav .nav-btn[data-name="approvals"]');
   if (!link) return;
-  const counts = await api.get('/api/v1/approvals/count').catch(() => null);
-  const n = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : 0;
+  // 27 Dec 2026: monthly bills waiting at my level, plus overtime / job cards for the managers (the Factory Head
+  // approves bills only).
+  const entries = auth.can('approvals:approve') && (auth.user || {}).role !== 'APPROVER';
+  const [counts, bills] = await Promise.all([
+    entries ? api.get('/api/v1/approvals/count').catch(() => null) : null,
+    auth.can('bills:approve') ? api.get('/api/v1/bills?view=mine', { full: true }).catch(() => null) : null,
+  ]);
+  const n = (counts ? Object.values(counts).reduce((a, b) => a + b, 0) : 0) + (bills ? bills.waitingForMe : 0);
   let badge = link.querySelector('.nav-badge');
   if (!badge) { badge = h('span', { class: 'nav-badge', 'aria-label': 'waiting for approval' }); link.appendChild(badge); }
   badge.textContent = n ? String(n) : '';

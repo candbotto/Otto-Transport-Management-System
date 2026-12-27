@@ -140,7 +140,7 @@ test('overtime entry: priced by the server, pending, no duplicates, locked once 
   const mine = pend.data.find((x) => x.id === own.OT_ID);
   assert.equal(mine.ownEntry, true); assert.equal(mine.canDecide, false);
   assert.equal(pend.data.find((x) => x.id === a.OT_ID).enteredBy, 'Test Operator');
-  assert.deepEqual(await ap.pendingCounts(), { overtime: 2 });
+  assert.deepEqual(await ap.pendingCounts(), { overtime: 2, maintenance: 0 });
 });
 
 test('overtime report: approved only, daily cap applied, pending shown apart', async () => {

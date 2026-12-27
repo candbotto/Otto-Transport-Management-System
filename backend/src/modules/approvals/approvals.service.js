@@ -4,6 +4,7 @@ const { ValidationError } = require('../../utils/errors');
 const { collapse, toNum, paginate, enteredFirst } = require('../expenses/expense.common');
 const { toIstIso } = require('../../utils/dates');
 const { hasPermission, normalizeRole } = require('../../config/roles');
+const { jobStatus } = require('../bills/bills.service');
 
 /**
  * Approvals: entries that wait for an approver before they count (today: overtime).
@@ -39,9 +40,26 @@ const ENTITIES = {
       };
     },
   },
+  // 27 Dec 2026: maintenance job cards – a manager approves the work / bill before it goes into the monthly bill.
+  maintenance: {
+    label: 'Maintenance job card',
+    repo: 'maintenance',
+    idCol: 'Maintenance_ID',
+    date: (r) => r.Maintenance_Date,
+    status: (r) => jobStatus(r),
+    summary(r) {
+      const amount = toNum(r.Total_Amount) ?? ((toNum(r.Spare_Amount) || 0) + (toNum(r.Labour_Amount) || 0) + (toNum(r.Other_Amount) || 0));
+      return {
+        who: r.Vendor_Name, vehicle: r.Vehicle_No, title: [collapse(r.Work_Category), collapse(r.Service_Type)].filter(Boolean).join(' · ') || 'Maintenance',
+        detail: [collapse(r.Work_Description), collapse(r.Bill_No) ? `bill ${collapse(r.Bill_No)}` : 'no bill no', toNum(r.Odometer_KM) ? `${toNum(r.Odometer_KM)} KM` : ''].filter(Boolean).join(' · '),
+        remarks: r.Remarks, amount,
+      };
+    },
+  },
 };
 const DECISIONS = { approve: 'Approved', reject: 'Rejected', reopen: 'Pending' };
-const STATUS = (r) => (['Pending', 'Approved', 'Rejected'].includes(collapse(r.Approval_Status)) ? collapse(r.Approval_Status) : 'Pending');
+const PLAIN = (r) => (['Pending', 'Approved', 'Rejected'].includes(collapse(r.Approval_Status)) ? collapse(r.Approval_Status) : 'Pending');
+const statusFn = (e) => e.status || PLAIN;
 
 function createApprovalsService({ db, clock = () => new Date(), logger }) {
   const history = db.repo('approvals');
@@ -65,6 +83,7 @@ function createApprovalsService({ db, clock = () => new Date(), logger }) {
       const e = entityOf(name);
       const status = query.status || 'Pending';
       const names = await userNames();
+      const STATUS = statusFn(e);
       const all = await db.repo(e.repo).findAll();
       const counts = { Pending: 0, Approved: 0, Rejected: 0 };
       all.forEach((r) => { counts[STATUS(r)] += 1; });
@@ -100,7 +119,7 @@ function createApprovalsService({ db, clock = () => new Date(), logger }) {
     /** How many entries wait, per type (for the menu badge and the dashboard). */
     async pendingCounts() {
       const out = {};
-      for (const [name, e] of Object.entries(ENTITIES)) out[name] = (await db.repo(e.repo).findAll()).filter((r) => STATUS(r) === 'Pending').length;
+      for (const [name, e] of Object.entries(ENTITIES)) out[name] = (await db.repo(e.repo).findAll().catch(() => [])).filter((r) => statusFn(e)(r) === 'Pending').length;
       return out;
     },
 
@@ -121,6 +140,7 @@ function createApprovalsService({ db, clock = () => new Date(), logger }) {
       const comment = collapse(body.comment).slice(0, 500);
       if (body.action === 'reject' && !comment) throw new ValidationError('Please give a reason for rejecting', { fields: { comment: 'is required' } });
       const superAdmin = normalizeRole(ctx.role) === 'SUPER_ADMIN';
+      const STATUS = statusFn(e);
       const now = toIstIso(clock());
       const done = [];
       const failed = [];

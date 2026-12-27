@@ -40,6 +40,8 @@ const { createMaintenanceService } = require('./modules/maintenance/maintenance.
 const { fastagRoutes, foodRoutes, fuelRoutes, maintenanceRoutes } = require('./modules/expenses/expense.routes');
 const { createOvertimeService } = require('./modules/overtime/overtime.service');
 const { createApprovalsService } = require('./modules/approvals/approvals.service');
+const { createBillsService } = require('./modules/bills/bills.service');
+const { billsRoutes } = require('./modules/bills/bills.routes');
 const { createAuditViewer } = require('./modules/audit/audit.viewer');
 const { overtimeRoutes, approvalsRoutes, auditRoutes } = require('./modules/overtime/overtime.routes');
 const { logger: defaultLogger } = require('./utils/logger');
@@ -147,6 +149,7 @@ function createApp({
   app.locals.overtimeService = overtimeService;
   app.use('/api/v1/overtime', requireUser, overtimeRoutes({ service: overtimeService }));
   app.use('/api/v1/approvals', requireUser, approvalsRoutes({ service: createApprovalsService({ db, clock, logger }) }));
+  app.use('/api/v1/bills', requireUser, billsRoutes({ service: createBillsService({ db, cleaning: cleaningService, clock, logger }) }));
   app.use('/api/v1/audit', requireUser, auditRoutes({ service: createAuditViewer({ db }) }));
   // Speed: lists, the dashboard and reports reuse their last answer until the data changes (same answer, no
   // recalculation over every row). Same figures as before – only kept, never altered.

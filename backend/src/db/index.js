@@ -1,5 +1,8 @@
 'use strict';
 
+const BILL_MODULES = new Set(['trips', 'fuel', 'fastag', 'maintenance', 'food', 'cleaning', 'overtime']);
+const BILL_LOCKING = new Set(['L1', 'L2', 'L3', 'Approved']);
+
 const { Repository } = require('./repository');
 const { IdGenerator } = require('./idGenerator');
 const { KeyedLock } = require('./lock');
@@ -37,6 +40,17 @@ function createDb({ client, authClient, cacheTtlMs = 30000, clock } = {}) {
     }
     return rows.some((r) => monthKey(r.Month) === ym && String(r.Status || 'Locked').trim().toLowerCase() !== 'open');
   };
+  // Monthly bills (27 Dec 2026): a bill that is sent (waiting at any level) or approved locks its module-month.
+  let noBillTabUntil = 0;
+  const billLocked = async (ym, entity) => {
+    if (!BILL_MODULES.has(entity) || Date.now() < noBillTabUntil) return null;
+    let rows;
+    try { rows = await api.repo('bills').findAll(); } catch (err) {
+      if (/missing from the spreadsheet/.test(err.message)) { noBillTabUntil = Date.now() + 600000; return null; }
+      throw err;
+    }
+    return rows.find((r) => r.Module === entity && r.Month === ym && BILL_LOCKING.has(String(r.Stage || '').trim())) || null;
+  };
 
   const clientFor = (entity) => {
     if (getTab(entity).store !== 'auth') return client;
@@ -53,7 +67,7 @@ function createDb({ client, authClient, cacheTtlMs = 30000, clock } = {}) {
     repo(entity) {
       if (!repos.has(entity)) {
         repos.set(entity, new Repository({
-          entity, client: clientFor(entity), cache, lock, idGenerator, audit, clock, monthLocked,
+          entity, client: clientFor(entity), cache, lock, idGenerator, audit, clock, monthLocked, billLocked,
         }));
       }
       return repos.get(entity);

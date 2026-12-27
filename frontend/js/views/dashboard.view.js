@@ -36,7 +36,12 @@ function syncLine(sync) {
 
 export async function render(outlet) {
   const user = auth.user;
-  const [d, sync] = await Promise.all([api.get('/api/v1/dashboard'), api.get('/api/v1/documents/sync').catch(() => null)]);
+  const entryApprover = auth.can('approvals:approve') && user.role !== 'APPROVER';
+  const [d, sync, bills, entryCounts] = await Promise.all([
+    api.get('/api/v1/dashboard'), api.get('/api/v1/documents/sync').catch(() => null),
+    auth.can('bills:read') ? api.get('/api/v1/bills?view=all', { full: true }).catch(() => null) : null,
+    entryApprover ? api.get('/api/v1/approvals/count').catch(() => null) : null,
+  ]);
   const t = d.todayStats;
   const m = d.month;
   const monthLabel = new Date(`${m.month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -55,6 +60,21 @@ export async function render(outlet) {
     ['Overloaded trips', formatNumber(m.overloaded), 'More passengers than seats'],
     ['Alcohol check failures', formatNumber(m.alcoholFails), `${formatNumber(m.notEligible)} of ${formatNumber(m.cleaningChecks)} cleaning checks not eligible`],
   ]);
+
+  // 27 Dec 2026: what each person has to do – bills at my level, entries to approve, bills sent back, vehicles not entered.
+  const monthName = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const todo = [];
+  const mineBills = bills ? bills.data.filter((b) => b.mine) : [];
+  if (mineBills.length) todo.push(h('li', {}, h('b', {}, `${mineBills.length} monthly bill${mineBills.length === 1 ? '' : 's'} waiting for your approval: `), mineBills.slice(0, 6).map((b) => `${b.label} ${monthName(b.month)}`).join(', '), ' ', h('a', { href: '#/approvals/bills' }, 'Review')));
+  if (entryCounts && entryCounts.overtime) todo.push(h('li', {}, h('b', {}, `${entryCounts.overtime} overtime entr${entryCounts.overtime === 1 ? 'y' : 'ies'}`), ' to approve ', h('a', { href: '#/approvals/overtime' }, 'Open')));
+  if (entryCounts && entryCounts.maintenance) todo.push(h('li', {}, h('b', {}, `${entryCounts.maintenance} maintenance job card${entryCounts.maintenance === 1 ? '' : 's'}`), ' to approve ', h('a', { href: '#/approvals/maintenance' }, 'Open')));
+  const sentBack = bills && auth.can('bills:create') ? bills.data.filter((b) => b.stage === 'Rejected') : [];
+  if (sentBack.length) todo.push(h('li', {}, h('span', { class: 'pill bad' }, 'Sent back'), ' ', sentBack.slice(0, 6).map((b) => `${b.label} ${monthName(b.month)}${b.rejected ? ` (${b.rejected.reason})` : ''}`).join('; '), ' – fix and send again ', h('a', { href: '#/approvals/bills' }, 'Open')));
+  const lastMonth = (() => { const [y, m] = d.today.split('-').map(Number); return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7); })();
+  const unsent = bills && auth.can('bills:create') && Number(d.today.slice(8, 10)) >= 3 ? bills.data.filter((b) => b.month === lastMonth && b.stage === 'None' && b.entries) : [];
+  if (unsent.length) todo.push(h('li', {}, h('b', {}, `${monthName(lastMonth)} bills not sent yet: `), unsent.map((b) => b.label).join(', '), ' ', h('a', { href: '#/approvals/bills' }, 'Send')));
+  if (auth.can('trips:create') && t.missingToday && t.missingToday.length) todo.push(h('li', {}, h('b', {}, `${t.missingToday.length} vehicle${t.missingToday.length === 1 ? '' : 's'} with no trip entered today `), h('span', { class: 's' }, '(ran in the last 7 days): '), t.missingToday.slice(0, 20).join(', '), t.missingToday.length > 20 ? ' …' : ''));
+  const todoCard = todo.length ? h('div', { class: 'card todo-card' }, h('h2', {}, 'Waiting for you'), h('ul', { class: 'todo-list' }, todo)) : null;
 
   const quick = [
     auth.can('trips:create') ? h('a', { class: 'btn primary', href: '#/daily/trips' }, 'Enter trips') : null,
@@ -86,6 +106,7 @@ export async function render(outlet) {
 
   mount(outlet,
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, `Today · ${formatDate(d.today)}`, h('small', {}, ` Welcome, ${user.displayName}`)), quick),
+    todoCard,
     todayTiles,
     h('h2', { class: 'sec-title' }, monthLabel),
     monthTiles,

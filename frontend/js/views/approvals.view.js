@@ -13,7 +13,16 @@ const PILL = { Pending: 'warn', Approved: 'good', Rejected: 'bad', Reopened: 'mu
  *   History  – every decision (Approvals sheet)
  * Nobody approves their own entry, except a Super Admin.
  */
-export async function render(outlet) {
+const KINDS = {
+  overtime: { noun: 'overtime', title: 'Overtime', cols: ['Date', 'Driver', 'Vehicle', 'OT rule', 'Details'], search: 'Search driver, vehicle, rule, OT no…',
+    note: 'Approved overtime is locked and counts in Reports › Overtime and in the monthly Overtime bill. Rejected entries go back to the person who entered them with your reason. Nobody approves their own entry (except a Super Admin). Every decision is kept in the Approvals sheet.' },
+  maintenance: { noun: 'job cards', title: 'Maintenance job cards', cols: ['Date', 'Workshop / vendor', 'Vehicle', 'Work', 'Details'], search: 'Search vendor, vehicle, work, bill no…',
+    note: 'Every new or changed maintenance entry is a job card: approve the work and the bill here before the month\'s Maintenance bill is sent. Entries made before 27 Dec 2026 count as approved. Every decision is kept in the Approvals sheet.' },
+};
+
+export async function render(outlet, { route } = {}) {
+  const entity = route && route.name === 'maintenance' ? 'maintenance' : 'overtime';
+  const K = KINDS[entity];
   const canDecide = auth.can('approvals:approve');
   const state = { status: 'Pending', from: '', to: '', q: '', page: 1 };
   const picked = new Map();
@@ -29,7 +38,7 @@ export async function render(outlet) {
   const toIn = h('input', { type: 'date', id: 'f-to', onchange: (e) => { state.to = e.target.value; state.page = 1; load(); } });
   const filters = h('div', {},
     h('label', {}, h('b', {}, 'From '), fromIn), h('label', {}, h('b', {}, 'To '), toIn),
-    h('input', { type: 'search', placeholder: 'Search driver, vehicle, rule, OT no…', 'aria-label': 'Search', oninput: (e) => { clearTimeout(t); t = setTimeout(() => { state.q = e.target.value.trim(); state.page = 1; load(); }, 400); } }));
+    h('input', { type: 'search', placeholder: K.search, 'aria-label': 'Search', oninput: (e) => { clearTimeout(t); t = setTimeout(() => { state.q = e.target.value.trim(); state.page = 1; load(); }, 400); } }));
   const setRange = (from, to) => { state.from = from; state.to = to; fromIn.value = from; toIn.value = to; state.page = 1; load(); };
 
   const head = h('thead');
@@ -47,10 +56,10 @@ export async function render(outlet) {
     Object.entries(tabBtn).forEach(([k, b]) => { b.classList.toggle('active', k === state.status); b.setAttribute('aria-selected', String(k === state.status)); });
     try {
       if (state.status === 'History') {
-        const res = await api.get(`/api/v1/approvals/history?${qs({ status: '', pageSize: 50 })}`, { full: true });
+        const res = await api.get(`/api/v1/approvals/history?${qs({ status: '', pageSize: 50, entity })}`, { full: true });
         if (mine === seq) drawHistory(res);
       } else {
-        const res = await api.get(`/api/v1/approvals?entity=overtime&${qs()}`, { full: true });
+        const res = await api.get(`/api/v1/approvals?entity=${entity}&${qs()}`, { full: true });
         if (mine === seq) drawList(res);
       }
     } catch (err) { if (mine === seq) toast(err.message, 'bad'); } finally { if (mine === seq) busy.hidden = true; }
@@ -58,7 +67,7 @@ export async function render(outlet) {
 
   function decideButtons() {
     clear(tools);
-    tools.appendChild(h('h2', { class: 'sec-title grow' }, state.status === 'Pending' ? 'Overtime waiting for approval' : `${state.status} overtime`,
+    tools.appendChild(h('h2', { class: 'sec-title grow' }, state.status === 'Pending' ? `${K.title} waiting for approval` : `${state.status} ${K.noun}`,
       h('small', {}, picked.size ? ` · ${picked.size} ticked` : '')));
     if (!canDecide) return;
     const sel = () => [...picked.values()];
@@ -82,7 +91,7 @@ export async function render(outlet) {
       checked: pickable.length > 0 && pickable.every((r) => picked.has(r.id)),
       onchange: (e) => { pickable.forEach((r) => (e.target.checked ? picked.set(r.id, r) : picked.delete(r.id))); drawList(res); },
     });
-    mount(head, h('tr', {}, h('th', {}, all), ['Date', 'Driver', 'Vehicle', 'OT rule', 'Details'].map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'),
+    mount(head, h('tr', {}, h('th', {}, all), K.cols.map((x) => h('th', {}, x)), h('th', { class: 'num' }, 'Amount'),
       h('th', {}, state.status === 'Pending' ? 'Entered by' : 'Decision'), canDecide ? h('th', {}, '') : null));
     clear(tbody);
     if (!rows.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 9, class: 'empty' }, state.status === 'Pending' ? 'Nothing is waiting for approval.' : 'No entries here.')));
@@ -120,7 +129,7 @@ export async function render(outlet) {
     for (const r of res.data) {
       tbody.appendChild(h('tr', {},
         h('td', { class: 'nowrap' }, formatDateTime(r.Decided_At)),
-        h('td', {}, h('b', {}, r.Record_ID), h('div', { class: 's' }, r.Entity === 'overtime' ? 'Overtime' : r.Entity)),
+        h('td', {}, h('b', {}, r.Record_ID), h('div', { class: 's' }, r.Entity === 'overtime' ? 'Overtime' : r.Entity === 'maintenance' ? 'Maintenance job card' : r.Entity)),
         h('td', {}, h('span', { class: `pill ${PILL[r.Status] || 'muted'}` }, r.Status)),
         h('td', {}, r.Decided_By_Name),
         h('td', { class: 's' }, r.Requested_By_Name),
@@ -131,7 +140,7 @@ export async function render(outlet) {
 
   async function decide(action, list, comment = '') {
     try {
-      const out = await api.post('/api/v1/approvals/decide', { entity: 'overtime', action, comment, items: list.map((r) => ({ id: r.id, version: r.version })) });
+      const out = await api.post('/api/v1/approvals/decide', { entity, action, comment, items: list.map((r) => ({ id: r.id, version: r.version })) });
       const verb = { approve: 'Approved', reject: 'Rejected', reopen: 'Reopened' }[action];
       if (out.done.length) toast(`${verb} ${out.done.length} ${out.done.length === 1 ? 'entry' : 'entries'}`);
       if (out.failed.length) toast(`${out.failed.length} not changed: ${out.failed.map((f) => `${f.id} ${f.message}`).join('; ')}`, 'warn');
@@ -162,6 +171,6 @@ export async function render(outlet) {
     tools, busy,
     h('div', { class: 'tbl-wrap' }, h('table', {}, head, tbody)),
     pagerBox,
-    h('p', { class: 'note' }, 'Approved overtime is locked and counts in Reports › Overtime. Rejected entries go back to the person who entered them with your reason. Nobody approves their own entry (except a Super Admin). Every decision is kept in the Approvals sheet.'));
+    h('p', { class: 'note' }, K.note));
   await load();
 }

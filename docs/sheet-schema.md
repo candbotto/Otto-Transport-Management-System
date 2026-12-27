@@ -534,3 +534,19 @@ vehicle to its entries. Cards show short Indian amounts (₹50K, ₹2.03 L, ₹2
 - Fleet MIS: "MIS presentation – 3 slides (PPT)" replaces the 3-page PDF. Built in the browser with pptxgenjs 4.0.1 (MIT, `frontend/assets/vendor/`). Uses the period chosen on screen: `GET /api/v1/reports/mis-pack?from&to` returns `deckLeaks` (area, finding, vehicles, ₹ period, ₹ a year, C&B recommendation, owner) and 6 months. The screen adds "What changed vs last period" (`core/mis.insights.js`) and "Month by month" (6 months, ▲/▼). New report periods: This quarter, Last quarter, Last 6 months, Last 12 months.
 - Printing: tables with 9+ columns print landscape, 12+ in smaller text, 15+ scaled down, and cells wrap, so no column is cut off. Phone-only rules no longer apply on paper. Choice-button rows are only as wide as their buttons.
 - Cleaning amount: checks saved with a driver name only are matched to the Driver Master by exact name (initials in any order, punctuation ignored, `src/utils/driverMatch.js`). The summary rows carry Employee_ID, Bank_Acc_No and In_Master, and the payment sheet, screen and CSV use them. Names that do not match exactly show "Not in Driver Master"; spelling is never guessed. Cleaning_Monthly_Summary columns are unchanged.
+
+## 27 Dec 2026 – Monthly bills, three-level approval, maintenance job cards
+
+- **New tab `Monthly_Bills`** (main sheet): one row per data entry module per month (trips, fuel, fastag, maintenance,
+  food, cleaning, overtime). Columns: Bill_ID, Module, Month, Stage (L1 | L2 | L3 | Approved | Rejected), Entries,
+  Amount (snapshot when sent), Submitted_By/At, L1_By/At/Comment, L2_By/At/Comment, L3_By/At/Comment, Rejected_By/At,
+  Rejected_Level, Reject_Reason, Notes + system columns.
+  Flow: data entry sends → level 1 Manager – Fleet → level 2 Sr. Manager – Admin → level 3 Head – Factory & WH (moves on
+  by itself after level 2) → Approved. Super Admin / C&B Admin / Admin can act at any level (recorded as override).
+  While a bill is at L1–L3 or Approved, that module's entries of that month cannot be added, changed or deleted.
+- **App_Settings** keys `approvalLevel1User`, `approvalLevel2User`, `approvalLevel3User` = User_ID of each approver
+  (SET-901…903: USR-0007 Mr. VASEEM ALI, USR-0008 Mr. GUHANATHAN P, USR-0009 Mr. P.V ARUNMOZHI).
+- **Maintenance_Transactions**: four columns added at the end (AD:AG) – Approval_Status, Approved_By, Approved_At,
+  Approval_Comment. Each new or changed maintenance entry is a job card (Pending) approved in Approvals › Maintenance
+  job cards; entries created before 27 Dec 2026 count as approved. Pending/rejected job cards stop the month's bill.
+- Every bill decision is also written to the `Approvals` tab (Entity `bill.<module>`).

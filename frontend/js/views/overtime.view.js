@@ -3,7 +3,7 @@ import { api } from '../core/api.js';
 import { viewButton } from './entry.view.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
-import { printTable } from './report.out.js';
+import { printTable, wholeMonth } from './report.out.js';
 import {
   money, monthStart, pager, downloadCsv, toast, autoLatestMonth, entryForm, filterBar,
 } from './expense.parts.js';
@@ -290,7 +290,7 @@ export async function render(outlet) {
       if (!p.rows.length) { toast('No approved overtime to pay in this period', 'warn'); return; }
       const inr = (v) => `₹${new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)}`;
       await printTable({
-        title: 'Overtime – payment sheet', landscape: true, file: `OTMS Overtime ${state.from} to ${state.to}`,
+        title: 'Overtime – payment sheet', landscape: true, file: `OTMS Overtime ${state.from} to ${state.to}`, bill: wholeMonth(p.from, p.to, 'overtime'),
         info: [['Period', `${formatDate(p.from)} – ${formatDate(p.to)}`], ['Drivers', formatNumber(p.rows.length)]],
         head: [['S.no', true], ['Emp Id'], ['Driver Name'], ['Bank Acc No'], ['OT days', true], ['Entries', true], ['Approved OT', true], ['Daily cap cut', true], ['Total Amount', true]],
         rows: p.rows.map((r, i) => [String(i + 1), r.Employee_ID || '', h('b', {}, r.Driver_Name), r.Bank_Acc_No || '', formatNumber(r.days), formatNumber(r.entries), inr(r.gross), r.capCut ? inr(r.capCut) : '—', h('b', {}, inr(r.payable))]),

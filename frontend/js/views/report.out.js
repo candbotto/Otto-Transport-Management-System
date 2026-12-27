@@ -65,15 +65,33 @@ function getSigners() {
   if (!signers) signers = api.get('/api/v1/signatories').catch(() => { signers = null; return {}; });
   return signers;
 }
-export async function ackBlock() {
+/** { module, month } when from–to lies within one calendar month, starting on the 1st (so the sheet can carry that month's bill approvals). */
+export function wholeMonth(from, to, module) {
+  // From the 1st to any day of the same month (the rest of the month may not have happened yet).
+  if (!/^\d{4}-\d{2}-01$/.test(String(from || '')) || String(to || '').slice(0, 7) !== String(from).slice(0, 7)) return null;
+  return { module, month: from.slice(0, 7) };
+}
+
+/**
+ * The four sign-off boxes. With `bill` ({ module, month }) and a monthly bill in approval, the boxes carry the
+ * real approvers and the date each one approved (27 Dec 2026); otherwise names only, for signing by hand.
+ */
+export async function ackBlock(bill = null) {
   const s = (await getSigners()) || {};
   const user = auth.user || {};
-  const box = (role, title, name) => h('div', {}, h('div', { class: 'ack-line' }), h('b', {}, role), title ? h('div', { class: 'ack-title' }, title) : null, h('div', { class: 'ack-name' }, name || '\u00a0'));
+  let so = null;
+  if (bill && bill.module && /^\d{4}-\d{2}$/.test(bill.month || '')) so = await api.get(`/api/v1/bills/${bill.module}/${bill.month}/signoff`).catch(() => null);
+  const when = (iso) => (iso ? `Approved ${formatDate(String(iso).slice(0, 10))} ${String(iso).slice(11, 16)}` : '');
+  const box = (role, title, name, stamp = '') => h('div', {}, h('div', { class: 'ack-line' }, stamp ? h('span', { class: 'ack-stamp' }, stamp) : null), h('b', {}, role), title ? h('div', { class: 'ack-title' }, title) : null, h('div', { class: 'ack-name' }, name || '\u00a0'));
+  const step = (n) => (so && so.steps[n - 1]) || {};
+  const pending = (n) => (so && !step(n).at && ['L1', 'L2', 'L3'].includes(so.stage) ? 'Waiting' : '');
   return h('div', { class: 'print-ack' },
-    box('Checked & Prepared by', user.role ? roleName(user.role) : '', user.displayName || user.username || ''),
-    box('Approved by', (s.managerFleet || {}).title || 'FLEET MANAGER', (s.managerFleet || {}).name),
-    box('Approved by', (s.managerAdmin || {}).title || 'Sr. MANAGER - ADMIN', (s.managerAdmin || {}).name),
-    box('Final Authorization by', (s.headFactory || {}).title || 'HEAD - FACTORY & WH', (s.headFactory || {}).name));
+    so && so.preparedBy
+      ? box('Checked & Prepared by', '', so.preparedBy, so.preparedAt ? `Sent ${formatDate(String(so.preparedAt).slice(0, 10))}` : '')
+      : box('Checked & Prepared by', user.role ? roleName(user.role) : '', user.displayName || user.username || ''),
+    box('Approved by', (s.managerFleet || {}).title || 'FLEET MANAGER', step(1).name || (s.managerFleet || {}).name, when(step(1).at) || pending(1)),
+    box('Approved by', (s.managerAdmin || {}).title || 'Sr. MANAGER - ADMIN', step(2).name || (s.managerAdmin || {}).name, when(step(2).at) || pending(2)),
+    box('Final Authorization by', (s.headFactory || {}).title || 'HEAD - FACTORY & WH', step(3).name || (s.headFactory || {}).name, when(step(3).at) || pending(3)));
 }
 const roleName = (r) => ({ OPERATOR: 'Data entry', SUPERVISOR: 'Supervisor', MANAGER: 'Manager', ADMIN: 'Admin', SUPER_ADMIN: 'Super Admin', CB_ADMIN: 'C&B Admin', APPROVER: 'Approver', VIEWER: 'Viewer' }[r] || r);
 
@@ -110,7 +128,7 @@ export const printedLine = () => h('p', { class: 'note' }, `Printed ${formatDate
  * A payment / register sheet: masthead, title, info band, one table (numbers right-aligned), notes, acknowledgement.
  * head: [label, isNumber?][], rows: cell[][], total: cell[] | null.
  */
-export async function printTable({ title, info = [], head, rows, total = null, notes = [], landscape = false, file }) {
+export async function printTable({ title, info = [], head, rows, total = null, notes = [], landscape = false, file, bill = null }) {
   const sheet = h('div', { class: `print-sheet${landscape ? ' landscape' : ''}` }, masthead(),
     h('div', { class: 'report-title' }, title),
     info.length ? h('div', { class: 'header' }, info.map(([k, v]) => h('span', {}, h('b', {}, `${k}: `), v))) : null,
@@ -119,12 +137,12 @@ export async function printTable({ title, info = [], head, rows, total = null, n
       h('tbody', {}, rows.map((r) => h('tr', {}, r.map((c, i) => h('td', { class: head[i] && head[i][1] ? 'num' : '' }, c ?? '')))),
         total ? h('tr', { class: 'total' }, total.map((c, i) => h('td', { class: head[i] && head[i][1] ? 'num' : '' }, c ?? ''))) : null)),
     notes.map((n) => h('p', { class: 'note' }, n)),
-    await ackBlock(), printedLine());
+    await ackBlock(bill), printedLine());
   printNow(sheet, { title: file || `OTMS ${title}`, landscape });
 }
 
 /** Opens the print dialog with a clean copy of `root` (buttons, filters and boxes left out). */
-export async function printReport(root, { title, period = '', landscape = false, ack = false }) {
+export async function printReport(root, { title, period = '', landscape = false, ack = false, bill = null }) {
   const copy = root.cloneNode(true);
   copy.querySelectorAll('button, input, select, .filter-bar, .tbl-tools button, .progress, .no-print, dialog').forEach((el) => el.remove());
   copy.querySelectorAll('details').forEach((d) => d.setAttribute('open', ''));
@@ -132,7 +150,7 @@ export async function printReport(root, { title, period = '', landscape = false,
     h('div', { class: 'report-title' }, title),
     period ? h('div', { class: 'header' }, h('span', {}, h('b', {}, 'Period: '), period)) : null,
     copy,
-    ack ? await ackBlock() : null, printedLine()); // 26 Dec 2026: the sign-off is only on entry-module sheets (food, cleaning, overtime)
+    ack ? await ackBlock(bill) : null, printedLine()); // 26 Dec 2026: the sign-off is only on entry-module sheets (food, cleaning, overtime)
   printNow(sheet, { title: `OTMS ${title}${period ? ` ${period}` : ''}`, landscape });
 }
 

@@ -1,0 +1,402 @@
+'use strict';
+
+const { ValidationError, NotFoundError } = require('../../utils/errors');
+const { collapse, toNum, anyDate } = require('../expenses/expense.common');
+const { toIstIso, toIstDate } = require('../../utils/dates');
+const { hasPermission, normalizeRole } = require('../../config/roles');
+
+/**
+ * Monthly bills – three-level approval (27 Dec 2026).
+ *
+ * One bill per data entry module per month (trips, fuel, FASTag, maintenance, food, cleaning, overtime).
+ *
+ *   Not sent ──Send──▶ L1 (Manager – Fleet) ──▶ L2 (Sr. Manager – Admin) ──▶ L3 (Head – Factory & WH) ──▶ Approved
+ *                        └────────────── Reject (reason) at any level ──▶ Rejected ──Send again──▶ L1
+ *
+ * - After L2 approves, the bill moves to the Factory Head by itself.
+ * - Who is level 1 / 2 / 3 is set in App_Settings (approvalLevel1User …, value = User_ID).
+ * - Super Admin, C&B Admin and Admin can approve or reject at any level (override); it is recorded as such.
+ * - From the moment a bill is sent until it is rejected, the entries of that module and month cannot be
+ *   added, changed or deleted (db/index.js → monthLocked). An Approved bill stays locked; an Admin can reopen it.
+ * - Every decision is also written to the Approvals tab (Entity = bill.<module>).
+ */
+const LEVELS = [1, 2, 3];
+const LEVEL_TITLE = { 1: 'Manager – Fleet', 2: 'Sr. Manager – Admin', 3: 'Head – Factory & WH (final)' };
+const LOCKING = new Set(['L1', 'L2', 'L3', 'Approved']);
+const OVERRIDE_ROLES = new Set(['SUPER_ADMIN', 'CB_ADMIN', 'ADMIN']);
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+const sum = (rows, f) => Math.round(rows.reduce((s, r) => s + (toNum(f(r)) || 0), 0) * 100) / 100;
+const byKey = (rows, key, amount) => {
+  const m = new Map();
+  for (const r of rows) {
+    const k = collapse(key(r)) || '—';
+    const g = m.get(k) || { name: k, entries: 0, amount: 0 };
+    g.entries += 1; g.amount += toNum(amount ? amount(r) : 0) || 0;
+    m.set(k, g);
+  }
+  return [...m.values()].map((g) => ({ ...g, amount: Math.round(g.amount * 100) / 100 })).sort((a, b) => b.amount - a.amount || b.entries - a.entries || a.name.localeCompare(b.name));
+};
+const daysIn = (ym) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate();
+
+/** Odometer readings that go backwards for the same vehicle (date order). */
+function odometerBackwards(rows, { date, vehicle, km }) {
+  const out = [];
+  const last = new Map();
+  for (const r of [...rows].sort((a, b) => String(date(a)).localeCompare(String(date(b))))) {
+    const v = collapse(vehicle(r)); const k = toNum(km(r));
+    if (!v || !k) continue;
+    const prev = last.get(v);
+    if (prev && k < prev.km) out.push(`${v}: ${k} KM on ${dm(date(r))} is below ${prev.km} KM on ${dm(prev.date)}`);
+    last.set(v, { km: k, date: date(r) });
+  }
+  return out;
+}
+/** Same vehicle, same date and same amount entered twice. */
+function duplicates(rows, key) {
+  const seen = new Map(); const out = [];
+  for (const r of rows) { const k = key(r); if (!k) continue; if (seen.has(k)) out.push(k); else seen.set(k, true); }
+  return [...new Set(out)];
+}
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** 2026-11-05 → 5 Nov */
+const dm = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? `${Number(m[3])} ${MON[Number(m[2]) - 1]}` : String(iso || ''); };
+const listText = (items, n = 5) => `${items.slice(0, n).join('; ')}${items.length > n ? ` … and ${items.length - n} more` : ''}`;
+
+/**
+ * Per module: how to read its month and what to check before it is sent.
+ * check(rows, ctx) → [{ level: 'block' | 'warn', text }]  (block = cannot be sent yet)
+ */
+const MODULES = {
+  trips: {
+    label: 'Trips', repo: 'trips', date: (r) => r.Trip_Date, amount: null, group: (r) => r.Vehicle_No,
+    figures: (rows) => ({ km: sum(rows, (r) => r.Total_KM), passengers: sum(rows, (r) => r.Employees_Travelled) }),
+    check(rows, { month }) {
+      const out = [];
+      // KM gap: a trip that does not start where the vehicle's last trip ended.
+      const gaps = [];
+      const last = new Map();
+      for (const r of [...rows].sort((a, b) => String(anyDate(a.Trip_Date)).localeCompare(String(anyDate(b.Trip_Date))) || (toNum(a.Start_KM) || 0) - (toNum(b.Start_KM) || 0))) {
+        const v = collapse(r.Vehicle_No); const s = toNum(r.Start_KM); const c = toNum(r.Closing_KM);
+        if (!v || s === null || c === null) continue;
+        const p = last.get(v);
+        if (p !== undefined && Math.abs(s - p) > 5) gaps.push(`${v} ${dm(anyDate(r.Trip_Date))}: starts at ${s}, last trip ended at ${p}`);
+        last.set(v, c);
+      }
+      if (gaps.length) out.push({ level: 'warn', text: `${gaps.length} KM gap${gaps.length === 1 ? '' : 's'} between trips – ${listText(gaps)}` });
+      // Days with no trip at all for a vehicle that ran in the month (Sundays / holidays are fine – check them).
+      const days = new Map();
+      for (const r of rows) { const v = collapse(r.Vehicle_No); if (!v) continue; if (!days.has(v)) days.set(v, new Set()); days.get(v).add(anyDate(r.Trip_Date)); }
+      const thin = [...days].filter(([, d]) => d.size < Math.min(15, daysIn(month) / 2)).map(([v, d]) => `${v} (${d.size} days)`);
+      if (thin.length) out.push({ level: 'warn', text: `Few trip days entered for ${listText(thin)} – check nothing is missing` });
+      return out;
+    },
+  },
+  fuel: {
+    label: 'Fuel', repo: 'fuel', date: (r) => r.Transaction_Date, amount: (r) => r.Total_Amount, group: (r) => r.Vehicle_No,
+    figures: (rows) => ({ litres: sum(rows, (r) => r.Quantity) }),
+    check(rows) {
+      const out = [];
+      const back = odometerBackwards(rows, { date: (r) => anyDate(r.Transaction_Date), vehicle: (r) => r.Vehicle_No, km: (r) => r.Odometer_KM });
+      if (back.length) out.push({ level: 'warn', text: `Odometer goes backwards – ${listText(back)}` });
+      const dup = duplicates(rows, (r) => (collapse(r.Vehicle_No) && toNum(r.Total_Amount) ? `${collapse(r.Vehicle_No)} ${dm(anyDate(r.Transaction_Date))} ₹${toNum(r.Total_Amount)}` : ''));
+      if (dup.length) out.push({ level: 'warn', text: `Possible double entries – ${listText(dup)}` });
+      const noKm = rows.filter((r) => !toNum(r.Odometer_KM)).length;
+      if (noKm) out.push({ level: 'warn', text: `${noKm} fill${noKm === 1 ? '' : 's'} without an odometer reading – mileage cannot be checked` });
+      return out;
+    },
+  },
+  fastag: {
+    label: 'FASTag', repo: 'fastag', date: (r) => r.Transaction_Date, amount: (r) => r.Toll_Amount, group: (r) => r.Vehicle_No_Snapshot,
+    check(rows) {
+      const dup = duplicates(rows, (r) => collapse(r.Transaction_Reference));
+      return dup.length ? [{ level: 'warn', text: `Same toll reference entered twice – ${listText(dup)}` }] : [];
+    },
+  },
+  maintenance: {
+    label: 'Maintenance', repo: 'maintenance', date: (r) => r.Maintenance_Date, group: (r) => r.Vehicle_No,
+    amount: (r) => (toNum(r.Total_Amount) ?? ((toNum(r.Spare_Amount) || 0) + (toNum(r.Labour_Amount) || 0) + (toNum(r.Other_Amount) || 0))),
+    check(rows, { jobStatus }) {
+      const out = [];
+      const pending = rows.filter((r) => jobStatus(r) === 'Pending').length;
+      const rejected = rows.filter((r) => jobStatus(r) === 'Rejected').length;
+      if (pending) out.push({ level: 'block', text: `${pending} job card${pending === 1 ? '' : 's'} still waiting for approval (Approvals › Maintenance job cards)` });
+      if (rejected) out.push({ level: 'block', text: `${rejected} job card${rejected === 1 ? ' was' : 's were'} rejected – fix or delete ${rejected === 1 ? 'it' : 'them'} first` });
+      const noBill = rows.filter((r) => !collapse(r.Bill_No)).length;
+      if (noBill) out.push({ level: 'warn', text: `${noBill} entr${noBill === 1 ? 'y has' : 'ies have'} no bill number` });
+      return out;
+    },
+  },
+  food: {
+    label: 'Food allowance', repo: 'food', date: (r) => r.Allowance_Date, amount: (r) => r.Allowance_Amount, group: (r) => r.Driver_Name,
+    check(rows) {
+      const dup = duplicates(rows, (r) => (collapse(r.Driver_Name) ? `${collapse(r.Driver_Name)} ${dm(anyDate(r.Allowance_Date))} ${collapse(r.Purpose_Of_Work)}` : ''));
+      return dup.length ? [{ level: 'warn', text: `Same driver, date and purpose twice – ${listText(dup)}` }] : [];
+    },
+  },
+  cleaning: {
+    label: 'Cleaning', repo: 'cleaning', date: (r) => r.Cleaning_Date, amount: null, group: (r) => r.Driver_Name,
+    check(rows, { cleaning }) {
+      const out = [];
+      if (cleaning && !cleaning.workingDays) out.push({ level: 'block', text: 'Working days for this month are not set (Monthly Bills › Cleaning amount)' });
+      const missing = cleaning ? cleaning.rows.filter((r) => r.In_Master === false).length : 0;
+      if (missing) out.push({ level: 'warn', text: `${missing} driver name${missing === 1 ? ' is' : 's are'} not in the Driver Master – no bank account on the payment sheet` });
+      return out;
+    },
+  },
+  overtime: {
+    label: 'Overtime', repo: 'overtime', date: (r) => r.OT_Date, group: (r) => r.Driver_Name,
+    amount: (r) => (collapse(r.Approval_Status) === 'Approved' ? r.Calculated_OT_Amount : 0),
+    check(rows) {
+      const out = [];
+      const pending = rows.filter((r) => !['Approved', 'Rejected'].includes(collapse(r.Approval_Status))).length;
+      if (pending) out.push({ level: 'block', text: `${pending} overtime entr${pending === 1 ? 'y is' : 'ies are'} still waiting for approval (Approvals › Overtime entries)` });
+      return out;
+    },
+  },
+};
+const MODULE_KEYS = Object.keys(MODULES);
+
+/** Maintenance job card status. Entries made before job cards started (27 Dec 2026) count as approved. */
+const JOB_CARDS_FROM = '2026-12-27';
+function jobStatus(r) {
+  const s = collapse(r.Approval_Status);
+  if (['Pending', 'Approved', 'Rejected'].includes(s)) return s;
+  return String(r.Created_At || '').slice(0, 10) && String(r.Created_At).slice(0, 10) < JOB_CARDS_FROM ? 'Approved' : 'Pending';
+}
+
+function stageText(stage, names) {
+  if (stage === 'L1' || stage === 'L2' || stage === 'L3') {
+    const n = Number(stage.slice(1));
+    return `Waiting for ${names[n] || LEVEL_TITLE[n]}`;
+  }
+  if (stage === 'Approved') return 'Approved';
+  if (stage === 'Rejected') return 'Sent back';
+  return 'Not sent';
+}
+
+function createBillsService({ db, cleaning = null, clock = () => new Date(), logger }) {
+  const bills = db.repo('bills');
+  const history = db.repo('approvals');
+  const today = () => toIstDate(clock());
+
+  async function approvers() {
+    const [settings, users] = await Promise.all([db.repo('settings').findAll().catch(() => []), db.repo('users').findAll().catch(() => [])]);
+    const byId = new Map(users.map((u) => [u.User_ID, u]));
+    const out = {};
+    for (const n of LEVELS) {
+      const s = settings.find((x) => collapse(x.Setting_Key) === `approvalLevel${n}User`);
+      const id = s ? collapse(s.Setting_Value) : '';
+      const u = byId.get(id);
+      out[n] = { level: n, title: LEVEL_TITLE[n], userId: id, name: u ? (u.Display_Name || u.Username) : '' };
+    }
+    return { levels: out, names: new Map(users.map((u) => [u.User_ID, u.Display_Name || u.Username || u.User_ID])) };
+  }
+
+  const moduleOf = (key) => {
+    const m = MODULES[key];
+    if (!m) throw new ValidationError('Unknown module', { fields: { module: `one of ${MODULE_KEYS.join(', ')}` } });
+    return m;
+  };
+  const checkMonth = (month) => { if (!MONTH_RE.test(String(month || ''))) throw new ValidationError('month must look like 2026-12', { fields: { month: 'YYYY-MM' } }); };
+  const billOf = (all, key, month) => all.find((b) => b.Module === key && b.Month === month && !['true', 'TRUE'].includes(String(b.Is_Deleted)));
+
+  /** Figures, checks and breakdown of one module-month (from the entries as they are now). */
+  async function compute(key, month) {
+    const m = moduleOf(key);
+    const rows = (await db.repo(m.repo).findAll()).filter((r) => String(anyDate(m.date(r))).startsWith(month));
+    let clean = null;
+    if (key === 'cleaning' && cleaning) clean = await cleaning.summary(month).catch(() => null);
+    const amount = key === 'cleaning' ? (clean ? clean.totals.payable : null) : m.amount ? sum(rows, m.amount) : null;
+    const breakdown = key === 'cleaning' && clean
+      ? clean.rows.map((r) => ({ name: r.Driver_Name, entries: r.Days_Checked, amount: r.Payable_Amount }))
+      : byKey(rows, m.group, m.amount);
+    const checks = rows.length ? m.check(rows, { month, jobStatus, cleaning: clean }) : [{ level: 'block', text: 'No entries in this month' }];
+    return { entries: rows.length, amount, figures: m.figures ? m.figures(rows) : {}, breakdown, checks };
+  }
+
+  function present(b, ctx, appr, liveFigures = null) {
+    const role = normalizeRole(ctx.role);
+    const stage = b ? collapse(b.Stage) : '';
+    const names = { 1: appr.levels[1].name, 2: appr.levels[2].name, 3: appr.levels[3].name };
+    const nm = (id) => appr.names.get(id) || id || '';
+    const level = /^L[123]$/.test(stage) ? Number(stage.slice(1)) : null;
+    const mine = level && appr.levels[level].userId && appr.levels[level].userId === ctx.userId;
+    const override = OVERRIDE_ROLES.has(role);
+    const showMoney = hasPermission(ctx.role, 'bills:approve') || hasPermission(ctx.role, 'reports:read');
+    return {
+      id: b ? b.Bill_ID : null, version: b ? Number(b.Version) || null : null, stage: stage || 'None', stageText: stageText(stage, names),
+      waitingLevel: level, waitingFor: level ? (names[level] || LEVEL_TITLE[level]) : '',
+      mine: Boolean(mine), canDecide: Boolean(level && (mine || override)), override: Boolean(level && !mine && override),
+      canReopen: stage === 'Approved' && override,
+      canSend: (!stage || stage === 'Rejected') && hasPermission(ctx.role, 'bills:create'),
+      entries: b && LOCKING.has(stage) ? toNum(b.Entries) : liveFigures ? liveFigures.entries : toNum(b && b.Entries),
+      amount: showMoney ? (b && LOCKING.has(stage) ? toNum(b.Amount) : liveFigures ? liveFigures.amount : toNum(b && b.Amount)) : undefined,
+      submittedBy: b ? nm(b.Submitted_By) : '', submittedAt: b ? b.Submitted_At : '',
+      steps: LEVELS.map((n) => ({
+        level: n, title: LEVEL_TITLE[n], approver: names[n] || '',
+        by: b ? nm(b[`L${n}_By`]) : '', at: b ? b[`L${n}_At`] || '' : '', comment: b ? b[`L${n}_Comment`] || '' : '',
+        state: !b || !stage ? 'none' : b[`L${n}_At`] ? 'approved' : level === n ? 'waiting' : stage === 'Rejected' && Number(b.Rejected_Level) === n ? 'rejected' : 'none',
+      })),
+      rejected: b && b.Rejected_At ? { by: nm(b.Rejected_By), at: b.Rejected_At, level: toNum(b.Rejected_Level), reason: b.Reject_Reason } : null,
+    };
+  }
+
+  async function writeHistory(b, status, comment, ctx) {
+    try {
+      await history.insert({
+        Entity: `bill.${b.Module}`, Record_ID: `${b.Bill_ID} · ${MODULES[b.Module].label} ${b.Month}`, Requested_By: b.Submitted_By || '', Requested_At: b.Submitted_At || '',
+        Status: status, Decided_By: ctx.userId || '', Decided_At: toIstIso(clock()), Comment: comment,
+      }, ctx);
+    } catch (err) { if (logger) logger.error('bills.history_failed', { bill: b.Bill_ID, error: err }); }
+  }
+
+  return {
+    MODULES: MODULE_KEYS,
+    LOCKING,
+    jobStatus,
+
+    /** Approver names per level (for screens and prints). */
+    async levels() { return (await approvers()).levels; },
+
+    /**
+     * Grid of bills: months × modules. Query: from, to (YYYY-MM, default: last 6 months), view = mine | all.
+     * Months with no entries and no bill are left out.
+     */
+    async list(query = {}, ctx = {}) {
+      const appr = await approvers();
+      const all = await bills.findAll();
+      const now = today().slice(0, 7);
+      const to = MONTH_RE.test(query.to || '') ? query.to : now;
+      let from = MONTH_RE.test(query.from || '') ? query.from : null;
+      if (!from) { const d = new Date(Date.UTC(Number(to.slice(0, 4)), Number(to.slice(5, 7)) - 6, 1)); from = d.toISOString().slice(0, 7); }
+      const months = [];
+      for (let d = new Date(`${from}-01T00:00:00Z`); d.toISOString().slice(0, 7) <= to; d.setUTCMonth(d.getUTCMonth() + 1)) months.push(d.toISOString().slice(0, 7));
+      // Entry counts per module-month (one pass per tab).
+      const counts = {};
+      for (const key of MODULE_KEYS) {
+        const m = MODULES[key];
+        counts[key] = new Map();
+        const rows = await db.repo(m.repo).findAll();
+        for (const r of rows) {
+          const ym = String(anyDate(m.date(r))).slice(0, 7);
+          if (!months.includes(ym)) continue;
+          const c = counts[key].get(ym) || { entries: 0, amount: 0 };
+          c.entries += 1; c.amount += m.amount ? toNum(m.amount(r)) || 0 : 0;
+          counts[key].set(ym, c);
+        }
+      }
+      const out = [];
+      for (const month of [...months].reverse()) {
+        for (const key of MODULE_KEYS) {
+          const b = billOf(all, key, month);
+          const c = counts[key].get(month);
+          if (!b && !c) continue;
+          const live = c ? { entries: c.entries, amount: key === 'cleaning' ? null : MODULES[key].amount ? Math.round(c.amount * 100) / 100 : null } : { entries: 0, amount: null };
+          const p = { module: key, label: MODULES[key].label, month, current: month === now, ...present(b, ctx, appr, live) };
+          if (query.view === 'mine' && !p.canDecide) continue;
+          out.push(p);
+        }
+      }
+      const waiting = out.filter((x) => x.canDecide).length;
+      return { from, to, levels: appr.levels, data: out, waitingForMe: out.filter((x) => x.mine).length, canDecideCount: waiting };
+    },
+
+    /** One bill with its figures, checks and breakdown. */
+    async get(key, month, ctx = {}) {
+      moduleOf(key); checkMonth(month);
+      const appr = await approvers();
+      const b = billOf(await bills.findAll(), key, month);
+      const live = await compute(key, month);
+      const p = present(b, ctx, appr, live);
+      const showMoney = p.amount !== undefined;
+      return {
+        module: key, label: MODULES[key].label, month, ...p,
+        figures: live.figures, checks: live.checks, blocked: live.checks.some((c) => c.level === 'block'),
+        breakdown: live.breakdown.map((g) => ({ name: g.name, entries: g.entries, ...(showMoney && (MODULES[key].amount || key === 'cleaning') ? { amount: g.amount } : {}) })),
+        changedSinceSent: Boolean(b && LOCKING.has(p.stage) && (toNum(b.Entries) !== live.entries || (showMoney && live.amount !== null && Math.abs((toNum(b.Amount) || 0) - live.amount) > 0.5))),
+      };
+    },
+
+    /** Send (or send again after it was sent back): goes to level 1. */
+    async send({ module: key, month, comment } = {}, ctx = {}) {
+      moduleOf(key); checkMonth(month);
+      if (!hasPermission(ctx.role, 'bills:create')) throw new ValidationError('Your role cannot send bills');
+      if (month > today().slice(0, 7)) throw new ValidationError('That month has not started yet');
+      const live = await compute(key, month);
+      const block = live.checks.filter((c) => c.level === 'block');
+      if (block.length) throw new ValidationError(`Cannot send yet: ${block.map((c) => c.text).join(' · ')}`);
+      const now = toIstIso(clock());
+      const fresh = {
+        Stage: 'L1', Entries: live.entries, Amount: live.amount ?? '', Submitted_By: ctx.userId || '', Submitted_At: now,
+        L1_By: '', L1_At: '', L1_Comment: '', L2_By: '', L2_At: '', L2_Comment: '', L3_By: '', L3_At: '', L3_Comment: '',
+        Notes: collapse(comment).slice(0, 300),
+      };
+      const existing = billOf(await bills.findAll(), key, month);
+      let saved;
+      if (!existing) saved = await bills.insert({ Module: key, Month: month, ...fresh }, ctx);
+      else {
+        if (existing.Stage !== 'Rejected') throw new ValidationError(`This bill is already ${stageText(existing.Stage, {}).toLowerCase()}`);
+        saved = await bills.update(existing.Bill_ID, fresh, { ...ctx, expectedVersion: Number(existing.Version) });
+      }
+      await writeHistory(saved, existing ? 'Sent again' : 'Sent', fresh.Notes, ctx);
+      return this.get(key, month, ctx);
+    },
+
+    /** body = { module, month, version, action: approve | reject | reopen, comment }. */
+    async decide({ module: key, month, version, action, comment } = {}, ctx = {}) {
+      moduleOf(key); checkMonth(month);
+      const appr = await approvers();
+      const b = billOf(await bills.findAll(), key, month);
+      if (!b) throw new NotFoundError('This bill has not been sent yet');
+      if (Number(b.Version) !== Number(version)) throw new ValidationError('The bill changed after you opened it – reload');
+      const role = normalizeRole(ctx.role);
+      const override = OVERRIDE_ROLES.has(role);
+      const text = collapse(comment).slice(0, 500);
+      const now = toIstIso(clock());
+      const stage = collapse(b.Stage);
+      if (action === 'reopen') {
+        if (stage !== 'Approved' || !override) throw new ValidationError('Only an Admin can reopen an approved bill');
+        if (!text) throw new ValidationError('Please give a reason for reopening', { fields: { comment: 'is required' } });
+        const saved = await bills.update(b.Bill_ID, { Stage: 'Rejected', Rejected_By: ctx.userId || '', Rejected_At: now, Rejected_Level: '', Reject_Reason: `Reopened: ${text}` }, { ...ctx, expectedVersion: Number(b.Version) });
+        await writeHistory(saved, 'Reopened', text, ctx);
+        return this.get(key, month, ctx);
+      }
+      if (!/^L[123]$/.test(stage)) throw new ValidationError(`This bill is ${stageText(stage, {}).toLowerCase()} – nothing to decide`);
+      const level = Number(stage.slice(1));
+      const mine = appr.levels[level].userId && appr.levels[level].userId === ctx.userId;
+      if (!mine && !override) {
+        throw new ValidationError(`This bill is waiting for ${appr.levels[level].name || LEVEL_TITLE[level]} (level ${level})`);
+      }
+      const note = !mine ? `${text ? `${text} ` : ''}(override by ${appr.names.get(ctx.userId) || 'Admin'} for level ${level})`.trim() : text;
+      let patch;
+      if (action === 'approve') {
+        const live = await compute(key, month);
+        if (live.checks.some((c) => c.level === 'block')) throw new ValidationError(`Cannot approve: ${live.checks.filter((c) => c.level === 'block').map((c) => c.text).join(' · ')}`);
+        patch = { [`L${level}_By`]: ctx.userId || '', [`L${level}_At`]: now, [`L${level}_Comment`]: note, Stage: level === 3 ? 'Approved' : `L${level + 1}` };
+      } else if (action === 'reject') {
+        if (!text) throw new ValidationError('Please give a reason for sending it back', { fields: { comment: 'is required' } });
+        patch = { Stage: 'Rejected', Rejected_By: ctx.userId || '', Rejected_At: now, Rejected_Level: level, Reject_Reason: note };
+      } else throw new ValidationError('action must be approve, reject or reopen');
+      const saved = await bills.update(b.Bill_ID, patch, { ...ctx, expectedVersion: Number(b.Version) });
+      await writeHistory(saved, action === 'approve' ? `Approved (level ${level})` : `Sent back (level ${level})`, note, ctx);
+      return this.get(key, month, ctx);
+    },
+
+    /** Approvals of the bills of one month (for the printed payment sheets). */
+    async signoff(key, month) {
+      moduleOf(key); checkMonth(month);
+      const appr = await approvers();
+      const b = billOf(await bills.findAll(), key, month);
+      if (!b) return null;
+      const nm = (id) => appr.names.get(id) || id || '';
+      return {
+        stage: b.Stage, stageText: stageText(b.Stage, { 1: appr.levels[1].name, 2: appr.levels[2].name, 3: appr.levels[3].name }),
+        preparedBy: nm(b.Submitted_By), preparedAt: b.Submitted_At,
+        steps: LEVELS.map((n) => ({ level: n, title: LEVEL_TITLE[n], name: nm(b[`L${n}_By`]) || appr.levels[n].name, at: b[`L${n}_At`] || '' })),
+      };
+    },
+  };
+}
+
+module.exports = { createBillsService, MODULES, MODULE_KEYS, LOCKING, LEVEL_TITLE, jobStatus, JOB_CARDS_FROM };
