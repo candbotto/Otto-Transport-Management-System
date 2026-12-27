@@ -85,7 +85,7 @@ export const GROUPS = {
   approvals: {
     title: 'Approvals',
     tabs: [
-      { key: 'bills', label: 'Monthly bills', perm: 'bills:approve', load: view('bills.view.js') },
+      { key: 'bills', label: 'Bills & duty plans', perm: 'bills:approve', load: view('bills.view.js') },
       { key: 'overtime', label: 'Overtime entries', perm: 'approvals:read', load: view('approvals.view.js') },
       { key: 'maintenance', label: 'Maintenance job cards', perm: 'approvals:read', load: view('approvals.view.js') },
     ],

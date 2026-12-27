@@ -420,14 +420,18 @@ class Repository {
       let ym = '';
       const iso = /^(\d{4})-(\d{2})/.exec(v);
       const dmy = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/.exec(v);
-      if (iso) ym = `${iso[1]}-${iso[2]}`;
-      else if (dmy) ym = `${dmy[3]}-${String(dmy[2]).padStart(2, '0')}`;
+      let full = '';
+      if (iso) { ym = `${iso[1]}-${iso[2]}`; full = /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : ''; } else if (dmy) { ym = `${dmy[3]}-${String(dmy[2]).padStart(2, '0')}`; full = `${ym}-${String(dmy[1]).padStart(2, '0')}`; }
       if (!ym) continue;
-      const bill = this.billLocked ? await this.billLocked(ym, this.entity) : null;
+      const bill = this.billLocked ? await this.billLocked(ym, this.entity, full) : null;
       if (bill) {
         const [y, m] = ym.split('-').map(Number);
         const name = new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
         const where = bill.Stage === 'Approved' ? 'is approved' : 'has been sent for approval';
+        if (this.entity === 'duties') {
+          throw new ValidationError(`The duty plan for the week of ${bill.Month} ${where} – it cannot be changed. Ask an approver to send it back (or an Admin to reopen it) first.`,
+            { fields: { [this.def.dateColumn]: 'this week\'s plan is in approval' } });
+        }
         throw new ValidationError(`The ${name} bill for this module ${where} – its entries cannot be added, changed or deleted. Ask an approver to send it back (or an Admin to reopen it) first.`,
           { fields: { [this.def.dateColumn]: 'this month\'s bill is in approval' } });
       }

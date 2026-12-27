@@ -80,7 +80,7 @@ export async function ackBlock(bill = null) {
   const s = (await getSigners()) || {};
   const user = auth.user || {};
   let so = null;
-  if (bill && bill.module && /^\d{4}-\d{2}$/.test(bill.month || '')) so = await api.get(`/api/v1/bills/${bill.module}/${bill.month}/signoff`).catch(() => null);
+  if (bill && bill.module && /^\d{4}-\d{2}(-\d{2})?$/.test(bill.month || '')) so = await api.get(`/api/v1/bills/${bill.module}/${bill.month}/signoff`).catch(() => null);
   const when = (iso) => (iso ? `Approved ${formatDate(String(iso).slice(0, 10))} ${String(iso).slice(11, 16)}` : '');
   const box = (role, title, name, stamp = '') => h('div', {}, h('div', { class: 'ack-line' }, stamp ? h('span', { class: 'ack-stamp' }, stamp) : null), h('b', {}, role), title ? h('div', { class: 'ack-title' }, title) : null, h('div', { class: 'ack-name' }, name || '\u00a0'));
   const step = (n) => (so && so.steps[n - 1]) || {};

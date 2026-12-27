@@ -29,7 +29,7 @@ function setup() {
     User_Master: [W('users'), ...[['USR-OP', 'Test Operator'], ['USR-L1', 'Test Manager Fleet'], ['USR-L2', 'Test Manager Admin'], ['USR-L3', 'Test Head'], ['USR-AD', 'Test Admin']]
       .map(([id, n]) => row('users', { User_ID: id, Username: id.toLowerCase(), Display_Name: n }))],
     App_Settings: [W('settings'), ...[1, 2, 3].map((n) => row('settings', { Setting_ID: `SET-90${n}`, Setting_Key: `approvalLevel${n}User`, Setting_Value: `USR-L${n}` }))],
-    Monthly_Bills: [W('bills')], FASTag_Transactions: [W('fastag')], Food_Allowance: [W('food')], Cleaning_Transactions: [W('cleaning')],
+    Monthly_Bills: [W('bills')], FASTag_Transactions: [W('fastag')], Food_Allowance: [W('food')], Cleaning_Transactions: [W('cleaning')], Duty_Allocations: [W('duties'), row('duties', { Duty_ID: 'DTY-1', Duty_Date: '2026-12-28', Duty: 'Scrap loadman lunch', Slot: 1, Driver_Name: 'TESTDRIVER ONE', Vehicle_No: 'TEST 01 A 0001' }), row('duties', { Duty_ID: 'DTY-2', Duty_Date: '2026-12-29', Duty: 'LEAVE', Slot: 0, Driver_Name: 'TESTDRIVER TWO' })],
     Month_Locks: [W('monthLocks')],
     Fuel_Transactions: [W('fuel'),
       row('fuel', { Fuel_ID: 'FUL-1', Transaction_Date: '2026-11-03', Vehicle_No: 'TEST 01 A 0001', Quantity: 50, Total_Amount: 4500, Odometer_KM: 1000 }),
@@ -124,4 +124,22 @@ test('list shows each approver only what waits for them', async () => {
   const all = await bills.list({}, op);
   assert.ok(all.data.find((x) => x.module === 'trips' && x.stage === 'None' && x.canSend));
   assert.ok(all.data.every((x) => x.amount === undefined));
+});
+
+test('weekly duty plan: send to approve, three levels, locked until sent back or reopened', async () => {
+  const { db, bills } = setup();
+  await assert.rejects(() => bills.send({ module: 'duties', month: '2026-12-29' }, op), /Monday/);
+  await assert.rejects(() => bills.send({ module: 'duties', month: '2027-01-04' }, op), /not saved yet/);
+  let b = await bills.send({ module: 'duties', month: '2026-12-28' }, op);
+  assert.equal(b.stage, 'L1');
+  assert.equal(b.entries, 1, 'leave rows are not duties');
+  // The week is locked: no new duty, no change; another week is free.
+  await assert.rejects(() => db.repo('duties').insert({ Duty_Date: '2026-12-30', Duty: 'Friday Namaz', Slot: 1, Driver_Name: 'X' }, { userId: 'USR-OP' }), /duty plan for the week of 2026-12-28 has been sent/);
+  await db.repo('duties').insert({ Duty_Date: '2027-01-05', Duty: 'Friday Namaz', Slot: 1, Driver_Name: 'X' }, { userId: 'USR-OP' });
+  for (const who of [l1, l2, l3]) b = await bills.decide({ module: 'duties', month: '2026-12-28', version: b.version, action: 'approve' }, who);
+  assert.equal(b.stage, 'Approved');
+  const mine = await bills.list({ from: '2026-12', to: '2026-12' }, admin);
+  assert.ok(mine.data.find((x) => x.module === 'duties' && x.month === '2026-12-28' && x.week));
+  b = await bills.decide({ module: 'duties', month: '2026-12-28', version: b.version, action: 'reopen', comment: 'change Friday' }, admin);
+  await db.repo('duties').insert({ Duty_Date: '2026-12-30', Duty: 'Friday Namaz', Slot: 1, Driver_Name: 'X' }, { userId: 'USR-OP' });
 });

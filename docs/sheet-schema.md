@@ -557,3 +557,10 @@ amount · Food allowance · Overtime payment) · Approvals (Monthly bills · Ove
 Fleet Planning (Duty plan · Bus allocation) · Registers (Accidents · Tyres · Other expenses) · Reports in three parts
 (Management · Cost · Drivers & compliance) · Masters · Admin. Old #/expenses/… and moved #/daily/… links redirect.
 No sheet changes.
+
+### 27 Dec 2026 – weekly duty plan approval
+Fleet Planning › Duty plan has **Send to approve** (after the plan is saved). The week goes Manager – Fleet → Sr. Manager –
+Admin → Head – Factory & WH like the monthly bills, kept in `Monthly_Bills` with Module = `duties` and Month = the week's
+Monday (YYYY-MM-DD). From sending until sent back (or reopened by an Admin) the week's Duty_Allocations rows cannot be
+changed. The duty plan's bus comes from the day's bus allocation, else the driver's last trip / fuel / cleaning / food
+entry (driver matched by ID or name with the shared rules), else his most-used bus; data entry can pick it per row.

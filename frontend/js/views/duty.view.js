@@ -1,4 +1,4 @@
-import { h, mount, formatNumber, formatDate, todayIst } from '../core/dom.js';
+import { h, mount, formatNumber, formatDate, formatDateTime, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { dialog, confirmDialog } from '../core/dialog.js';
@@ -25,7 +25,10 @@ const DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', '
 export async function render(outlet) {
   const today = todayIst();
   const canSave = auth.can ? auth.can('duties:create') : true;
-  const state = { week: mondayOf(addDays(today, 7)), p: null, counts: {}, dirty: false, swapFrom: null };
+  const state = { week: mondayOf(addDays(today, 7)), p: null, counts: {}, dirty: false, swapFrom: null, bill: null };
+  const canSend = auth.can ? auth.can('bills:create') : false;
+  // Sent for approval (any level) or approved: the week cannot be changed (27 Dec 2026).
+  const locked = () => Boolean(state.bill && ['L1', 'L2', 'L3', 'Approved'].includes(state.bill.stage));
   let buses = [];
   api.get('/api/v1/vehicles').then((v) => { buses = v.filter((x) => String(x.Vehicle_Type || '').toLowerCase() === 'bus' && x.Status !== 'Inactive'); }).catch(() => {});
   const weekInput = h('input', { type: 'date', value: state.week, 'aria-label': 'Week (any day of it)' });
@@ -57,6 +60,7 @@ export async function render(outlet) {
       state.p = saved || await api.get(`/api/v1/duty-plan?week=${state.week}`);
       state.counts = saved ? countsFrom(saved) : {};
       state.dirty = false;
+      state.bill = auth.can && auth.can('bills:read') ? await api.get(`/api/v1/bills/duties/${state.week}`).catch(() => null) : null;
       draw();
     } catch (err) { mount(body, h('div', { class: 'status error' }, err.message)); toast(err.message, 'bad'); }
   }
@@ -197,7 +201,7 @@ export async function render(outlet) {
    * changed by hand; Save changes keeps it.
    */
   function busCell(r) {
-    if (!canSave || state.swapFrom) return r.Vehicle_No || '—';
+    if (!canSave || state.swapFrom || locked()) return r.Vehicle_No || '—';
     const d = state.p.drivers.find((x) => x.Driver_ID === r.Driver_ID);
     const last = d && d.lastVehicle ? d.lastVehicle : '';
     const list = [...new Set([r.Vehicle_No, last, ...buses.map((b) => b.Vehicle_No).sort()].filter(Boolean))];
@@ -215,7 +219,7 @@ export async function render(outlet) {
     const p = state.p;
     const days = [...new Set(p.rows.map((r) => r.date))];
     const swapping = state.swapFrom;
-    const actions = (r) => h('td', { class: 'nowrap' },
+    const actions = (r) => h('td', { class: 'nowrap' }, locked() ? '' :
       swapping ? h('button', { class: `btn small${swapping === r ? ' primary' : ''}`, type: 'button', onclick: () => pickSwap(r) }, swapping === r ? 'Cancel swap' : 'Swap here')
         : [h('button', { class: 'btn small', type: 'button', onclick: () => openChange(r) }, 'Change'), ' ',
           h('button', { class: 'btn small', type: 'button', title: 'Then pick the other duty', onclick: () => pickSwap(r) }, 'Swap')]);
@@ -236,20 +240,33 @@ export async function render(outlet) {
       try { await navigator.clipboard.writeText(p.tamil); toast('Copied – paste it in the WhatsApp group'); } catch { text.select(); document.execCommand('copy'); toast('Copied'); }
     } }, 'Copy for WhatsApp (Tamil)');
     const wa = h('a', { class: 'btn', href: `https://wa.me/?text=${encodeURIComponent(p.tamil)}`, target: '_blank', rel: 'noopener' }, 'Open in WhatsApp');
+    const b = state.bill;
+    const sendBtn = canSend && b && b.canSend && !locked()
+      ? h('button', { class: 'btn primary', type: 'button', disabled: state.dirty || !p.saved, title: state.dirty || !p.saved ? 'Save the plan first' : 'Sends this week\'s plan to Manager – Fleet → Sr. Manager – Admin → Factory Head', onclick: sendPlan }, b.stage === 'Rejected' ? 'Send again to approve' : 'Send to approve')
+      : null;
     const tools = h('div', { class: 'tbl-tools dp-tools' },
-      h('button', { class: 'btn', type: 'button', onclick: openLeave }, 'Driver on leave'),
-      h('button', { class: 'btn', type: 'button', onclick: openCounts }, 'Drivers needed'),
-      h('button', { class: 'btn', type: 'button', title: 'Works the plan out again from the latest trips; your hand changes, leave and drivers-needed numbers stay', onclick: async () => {
+      locked() ? null : h('button', { class: 'btn', type: 'button', onclick: openLeave }, 'Driver on leave'),
+      locked() ? null : h('button', { class: 'btn', type: 'button', onclick: openCounts }, 'Drivers needed'),
+      locked() ? null : h('button', { class: 'btn', type: 'button', title: 'Works the plan out again from the latest trips; your hand changes, leave and drivers-needed numbers stay', onclick: async () => {
         const m = manualRows().length;
         if (await confirmDialog('Re-plan from latest trips?', `Duties not changed by hand are worked out again from the trips${m ? `; your ${m} hand change${m === 1 ? '' : 's'} stay` : ''}${leaves().length ? ', leave stays' : ''}.`, 'Re-plan')) replan('Re-planned – remember to save');
       } }, 'Re-plan from latest trips'),
       h('span', { class: 'grow' }),
       h('button', { class: 'btn', type: 'button', onclick: () => printPlan(p) }, 'Print / Save as PDF'),
-      canSave ? h('button', { class: `btn${state.dirty || !p.saved ? ' primary' : ''}`, type: 'button', onclick: savePlan }, state.dirty ? 'Save changes' : p.saved ? 'Saved' : 'Save plan') : null);
+      canSave && !locked() ? h('button', { class: `btn${state.dirty || !p.saved ? ' primary' : ''}`, type: 'button', onclick: savePlan }, state.dirty ? 'Save changes' : p.saved ? 'Saved' : 'Save plan') : null,
+      sendBtn);
+    const approvalLine = b && b.stage !== 'None'
+      ? h('div', { class: `status${b.stage === 'Rejected' ? ' error' : ''}`, role: 'status' },
+        h('b', {}, 'Approval: '), b.stageText,
+        b.steps.filter((x) => x.state === 'approved').map((x) => ` · ✓ ${x.by} (${formatDateTime(x.at)})`).join(''),
+        b.stage === 'Rejected' && b.rejected ? ` – sent back by ${b.rejected.by}: ${b.rejected.reason}. Change the plan, save, then send again.` : '',
+        locked() ? (b.stage === 'Approved' ? ' – approved; the plan is locked (an Admin can reopen it).' : ' – locked while it is with the approvers.') : '')
+      : null;
     const groups = groupLeaves();
     mount(body,
       h('p', { class: 's' }, `Week ${formatDate(p.week)} – ${formatDate(p.end)} (Monday – Saturday) · trips up to ${formatDate(p.asOf)}.`),
-      p.saved && !state.dirty ? h('p', { class: 'status' }, `This is the saved plan${p.changedBy && p.changedBy.length ? ` (by ${p.changedBy.join(', ')})` : ''}. Change it below, or re-plan from the latest trips.`) : null,
+      approvalLine,
+      p.saved && !state.dirty && !locked() ? h('p', { class: 'status' }, `This is the saved plan${p.changedBy && p.changedBy.length ? ` (by ${p.changedBy.join(', ')})` : ''}. Change it below, or re-plan from the latest trips.`) : null,
       state.dirty ? h('p', { class: 'status warn-note' }, 'Changes not saved yet – press "Save changes".') : null,
       swapping ? h('p', { class: 'status' }, `Swap: ${swapping.Driver_Name} (${swapping.dutyName}, ${formatDate(swapping.date)}) – now press "Swap here" on the other duty.`) : null,
       groups.length ? h('p', { class: 's' }, h('b', {}, 'On leave: '), groups.map((g) => `${g.name} (${g.days})`).join(' · ')) : null,
@@ -270,10 +287,20 @@ export async function render(outlet) {
     try { const r = await api.post('/api/v1/duty-plan/save', { week: p.week, rows: p.rows, leaves: leaves() }); toast(`Saved ${formatNumber(r.saved)} duties`); load(); } catch (err) { toast(err.message, 'bad'); }
   }
 
+  async function sendPlan() {
+    if (!await confirmDialog('Send this week\'s plan to approve?', `The plan for ${formatDate(state.p.week)} – ${formatDate(state.p.end)} goes to Manager – Fleet, then Sr. Manager – Admin, then the Factory Head. It cannot be changed while it is with them.`, 'Send')) return;
+    try {
+      const out = await api.post('/api/v1/bills/send', { module: 'duties', month: state.week });
+      toast(`Sent to ${out.waitingFor}`);
+      window.dispatchEvent(new Event('otms:approvals-changed'));
+      load();
+    } catch (err) { toast(err.message, 'bad'); }
+  }
+
   async function printPlan(p) {
     const groups = groupLeaves();
     await printTable({
-      title: 'வாராந்திர சிறப்பு பணி ஒதுக்கீடு – Weekly Special Duty Allocation', landscape: true, file: `OTMS Duty Plan ${p.week}`,
+      title: 'வாராந்திர சிறப்பு பணி ஒதுக்கீடு – Weekly Special Duty Allocation', landscape: true, file: `OTMS Duty Plan ${p.week}`, bill: { module: 'duties', month: p.week },
       info: [['வாரம் / Week', `${formatDate(p.week)} – ${formatDate(p.end)}`], ...(groups.length ? [['விடுப்பு / Leave', groups.map((g) => `${g.name} (${g.days})`).join(', ')]] : [])],
       head: [['S.No', true], ['நாள் / Day'], ['தேதி / Date'], ['பணி / Duty'], ['ஓட்டுநர் / Driver'], ['Emp Id'], ['பேருந்து / Bus']],
       rows: p.rows.map((r, i) => [String(i + 1), `${r.dayTa} (${r.day})`, formatDate(r.date), r.dutyTa, r.manual ? `${r.Driver_Name} *` : r.Driver_Name, r.Employee_ID || '', r.Vehicle_No || '']),

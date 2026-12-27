@@ -144,6 +144,15 @@ const MODULES = {
       return out;
     },
   },
+  // Weekly duty plan (27 Dec 2026): one "bill" per week, keyed by the Monday (YYYY-MM-DD); the same three levels.
+  duties: {
+    label: 'Weekly duty plan', repo: 'duties', week: true, date: (r) => r.Duty_Date, amount: null, group: (r) => r.Driver_Name,
+    keep: (r) => String(r.Duty || '').toUpperCase() !== 'LEAVE',
+    check(rows) {
+      const noBus = rows.filter((r) => !collapse(r.Vehicle_No)).length;
+      return noBus ? [{ level: 'warn', text: `${noBus} dut${noBus === 1 ? 'y has' : 'ies have'} no bus` }] : [];
+    },
+  },
   overtime: {
     label: 'Overtime', repo: 'overtime', date: (r) => r.OT_Date, group: (r) => r.Driver_Name,
     amount: (r) => (collapse(r.Approval_Status) === 'Approved' ? r.Calculated_OT_Amount : 0),
@@ -156,6 +165,9 @@ const MODULES = {
   },
 };
 const MODULE_KEYS = Object.keys(MODULES);
+const MONTHLY_KEYS = MODULE_KEYS.filter((k) => !MODULES[k].week);
+const WEEK_RE = /^\d{4}-\d{2}-\d{2}$/;
+const addDaysIso = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 /** Maintenance job card status. Entries made before job cards started (27 Dec 2026) count as approved. */
 const JOB_CARDS_FROM = '2026-12-27';
@@ -198,20 +210,29 @@ function createBillsService({ db, cleaning = null, clock = () => new Date(), log
     if (!m) throw new ValidationError('Unknown module', { fields: { module: `one of ${MODULE_KEYS.join(', ')}` } });
     return m;
   };
-  const checkMonth = (month) => { if (!MONTH_RE.test(String(month || ''))) throw new ValidationError('month must look like 2026-12', { fields: { month: 'YYYY-MM' } }); };
+  const checkMonth = (month, key) => {
+    if (key && MODULES[key] && MODULES[key].week) {
+      if (!WEEK_RE.test(String(month || '')) || new Date(`${month}T00:00:00Z`).getUTCDay() !== 1) throw new ValidationError('week must be its Monday, like 2026-12-28', { fields: { month: 'YYYY-MM-DD (Monday)' } });
+      return;
+    }
+    if (!MONTH_RE.test(String(month || ''))) throw new ValidationError('month must look like 2026-12', { fields: { month: 'YYYY-MM' } });
+  };
   const billOf = (all, key, month) => all.find((b) => b.Module === key && b.Month === month && !['true', 'TRUE'].includes(String(b.Is_Deleted)));
 
   /** Figures, checks and breakdown of one module-month (from the entries as they are now). */
   async function compute(key, month) {
     const m = moduleOf(key);
-    const rows = (await db.repo(m.repo).findAll()).filter((r) => String(anyDate(m.date(r))).startsWith(month));
+    const inPeriod = m.week
+      ? (r) => { const d = String(anyDate(m.date(r))); return d >= month && d <= addDaysIso(month, 6) && (!m.keep || m.keep(r)); }
+      : (r) => String(anyDate(m.date(r))).startsWith(month);
+    const rows = (await db.repo(m.repo).findAll().catch(() => [])).filter(inPeriod);
     let clean = null;
     if (key === 'cleaning' && cleaning) clean = await cleaning.summary(month).catch(() => null);
     const amount = key === 'cleaning' ? (clean ? clean.totals.payable : null) : m.amount ? sum(rows, m.amount) : null;
     const breakdown = key === 'cleaning' && clean
       ? clean.rows.map((r) => ({ name: r.Driver_Name, entries: r.Days_Checked, amount: r.Payable_Amount }))
       : byKey(rows, m.group, m.amount);
-    const checks = rows.length ? m.check(rows, { month, jobStatus, cleaning: clean }) : [{ level: 'block', text: 'No entries in this month' }];
+    const checks = rows.length ? m.check(rows, { month, jobStatus, cleaning: clean }) : [{ level: 'block', text: m.week ? 'This week\'s plan is not saved yet – press Save changes first' : 'No entries in this month' }];
     return { entries: rows.length, amount, figures: m.figures ? m.figures(rows) : {}, breakdown, checks };
   }
 
@@ -245,7 +266,7 @@ function createBillsService({ db, cleaning = null, clock = () => new Date(), log
   async function writeHistory(b, status, comment, ctx) {
     try {
       await history.insert({
-        Entity: `bill.${b.Module}`, Record_ID: `${b.Bill_ID} · ${MODULES[b.Module].label} ${b.Month}`, Requested_By: b.Submitted_By || '', Requested_At: b.Submitted_At || '',
+        Entity: `bill.${b.Module}`, Record_ID: `${b.Bill_ID} · ${MODULES[b.Module].label} ${MODULES[b.Module].week ? 'week of ' : ''}${b.Month}`, Requested_By: b.Submitted_By || '', Requested_At: b.Submitted_At || '',
         Status: status, Decided_By: ctx.userId || '', Decided_At: toIstIso(clock()), Comment: comment,
       }, ctx);
     } catch (err) { if (logger) logger.error('bills.history_failed', { bill: b.Bill_ID, error: err }); }
@@ -274,7 +295,7 @@ function createBillsService({ db, cleaning = null, clock = () => new Date(), log
       for (let d = new Date(`${from}-01T00:00:00Z`); d.toISOString().slice(0, 7) <= to; d.setUTCMonth(d.getUTCMonth() + 1)) months.push(d.toISOString().slice(0, 7));
       // Entry counts per module-month (one pass per tab).
       const counts = {};
-      for (const key of MODULE_KEYS) {
+      for (const key of MONTHLY_KEYS) {
         const m = MODULES[key];
         counts[key] = new Map();
         const rows = await db.repo(m.repo).findAll();
@@ -288,7 +309,14 @@ function createBillsService({ db, cleaning = null, clock = () => new Date(), log
       }
       const out = [];
       for (const month of [...months].reverse()) {
-        for (const key of MODULE_KEYS) {
+        // Weekly duty plans sent in this month (by their Monday), newest first.
+        for (const b of all.filter((x) => MODULES[x.Module] && MODULES[x.Module].week && String(x.Month).startsWith(month) && !['true', 'TRUE'].includes(String(x.Is_Deleted)))
+          .sort((x, y) => String(y.Month).localeCompare(String(x.Month)))) {
+          const p = { module: b.Module, label: MODULES[b.Module].label, month: b.Month, week: true, current: false, ...present(b, ctx, appr, null) };
+          if (query.view === 'mine' && !p.canDecide) continue;
+          out.push(p);
+        }
+        for (const key of MONTHLY_KEYS) {
           const b = billOf(all, key, month);
           const c = counts[key].get(month);
           if (!b && !c) continue;
@@ -304,14 +332,14 @@ function createBillsService({ db, cleaning = null, clock = () => new Date(), log
 
     /** One bill with its figures, checks and breakdown. */
     async get(key, month, ctx = {}) {
-      moduleOf(key); checkMonth(month);
+      moduleOf(key); checkMonth(month, key);
       const appr = await approvers();
       const b = billOf(await bills.findAll(), key, month);
       const live = await compute(key, month);
       const p = present(b, ctx, appr, live);
       const showMoney = p.amount !== undefined;
       return {
-        module: key, label: MODULES[key].label, month, ...p,
+        module: key, label: MODULES[key].label, month, week: Boolean(MODULES[key].week), ...p,
         figures: live.figures, checks: live.checks, blocked: live.checks.some((c) => c.level === 'block'),
         breakdown: live.breakdown.map((g) => ({ name: g.name, entries: g.entries, ...(showMoney && (MODULES[key].amount || key === 'cleaning') ? { amount: g.amount } : {}) })),
         changedSinceSent: Boolean(b && LOCKING.has(p.stage) && (toNum(b.Entries) !== live.entries || (showMoney && live.amount !== null && Math.abs((toNum(b.Amount) || 0) - live.amount) > 0.5))),
@@ -320,9 +348,9 @@ function createBillsService({ db, cleaning = null, clock = () => new Date(), log
 
     /** Send (or send again after it was sent back): goes to level 1. */
     async send({ module: key, month, comment } = {}, ctx = {}) {
-      moduleOf(key); checkMonth(month);
+      moduleOf(key); checkMonth(month, key);
       if (!hasPermission(ctx.role, 'bills:create')) throw new ValidationError('Your role cannot send bills');
-      if (month > today().slice(0, 7)) throw new ValidationError('That month has not started yet');
+      if (!MODULES[key].week && month > today().slice(0, 7)) throw new ValidationError('That month has not started yet');
       const live = await compute(key, month);
       const block = live.checks.filter((c) => c.level === 'block');
       if (block.length) throw new ValidationError(`Cannot send yet: ${block.map((c) => c.text).join(' · ')}`);
@@ -345,7 +373,7 @@ function createBillsService({ db, cleaning = null, clock = () => new Date(), log
 
     /** body = { module, month, version, action: approve | reject | reopen, comment }. */
     async decide({ module: key, month, version, action, comment } = {}, ctx = {}) {
-      moduleOf(key); checkMonth(month);
+      moduleOf(key); checkMonth(month, key);
       const appr = await approvers();
       const b = billOf(await bills.findAll(), key, month);
       if (!b) throw new NotFoundError('This bill has not been sent yet');
@@ -385,7 +413,7 @@ function createBillsService({ db, cleaning = null, clock = () => new Date(), log
 
     /** Approvals of the bills of one month (for the printed payment sheets). */
     async signoff(key, month) {
-      moduleOf(key); checkMonth(month);
+      moduleOf(key); checkMonth(month, key);
       const appr = await approvers();
       const b = billOf(await bills.findAll(), key, month);
       if (!b) return null;

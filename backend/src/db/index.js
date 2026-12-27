@@ -1,6 +1,6 @@
 'use strict';
 
-const BILL_MODULES = new Set(['trips', 'fuel', 'fastag', 'maintenance', 'food', 'cleaning', 'overtime']);
+const BILL_MODULES = new Set(['trips', 'fuel', 'fastag', 'maintenance', 'food', 'cleaning', 'overtime', 'duties']);
 const BILL_LOCKING = new Set(['L1', 'L2', 'L3', 'Approved']);
 
 const { Repository } = require('./repository');
@@ -42,14 +42,18 @@ function createDb({ client, authClient, cacheTtlMs = 30000, clock } = {}) {
   };
   // Monthly bills (27 Dec 2026): a bill that is sent (waiting at any level) or approved locks its module-month.
   let noBillTabUntil = 0;
-  const billLocked = async (ym, entity) => {
+  // The weekly duty plan is keyed by its Monday (27 Dec 2026).
+  const mondayOf = (iso) => { const t = Date.parse(`${iso}T00:00:00Z`); const d = new Date(t).getUTCDay(); return new Date(t - ((d + 6) % 7) * 86400000).toISOString().slice(0, 10); };
+  const billLocked = async (ym, entity, iso = '') => {
     if (!BILL_MODULES.has(entity) || Date.now() < noBillTabUntil) return null;
     let rows;
     try { rows = await api.repo('bills').findAll(); } catch (err) {
       if (/missing from the spreadsheet/.test(err.message)) { noBillTabUntil = Date.now() + 600000; return null; }
       throw err;
     }
-    return rows.find((r) => r.Module === entity && r.Month === ym && BILL_LOCKING.has(String(r.Stage || '').trim())) || null;
+    const period = entity === 'duties' ? (iso ? mondayOf(iso) : '') : ym;
+    if (!period) return null;
+    return rows.find((r) => r.Module === entity && r.Month === period && BILL_LOCKING.has(String(r.Stage || '').trim())) || null;
   };
 
   const clientFor = (entity) => {

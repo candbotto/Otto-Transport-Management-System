@@ -62,10 +62,10 @@ export async function render(outlet) {
   ]);
 
   // 27 Dec 2026: what each person has to do – bills at my level, entries to approve, bills sent back, vehicles not entered.
-  const monthName = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const monthName = (ym) => (/^\d{4}-\d{2}-\d{2}$/.test(ym) ? `week of ${formatDate(ym)}` : new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' }));
   const todo = [];
   const mineBills = bills ? bills.data.filter((b) => b.mine) : [];
-  if (mineBills.length) todo.push(h('li', {}, h('b', {}, `${mineBills.length} monthly bill${mineBills.length === 1 ? '' : 's'} waiting for your approval: `), mineBills.slice(0, 6).map((b) => `${b.label} ${monthName(b.month)}`).join(', '), ' ', h('a', { href: '#/approvals/bills' }, 'Review')));
+  if (mineBills.length) todo.push(h('li', {}, h('b', {}, `${mineBills.length} bill${mineBills.length === 1 ? '' : 's'} / duty plan${mineBills.length === 1 ? '' : 's'} waiting for your approval: `), mineBills.slice(0, 6).map((b) => `${b.label} ${monthName(b.month)}`).join(', '), ' ', h('a', { href: '#/approvals/bills' }, 'Review')));
   if (entryCounts && entryCounts.overtime) todo.push(h('li', {}, h('b', {}, `${entryCounts.overtime} overtime entr${entryCounts.overtime === 1 ? 'y' : 'ies'}`), ' to approve ', h('a', { href: '#/approvals/overtime' }, 'Open')));
   if (entryCounts && entryCounts.maintenance) todo.push(h('li', {}, h('b', {}, `${entryCounts.maintenance} maintenance job card${entryCounts.maintenance === 1 ? '' : 's'}`), ' to approve ', h('a', { href: '#/approvals/maintenance' }, 'Open')));
   const sentBack = bills && auth.can('bills:create') ? bills.data.filter((b) => b.stage === 'Rejected') : [];

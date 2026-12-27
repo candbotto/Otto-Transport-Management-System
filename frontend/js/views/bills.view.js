@@ -14,7 +14,8 @@ import { printTable } from './report.out.js';
  * Amounts are shown only to approvers and admins (no costs for data entry).
  */
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const monthName = (ym) => { const [y, m] = ym.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; };
+// A month (2026-11) or, for the weekly duty plan, its Monday (2026-12-28 → "Week of 28 Dec 2026").
+const monthName = (ym) => { const [y, m, d] = ym.split('-').map(Number); return d ? `Week of ${d} ${MONTHS[m - 1]} ${y}` : `${MONTHS[m - 1]} ${y}`; };
 const STAGE_PILL = { None: 'muted', L1: 'warn', L2: 'warn', L3: 'warn', Approved: 'good', Rejected: 'bad' };
 const FIG = { km: ['Trip KM', (v) => formatNumber(v)], passengers: ['Employees carried', (v) => formatNumber(v)], litres: ['Litres', (v) => formatNumber(v)] };
 
@@ -108,9 +109,9 @@ export async function render(outlet) {
       ? h('ul', { class: 'bill-checks' }, b.checks.map((c) => h('li', {}, h('span', { class: `pill ${c.level === 'block' ? 'bad' : 'warn'}` }, c.level === 'block' ? 'Must fix' : 'Check'), ' ', c.text)))
       : h('p', { class: 'note' }, '✓ No problems found in this month’s entries.');
     const showAmt = b.breakdown.some((g) => g.amount !== undefined);
-    const groupLabel = ['food', 'cleaning', 'overtime'].includes(b.module) ? 'Driver' : 'Vehicle';
+    const groupLabel = ['food', 'cleaning', 'overtime', 'duties'].includes(b.module) ? 'Driver' : 'Vehicle';
     const breakdown = h('div', { class: 'tbl-wrap' }, h('table', { class: 'list-cards' },
-      h('thead', {}, h('tr', {}, h('th', {}, groupLabel), h('th', { class: 'num' }, b.module === 'cleaning' ? 'Days checked' : 'Entries'), showAmt ? h('th', { class: 'num' }, 'Amount') : null)),
+      h('thead', {}, h('tr', {}, h('th', {}, groupLabel), h('th', { class: 'num' }, b.module === 'cleaning' ? 'Days checked' : b.module === 'duties' ? 'Duties' : 'Entries'), showAmt ? h('th', { class: 'num' }, 'Amount') : null)),
       h('tbody', {}, b.breakdown.length ? b.breakdown.map((g) => h('tr', {}, h('td', {}, h('b', {}, g.name)), h('td', { class: 'num' }, formatNumber(g.entries)), showAmt ? h('td', { class: 'num' }, money(g.amount)) : null))
         : h('tr', {}, h('td', { colspan: 3, class: 'empty' }, 'No entries.')))));
 
@@ -153,7 +154,8 @@ export async function render(outlet) {
       if (needReason && !text.value.trim()) { setError('Please give a reason.'); return false; }
       try {
         const out = await api.post('/api/v1/bills/decide', { module: b.module, month: b.month, version: b.version, action, comment: text.value.trim() });
-        toast(action === 'approve' ? (out.stage === 'Approved' ? 'Bill approved (final)' : `Approved – now with ${out.waitingFor}`) : action === 'reject' ? 'Bill sent back' : 'Bill reopened');
+        const what = b.module === 'duties' ? 'Duty plan' : 'Bill';
+        toast(action === 'approve' ? (out.stage === 'Approved' ? `${what} approved (final)` : `Approved – now with ${out.waitingFor}`) : action === 'reject' ? `${what} sent back` : `${what} reopened`);
         window.dispatchEvent(new Event('otms:approvals-changed'));
         drawDetail(out);
         return true;
@@ -163,7 +165,7 @@ export async function render(outlet) {
 
   async function printBill(b) {
     const showAmt = b.breakdown.some((g) => g.amount !== undefined);
-    const groupLabel = ['food', 'cleaning', 'overtime'].includes(b.module) ? 'Driver' : 'Vehicle';
+    const groupLabel = ['food', 'cleaning', 'overtime', 'duties'].includes(b.module) ? 'Driver' : 'Vehicle';
     await printTable({
       title: `${b.label} – monthly bill`, file: `OTMS ${b.label} bill ${b.month}`, bill: { module: b.module, month: b.month },
       info: [['Month', monthName(b.month)], ['Status', b.stageText], ['Entries', formatNumber(b.entries || 0)], ...(b.amount !== undefined && b.amount !== null ? [['Amount', money(b.amount)]] : [])],
