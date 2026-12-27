@@ -706,3 +706,22 @@ select.dp-bus-sel { min-width: 140px; padding: 4px 6px; font: inherit; font-size
   .print-sheet.compact .print-ack { margin-top: 8px; gap: 12px; }
   .print-sheet.compact .print-ack .ack-line { height: 22mm; }
 }
+
+/* Sign-in page (27 Dec 2026): layout like the owner's reference, C&B colours (ink badge, orange button and rule). */
+.login-card.login-v2 { max-width: 380px; padding: 26px 28px 18px; border-radius: 14px; border-top: 3px solid var(--brand); box-shadow: 0 8px 28px rgba(11, 32, 20, .08); }
+.login-v2 .login-logo { display: block; margin: 0 auto; width: 60px; height: 60px; object-fit: contain; }
+.login-v2 .login-company { text-align: center; color: var(--muted); font-size: 12.5px; margin: 2px 0 18px; }
+.login-v2 .login-brand { display: flex; align-items: center; gap: 12px; }
+.login-v2 .login-badge { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 9px; background: var(--ink); color: #fff; font-weight: 700; font-size: 15px; letter-spacing: .5px; flex: none; }
+.login-v2 .login-title { font-size: 22px; font-weight: 700; margin: 0; color: var(--ink); line-height: 1.2; }
+.login-v2 .login-sub { color: var(--muted); font-size: 13px; margin: 8px 0 16px; }
+.login-v2 .login-form { gap: 4px; margin-top: 0; }
+.login-v2 .login-form label { font-size: 13.5px; font-weight: 700; margin-top: 10px; color: var(--ink); }
+.login-v2 .login-form input { height: 44px; padding: 10px 12px; border-radius: 8px; font-size: 15px; background: #fff; }
+.login-v2 .btn.wide { height: 46px; margin-top: 20px; border-radius: 8px; font-size: 15px; font-weight: 700; }
+.login-v2 .status:empty { display: none; }
+.login-v2 .status { margin: 0 0 8px; }
+.login-v2 .login-help { margin: 14px 0 0; }
+.login-v2 .login-powered { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 16px; color: var(--muted); font-size: 12px; }
+.login-v2 .login-powered img { height: 24px; width: auto; border-radius: 4px; }
+@media (max-width: 420px) { .login-card.login-v2 { padding: 22px 18px 16px; } }
