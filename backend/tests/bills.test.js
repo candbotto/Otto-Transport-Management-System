@@ -143,3 +143,26 @@ test('weekly duty plan: send to approve, three levels, locked until sent back or
   b = await bills.decide({ module: 'duties', month: '2026-12-28', version: b.version, action: 'reopen', comment: 'change Friday' }, admin);
   await db.repo('duties').insert({ Duty_Date: '2026-12-30', Duty: 'Friday Namaz', Slot: 1, Driver_Name: 'X' }, { userId: 'USR-OP' });
 });
+
+test('bell: each person sees what waits for them, and the sender hears back', async () => {
+  const { bills } = setup();
+  let b = await bills.send({ module: 'fuel', month: '2026-11' }, op);
+  const ids = async (who) => (await bills.notifications(who)).data.map((n) => `${n.kind}:${n.title}`);
+  assert.deepEqual(await ids(l1), ['waiting:Fuel Nov 2026 is waiting for your approval']);
+  assert.deepEqual(await ids(l2), [], 'level 2 hears nothing until level 1 approves');
+  assert.deepEqual(await ids(op), [], 'nothing for the sender while it is moving');
+  b = await bills.decide({ module: 'fuel', month: '2026-11', version: b.version, action: 'approve' }, l1);
+  assert.deepEqual(await ids(l1), []);
+  const n2 = (await bills.notifications(l2)).data;
+  assert.equal(n2.length, 1);
+  assert.match(n2[0].text, /Approved by Test Manager Fleet/);
+  assert.match(n2[0].link, /module=fuel&month=2026-11/);
+  b = await bills.decide({ module: 'fuel', month: '2026-11', version: b.version, action: 'reject', comment: 'odometer' }, l2);
+  const back = (await bills.notifications(op)).data;
+  assert.equal(back[0].kind, 'rejected');
+  assert.match(back[0].text, /Test Manager Admin: odometer/);
+  assert.equal((await bills.notifications(admin)).data[0].kind, 'rejected', 'admins see it too');
+  b = await bills.send({ module: 'fuel', month: '2026-11' }, op);
+  for (const who of [l1, l2, l3]) b = await bills.decide({ module: 'fuel', month: '2026-11', version: b.version, action: 'approve' }, who);
+  assert.deepEqual(await ids(op), ['approved:Fuel Nov 2026 is fully approved']);
+});

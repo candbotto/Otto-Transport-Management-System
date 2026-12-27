@@ -71,12 +71,66 @@ async function refreshHealthBadge() {
   badge.hidden = !n;
 }
 
+/**
+ * The bell (27 Dec 2026): bills and duty plans waiting for me, sent back, or fully approved. Read / unread is kept
+ * per person in this browser; a new step on the same bill is a new, unread item.
+ */
+let bellAt = 0;
+let bellItems = [];
+const readKey = () => `otms.bell.read.${(auth.user || {}).id || ''}`;
+function readSet() { try { return new Set(JSON.parse(localStorage.getItem(readKey()) || '[]')); } catch { return new Set(); } }
+function saveRead(set) { try { localStorage.setItem(readKey(), JSON.stringify([...set].slice(-300))); } catch { /* private mode: nothing kept */ } }
+function bellDate(at) {
+  const d = new Date(at);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+}
+function drawBell() {
+  const read = readSet();
+  const unread = bellItems.filter((n) => !read.has(n.id)).length;
+  $('bell-count').textContent = unread > 9 ? '9+' : String(unread);
+  $('bell-count').hidden = !unread;
+  $('bell-btn').setAttribute('aria-label', unread ? `Notifications, ${unread} new` : 'Notifications');
+  const KIND = { waiting: 'Waiting', rejected: 'Sent back', approved: 'Approved' };
+  const PILL = { waiting: 'warn', rejected: 'bad', approved: 'good' };
+  mount($('bell-pop'),
+    h('div', { class: 'bell-head' }, h('b', {}, 'Notifications'),
+      unread ? h('button', { class: 'btn small', type: 'button', onclick: (e) => { e.stopPropagation(); const s = readSet(); bellItems.forEach((n) => s.add(n.id)); saveRead(s); drawBell(); } }, 'Mark all read') : null),
+    bellItems.length
+      ? h('ul', { class: 'bell-list' }, bellItems.map((n) => h('li', { class: read.has(n.id) ? '' : 'unread' },
+        h('a', { href: `#/${auth.can('bills:approve') ? n.link.replace(/^bills\/status/, 'approvals/bills') : n.link}`, onclick: () => { const s = readSet(); s.add(n.id); saveRead(s); drawBell(); setBell(false); } },
+          h('span', { class: `pill ${PILL[n.kind] || 'muted'}` }, KIND[n.kind] || n.kind),
+          h('span', { class: 'bell-text' }, h('b', {}, n.title), h('small', {}, `${n.text}${n.at ? ` · ${bellDate(n.at)}` : ''}`))))))
+      : h('p', { class: 'muted bell-empty' }, 'Nothing new. Bills and duty plans that need you will show here.'));
+}
+async function refreshBell(force = false) {
+  const wrap = document.querySelector('.bell-menu');
+  if (!auth.can('bills:read')) { wrap.hidden = true; return; }
+  wrap.hidden = false;
+  if (!force && Date.now() - bellAt < 60000) return;
+  bellAt = Date.now();
+  const d = await api.get('/api/v1/bills/notifications', { full: true }).catch(() => null);
+  if (!d) return;
+  bellItems = d.data || [];
+  drawBell();
+}
+function setBell(open) {
+  $('bell-pop').hidden = !open;
+  $('bell-btn').setAttribute('aria-expanded', String(open));
+}
+$('bell-btn').prepend(icon('bell'));
+$('bell-btn').addEventListener('click', (e) => { e.stopPropagation(); const open = $('bell-pop').hidden; setBell(open); if (open) refreshBell(true); });
+document.addEventListener('click', (e) => { if (!e.target.closest('.bell-menu')) setBell(false); });
+window.addEventListener('otms:approvals-changed', () => refreshBell(true));
+// Every 2 minutes while OTMS is open and visible.
+setInterval(() => { if (!document.hidden && !shell.classList.contains('hidden')) refreshBell(true); }, 2 * 60 * 1000);
+
 function setActive({ name, title }) {
   $('page-title').textContent = title;
   document.title = `${title} · OTMS`;
   const top = String(name || '').split('/')[0];
   refreshApprovalBadge();
   refreshHealthBadge();
+  refreshBell();
   // The Otto logo, company name and C&B logo show on the Dashboard only.
   $('app-masthead').hidden = top !== 'dashboard';
   document.querySelectorAll('#nav .nav-btn').forEach((a) => {
@@ -144,8 +198,9 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (document.body.classList.contains('nav-open')) { setDrawer(false); $('toggle').focus(); }
   if (!$('user-pop').hidden) { setUserMenu(false); $('user-btn').focus(); }
+  if (!$('bell-pop').hidden) { setBell(false); $('bell-btn').focus(); }
 });
-window.addEventListener('hashchange', () => { setDrawer(false); setUserMenu(false); });
+window.addEventListener('hashchange', () => { setDrawer(false); setUserMenu(false); setBell(false); });
 // Refresh (every screen): ask the server to re-read the sheet, then reload the current screen.
 // Keep the server awake while OTMS is open: Render's free plan sleeps after 15 minutes without requests,
 // and waking takes 30–60 s. A tiny health ping every 5 minutes (no data, no Google call) prevents that.
@@ -170,7 +225,7 @@ $('btn-refresh').addEventListener('click', async () => {
   btn.disabled = true; btn.classList.add('spinning');
   try {
     await api.post('/api/v1/refresh', {}).catch(() => null);
-    badgeAt = 0;
+    badgeAt = 0; bellAt = 0;
     await router.render();
     toast('Refreshed with the latest data');
   } finally { btn.disabled = false; btn.classList.remove('spinning'); }

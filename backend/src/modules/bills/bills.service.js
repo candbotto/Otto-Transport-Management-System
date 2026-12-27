@@ -330,6 +330,46 @@ function createBillsService({ db, cleaning = null, clock = () => new Date(), log
       return { from, to, levels: appr.levels, data: out, waitingForMe: out.filter((x) => x.mine).length, canDecideCount: waiting };
     },
 
+    /**
+     * The bell (27 Dec 2026): what happened to bills and duty plans in the last 45 days that this user should see.
+     *   - waiting for me (my level, or any level for admins who can override)
+     *   - sent back / fully approved – to the person who sent it, and to admins
+     * Each item has a stable id (bill + stage + time), so the screen can keep read / unread per item.
+     */
+    async notifications(ctx = {}) {
+      const appr = await approvers();
+      const role = normalizeRole(ctx.role);
+      const admin = OVERRIDE_ROLES.has(role);
+      const nm = (id) => appr.names.get(id) || id || '';
+      const since = addDaysIso(today(), -45);
+      const out = [];
+      for (const b of await bills.findAll()) {
+        if (['true', 'TRUE'].includes(String(b.Is_Deleted)) || !MODULES[b.Module]) continue;
+        const m = MODULES[b.Module];
+        const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const mo = (iso) => MON[Number(String(iso).slice(5, 7)) - 1] || '';
+        const what = m.week ? `${m.label} – week of ${Number(String(b.Month).slice(8, 10))} ${mo(b.Month)}` : `${m.label} ${mo(b.Month)} ${String(b.Month).slice(0, 4)}`;
+        const link = `bills/status?module=${b.Module}&month=${b.Month}`;
+        const stage = collapse(b.Stage);
+        const p = present(b, ctx, appr, null);
+        const mineSent = b.Submitted_By && b.Submitted_By === ctx.userId;
+        if (p.canDecide) {
+          const lvl = p.waitingLevel;
+          const at = (lvl > 1 && b[`L${lvl - 1}_At`]) || b.Submitted_At || '';
+          out.push({ id: `${b.Bill_ID}:${stage}:${at}`, kind: 'waiting', at, title: `${what} is waiting for ${p.mine ? 'your approval' : p.waitingFor}`,
+            text: lvl > 1 ? `Approved by ${nm(b[`L${lvl - 1}_By`])}` : `Sent by ${nm(b.Submitted_By)}`, link });
+        } else if (stage === 'Rejected' && (mineSent || admin) && String(b.Rejected_At || '').slice(0, 10) >= since) {
+          out.push({ id: `${b.Bill_ID}:Rejected:${b.Rejected_At}`, kind: 'rejected', at: b.Rejected_At, title: `${what} was sent back`,
+            text: `${nm(b.Rejected_By)}${b.Reject_Reason ? `: ${b.Reject_Reason}` : ''}`, link });
+        } else if (stage === 'Approved' && (mineSent || admin) && String(b.L3_At || '').slice(0, 10) >= since) {
+          out.push({ id: `${b.Bill_ID}:Approved:${b.L3_At}`, kind: 'approved', at: b.L3_At, title: `${what} is fully approved`,
+            text: `Final approval by ${nm(b.L3_By)} – entries are locked`, link });
+        }
+      }
+      out.sort((x, y) => String(y.at).localeCompare(String(x.at)));
+      return { data: out.slice(0, 50) };
+    },
+
     /** One bill with its figures, checks and breakdown. */
     async get(key, month, ctx = {}) {
       moduleOf(key); checkMonth(month, key);

@@ -588,3 +588,9 @@ sheets (cleaning, food) list the month's bill approvals under the table. Prints 
 - System health: every error and important warning (Google limits, failed background writes, backup/sync failures)
   and the time of each answer are recorded per hour for 24 hours (kept across restarts); daily check at 09:00 IST.
   Storage page panel + red count on the Storage menu. API: GET /api/v1/system/health (C&B only).
+
+### 27 Dec 2026 – notification bell (no sheet changes)
+- Bell in the top bar for everyone who can see bills: bills / duty plans waiting for me, sent back, fully approved
+  (sender and admins see the last two; last 45 days). Read / unread is kept per person in the browser.
+  API: GET /api/v1/bills/notifications. Clicking an item opens that bill (?module=…&month=… on the bills tab).
+- Email alerts need a sending address (a domain on Cloudflare Email, or another mail service) – not set up yet.

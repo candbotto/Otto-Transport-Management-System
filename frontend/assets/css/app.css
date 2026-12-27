@@ -382,6 +382,28 @@ body #shell #nav .nav-btn.active { box-shadow: inset 0 -3px 0 var(--brand-deep),
 
 .top-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; margin-left: auto; }
 .user-menu { position: relative; }
+/* the bell (27 Dec 2026) */
+.bell-menu { position: relative; }
+.bell-menu[hidden] { display: none; }
+#bell-btn { position: relative; min-width: 40px; min-height: 36px; justify-content: center; }
+#bell-btn svg { width: 18px; height: 18px; }
+.bell-count { position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.bell-count[hidden] { display: none; }
+.bell-pop { position: absolute; right: 0; top: calc(100% + 6px); width: min(380px, calc(100vw - 16px)); max-height: min(70vh, 480px); overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 20px rgba(11, 32, 20, .15); z-index: 46; }
+.bell-pop[hidden] { display: none; }
+.bell-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: 2px solid var(--brand); position: sticky; top: 0; background: #fff; }
+.bell-list { list-style: none; margin: 0; padding: 0; }
+.bell-list li { border-bottom: 1px solid #eceeef; }
+.bell-list li a { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; color: var(--ink); text-decoration: none; min-height: 44px; }
+.bell-list li a:hover, .bell-list li a:focus-visible { background: var(--brand-soft); }
+.bell-list li.unread a { background: var(--band); }
+.bell-list li.unread .bell-text b::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); margin-right: 6px; vertical-align: middle; }
+.bell-list .pill { flex-shrink: 0; margin-top: 1px; }
+.bell-text { display: grid; gap: 2px; font-size: 13px; }
+.bell-text small { color: var(--muted); font-size: 12px; }
+.bell-empty { padding: 14px 12px; margin: 0; }
+@media (max-width: 640px) { .bell-pop { position: fixed; left: 8px; right: 8px; top: 58px; width: auto; } }
+@media print { .bell-menu { display: none !important; } }
 #user-btn .who { display: inline-flex; flex-direction: column; align-items: flex-start; line-height: 1.1; max-width: 160px; }
 #user-btn .who b, #user-btn .who small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
 #user-btn .who small { color: var(--muted); font-size: 10.5px; }

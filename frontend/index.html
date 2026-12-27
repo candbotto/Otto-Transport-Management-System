@@ -40,6 +40,10 @@
       </aside>
       <div class="top-actions">
         <button id="btn-refresh" class="btn small" type="button" title="Reload this screen with the latest data from the sheet"><span>Refresh</span></button>
+        <div class="bell-menu" hidden>
+          <button id="bell-btn" class="btn small icon-only" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="bell-pop" aria-label="Notifications" title="Notifications"><span id="bell-count" class="bell-count" hidden></span></button>
+          <div id="bell-pop" class="bell-pop" hidden></div>
+        </div>
         <div class="user-menu">
           <button id="user-btn" class="btn small" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="user-pop">
             <span class="who"><b id="user-name"></b><small id="user-role"></small></span>

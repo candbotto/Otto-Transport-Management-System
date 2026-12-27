@@ -27,7 +27,8 @@ export async function render(outlet, { route, name }) {
       b.tabIndex = k === key ? 0 : -1;
     });
     const url = `#/${route.group}/${key}`;
-    if (window.location.hash !== url) history.replaceState(null, '', url);
+    // Keep ?module=…&month=… (a link from the bell) when it is for this same tab.
+    if (window.location.hash.split('?')[0] !== url) history.replaceState(null, '', url);
     document.getElementById('page-title').textContent = `${group.title} · ${tab.label}`;
     document.title = `${group.title} · ${tab.label} · OTMS`;
     mount(area, h('p', { class: 'note' }, 'Loading…'));

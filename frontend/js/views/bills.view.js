@@ -182,4 +182,7 @@ export async function render(outlet) {
       h('label', {}, h('b', {}, 'From '), fromIn), h('label', {}, h('b', {}, 'To '), toIn))),
     busy, list, detail);
   await load();
+  // Opened from the bell: #/bills/status?module=fuel&month=2026-11 goes straight to that bill.
+  const q = new URLSearchParams(window.location.hash.split('?')[1] || '');
+  if (q.get('module') && q.get('month')) await open(q.get('module'), q.get('month'));
 }
