@@ -359,3 +359,25 @@ test('storage: only Super Admin and C&B Admin – never the client Admin or othe
     if (me.status === 200) assert.ok((await me.json()).data.permissions.includes('storage:read'));
   });
 });
+
+test('MIS pack works on the live setup (archive on, no test clock)', { skip }, async () => {
+  const f = createAuthFixture();
+  const { createFakeSheets } = require('./helpers/fakeSheets');
+  const { TABS } = require('../src/config/sheets.map');
+  const arch = createFakeSheets(Object.fromEntries(Object.values(TABS).map((t) => [t.name, [t.columns]])));
+  // As in production: no clock is passed to the app.
+  const app = createApp({ config: f.config, db: f.db, logger: silent, googleVerify: null, passwordParams: f.passwordParams, archiveClient: arch });
+  const server = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    await f.addUser({ username: 'mis.admin', role: 'SUPER_ADMIN', password: PW });
+    const login = await (await fetch(`${base}/api/v1/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'mis.admin', password: PW }) })).json();
+    const auth = { Authorization: `Bearer ${login.data.accessToken}` };
+    for (const qs of ['from=2026-12-01&to=2026-12-27', 'from=2026-01-01&to=2026-12-27', 'month=2026-11']) {
+      const res = await fetch(`${base}/api/v1/reports/mis-pack?${qs}`, { headers: auth });
+      assert.equal(res.status, 200, `${qs}: ${await res.clone().text()}`);
+      const j = await res.json();
+      assert.ok(Array.isArray(j.data.months), qs);
+    }
+  } finally { await new Promise((r) => server.close(r)); }
+});

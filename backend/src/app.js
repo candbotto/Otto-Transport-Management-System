@@ -200,9 +200,12 @@ function createApp({
     const allPack = rememberMethods(allCtx, createMisService({ db: combined, overtime: allOvertime, clock }), 'all.mispack', ['pack']);
     const mainPack = misService.pack;
     misService.pack = (q) => {
-      const m = /^\d{4}-\d{2}$/.test(String(q.month || '')) ? q.month : toIstDate(clock()).slice(0, 7);
+      // Last month of the pack: the chosen "to" date, else ?month=, else this month. (now(), not clock(): clock is only set in tests.)
+      const to = anyDate((q || {}).to);
+      const m = to ? to.slice(0, 7) : /^\d{4}-\d{2}$/.test(String((q || {}).month || '')) ? q.month : toIstDate(now()).slice(0, 7);
       const d = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 7, 1)).toISOString().slice(0, 10);
-      return needsArchive({ from: d }) ? allPack.pack(q) : mainPack(q);
+      const from = anyDate((q || {}).from);
+      return needsArchive({ from: from && from < d ? from : d }) ? allPack.pack(q) : mainPack(q);
     };
     overtimeService.report = (q) => (needsArchive(q) ? allOvertime.report(q) : main.ot.call(overtimeService, q));
     cleaningService.summary = (month) => (`${month}-01` < keptFrom() ? allCleaning.summary(month) : main.cs.call(cleaningService, month));
