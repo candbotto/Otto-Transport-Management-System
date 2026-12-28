@@ -77,7 +77,7 @@ export function wholeMonth(from, to, module) {
  * The four sign-off boxes. With `bill` ({ module, month }) and a monthly bill in approval, the boxes carry the
  * real approvers and the date each one approved (27 Dec 2026); otherwise names only, for signing by hand.
  */
-const PRINT_DESIG = { 1: 'Fleet Manager', 2: 'Senior Admin Manager', 3: 'Head – Factory & WH' };
+const PRINT_DESIG = { 1: 'Manager – Fleet', 2: 'Sr. Manager – Admin', 3: 'Head – Factory & WH' };
 export async function ackBlock(bill = null) {
   const user = auth.user || {};
   let so = null;

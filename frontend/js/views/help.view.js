@@ -26,7 +26,7 @@ const GUIDES = {
           'Open **Monthly Bills › Bills**. Cleaning, Maintenance, Food allowance and Overtime each have a bill for the month (Trips, Fuel and FASTag are not sent for approval).',
           'Open the bill, read the **checks** (missing days, duplicates, odometer going back). Fix the entries first if anything is red.',
           'Every Maintenance, Overtime, Cleaning and Food entry needs its copies, attached in the form under **Documents** before **Save**: Maintenance – bill copy; Overtime – vehicle entry pass and gate entry register (GPS data if available); Cleaning – gate entry register and alcohol check report (once for the whole daily sheet); Food allowance – gate entry register (bus GPS if available). The bill lists them all and cannot be sent while a new entry has none.',
-          'Press **Send for approval**. It goes to the Fleet Manager, then the Senior Admin Manager, then the Head – Factory & WH.',
+          'Press **Send for approval**. It goes to the Manager – Fleet, then the Sr. Manager – Admin, then the Head – Factory & WH.',
           'If it is **sent back**, the bell (top right) shows who sent it back and why. Fix the entries and send again.',
           'After the final approval the month is **locked** – entries of that month can no longer be changed.',
         ]],
@@ -54,7 +54,7 @@ const GUIDES = {
           '**Monthly Bills › Bills** திறக்கவும். Cleaning, Maintenance, Food allowance, Overtime ஒவ்வொன்றுக்கும் மாத பில் உண்டு (Trips, Fuel, FASTag அனுமதிக்கு அனுப்பப்படாது).',
           'பில்லைத் திறந்து **checks**-ஐ (விடுபட்ட நாட்கள், இரட்டை என்ட்ரி, ஓடோமீட்டர் பின்னோக்கி) படியுங்கள். சிவப்பு இருந்தால் முதலில் என்ட்ரிகளைச் சரிசெய்யுங்கள்.',
           'ஒவ்வொரு Maintenance, Overtime, Cleaning, Food என்ட்ரிக்கும் படிவத்தில் **Documents** பகுதியில் **Save**-க்கு முன் நகல்களைச் சேர்க்க வேண்டும்: Maintenance – பில் நகல்; Overtime – வாகன நுழைவு பாஸ், கேட் என்ட்ரி பதிவேடு (இருந்தால் GPS); Cleaning – கேட் என்ட்ரி பதிவேடு, ஆல்கஹால் சோதனை அறிக்கை (தினசரி ஷீட்டுக்கு ஒரு முறை); Food allowance – கேட் என்ட்ரி பதிவேடு (இருந்தால் பஸ் GPS). பில் அவை அனைத்தையும் காட்டும்; புதிய என்ட்ரிக்கு நகல் இல்லையெனில் பில்லை அனுப்ப முடியாது.',
-          '**Send for approval** அழுத்துங்கள். அது Fleet Manager, பிறகு Senior Admin Manager, பிறகு Head – Factory & WH-க்குச் செல்லும்.',
+          '**Send for approval** அழுத்துங்கள். அது Manager – Fleet, பிறகு Sr. Manager – Admin, பிறகு Head – Factory & WH-க்குச் செல்லும்.',
           'திருப்பி அனுப்பப்பட்டால் (**sent back**), மேலே வலதுபுற மணி (bell) யார், ஏன் என்று காட்டும். சரிசெய்து மீண்டும் அனுப்புங்கள்.',
           'இறுதி அனுமதிக்குப் பிறகு அந்த மாதம் **லாக்** ஆகும் – அந்த மாத என்ட்ரிகளை மாற்ற முடியாது.',
         ]],
@@ -68,7 +68,7 @@ const GUIDES = {
   manager: {
     en: {
       title: 'Managers – Level 1 and Level 2 approvers',
-      who: 'For the Fleet Manager (1st approver) and the Senior Admin Manager (2nd approver).',
+      who: 'For the Manager – Fleet (1st approver) and the Sr. Manager – Admin (2nd approver).',
       parts: [
         ['Know what is waiting', [
           'The **bell** (top right) shows a red number when a bill or duty plan waits for you. The Dashboard also has a **Waiting for you** card.',
@@ -92,7 +92,7 @@ const GUIDES = {
     },
     ta: {
       title: 'மேலாளர்கள் – நிலை 1, நிலை 2 அனுமதியாளர்கள்',
-      who: 'Fleet Manager (முதல் அனுமதியாளர்), Senior Admin Manager (இரண்டாம் அனுமதியாளர்) ஆகியோருக்கு.',
+      who: 'Manager – Fleet (முதல் அனுமதியாளர்), Sr. Manager – Admin (இரண்டாம் அனுமதியாளர்) ஆகியோருக்கு.',
       parts: [
         ['காத்திருப்பதை அறிய', [
           'உங்களுக்காக பில் அல்லது டியூட்டி பிளான் காத்திருந்தால் மேலே வலதுபுற **மணி (bell)** சிவப்பு எண்ணைக் காட்டும். Dashboard-இலும் **Waiting for you** கார்டு இருக்கும்.',

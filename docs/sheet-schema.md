@@ -682,7 +682,7 @@ sheets (cleaning, food) list the month's bill approvals under the table. Prints 
 - Reports (Fleet MIS, Alerts, Budget, Cost summary, Fuel / Maintenance / FASTag / Overtime reports, Tyres, Driver scorecard,
   Compliance, MIS PDF/PPT) count only Yes vehicles; an empty cell falls back to the type (Bus, Gv, Tanker = Yes). Rows with no
   vehicle or a deleted vehicle are left out of those reports. Daily entry lists, payment sheets and monthly bills keep every vehicle.
-- Printed sign-off (payment sheets, PDFs, Excel sign-off lines) shows designations only: Fleet Manager, Senior Admin Manager,
+- Printed sign-off (payment sheets, PDFs, Excel sign-off lines) shows designations only: Manager – Fleet, Sr. Manager – Admin,
   Head – Factory & WH.
 
 ## 28 Dec 2026 – Downloads by role (no sheet change)

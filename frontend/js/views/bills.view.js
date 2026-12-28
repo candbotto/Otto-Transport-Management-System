@@ -9,7 +9,7 @@ import { printTable, signoffNotes } from './report.out.js';
 /**
  * Monthly bills (27 Dec 2026) – one bill per data entry module per month.
  *   Data entry: sees each month's status and sends the bill for approval.
- *   Fleet Manager → Senior Admin Manager → Head – Factory & WH (final): each approves at
+ *   Manager – Fleet → Sr. Manager – Admin → Head – Factory & WH (final): each approves at
  *   their level; after the second manager the bill goes to the Factory Head by itself.
  *   Admin / Super Admin: see all three decisions, and can approve or send back at any level (override).
  * Amounts are shown only to approvers and admins (no costs for data entry).

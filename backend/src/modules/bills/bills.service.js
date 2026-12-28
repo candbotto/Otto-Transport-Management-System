@@ -26,7 +26,7 @@ const LEVEL_TITLE = { 1: 'Manager – Fleet', 2: 'Sr. Manager – Admin', 3: 'He
 // person leaves – the Admin just sets the new user in App_Settings. Prints still carry the name of who approved.
 const DESIG = { 1: 'Manager – Fleet', 2: 'Sr. Manager – Admin', 3: 'Head – Factory & WH' };
 // 28 Dec 2026: printed sheets / PDF / Excel sign-off show these designations, never the approvers' names.
-const PRINT_DESIG = { 1: 'Fleet Manager', 2: 'Senior Admin Manager', 3: 'Head – Factory & WH' };
+const PRINT_DESIG = { 1: 'Manager – Fleet', 2: 'Sr. Manager – Admin', 3: 'Head – Factory & WH' };
 const LOCKING = new Set(['L1', 'L2', 'L3', 'Approved']);
 const OVERRIDE_ROLES = new Set(['SUPER_ADMIN', 'CB_ADMIN', 'ADMIN']);
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
