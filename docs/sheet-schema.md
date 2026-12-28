@@ -659,3 +659,13 @@ sheets (cleaning, food) list the month's bill approvals under the table. Prints 
 - Approvers are shown by designation (Manager – Fleet, Sr. Manager – Admin, Head – Factory & WH) on screens, in the
   bell and in the 10 am mail. Prints still show who approved. To change an approver: App_Settings approvalLevelNUser.
 - API: /api/v1/entry-docs (types, upload, link, list, file, delete); POST create of the four modules takes `documents`.
+
+### 28 Dec 2026 (later) – Data clean-up extended (approval in Admin › Data clean-up)
+- Driver names grouped and matched: Sure (same name), Likely (short form of one master name, sound-alike prefix such
+  as PHELIX → PELIXPRABHU P), Check spelling (close spelling), Not in the master. Sure lines come ticked; the Admin
+  ticks the others after checking. Linking writes Driver_ID / Vehicle_ID and, by default, the master spelling.
+- "+ Add as left driver": adds the name to Driver_Master with Status Inactive (hidden from new-entry lists).
+- "Include Fuel (names & IDs only)": fuel is changed only when ticked, and then only names and IDs (for KM per litre).
+- "Fill from the masters": trips seating capacity from the vehicle; master spelling where the Driver ID is set;
+  vehicle number from the ID; route / vendor IDs from names; food employee no; cleaning vehicle + route from the same
+  driver's trip that day. Only empty cells. Locked months and bills in approval are skipped; all through the audit log.

@@ -4,16 +4,19 @@ const express = require('express');
 const { authorize } = require('../../middleware/authenticate');
 
 /**
- * /api/v1/cleanup – link driver / vehicle names in entries to the masters (27 Dec 2026)
- *   GET  /        unlinked names with suggested matches            cleanup:read
- *   POST /link    { links: [{ key, id }] } approved on screen      cleanup:manage
+ * /api/v1/cleanup – map entries to the Driver / Vehicle / Route / Vendor masters (27–28 Dec 2026)
+ *   GET  /?fuel=1     unlinked names with suggestions, and the gaps the masters can fill       cleanup:read
+ *   POST /link        { links: [{ key, id }], useMasterName, includeFuel } approved on screen   cleanup:manage
+ *   POST /fill        { key, includeFuel } one kind of gap fill                                cleanup:manage
+ *   POST /add-driver  { name, type } a driver who left → Driver Master as Inactive             cleanup:manage
  */
 function cleanupRoutes({ service }) {
   const r = express.Router();
-  r.get('/', authorize('cleanup:read'), async (req, res) => { res.json(await service.scan()); });
-  r.post('/link', authorize('cleanup:manage'), async (req, res) => {
-    res.json({ data: await service.link(req.body || {}, { userId: req.user.id, requestId: req.id }) });
-  });
+  const ctx = (req) => ({ userId: req.user.id, requestId: req.id });
+  r.get('/', authorize('cleanup:read'), async (req, res) => { res.json(await service.scan(req.query || {})); });
+  r.post('/link', authorize('cleanup:manage'), async (req, res) => { res.json({ data: await service.link(req.body || {}, ctx(req)) }); });
+  r.post('/fill', authorize('cleanup:manage'), async (req, res) => { res.json({ data: await service.fill(req.body || {}, ctx(req)) }); });
+  r.post('/add-driver', authorize('cleanup:manage'), async (req, res) => { res.json({ data: await service.addDriver(req.body || {}, ctx(req)) }); });
   return r;
 }
 

@@ -19,8 +19,8 @@ const row = (entity, vals) => {
 function setup() {
   const sheets = createFakeSheets({
     Counters: [getTab('counters').columns], Audit_Log: [getTab('auditLog').columns], Month_Locks: [W('monthLocks'), row('monthLocks', { Lock_ID: 'LCK-1', Month: '2026-10', Status: 'Locked' })], Monthly_Bills: [W('bills')],
-    Driver_Master: [W('drivers'), row('drivers', { Driver_ID: 'DRV-1', Driver_Name: 'TESTRAJA S' }), row('drivers', { Driver_ID: 'DRV-2', Driver_Name: 'TESTKUMARAN M' })],
-    Vehicle_Master: [W('vehicles'), row('vehicles', { Vehicle_ID: 'VEH-1', Vehicle_No: 'TN 99 Z 0001' })],
+    Driver_Master: [W('drivers'), row('drivers', { Driver_ID: 'DRV-1', Driver_Name: 'TESTRAJA S' }), row('drivers', { Driver_ID: 'DRV-2', Driver_Name: 'TESTKUMARAN M', Status: 'Active' })],
+    Vehicle_Master: [W('vehicles'), row('vehicles', { Vehicle_ID: 'VEH-1', Vehicle_No: 'TN 99 Z 0001', Capacity: 40 })],
     Trip_Transactions: [W('trips'),
       row('trips', { Trip_ID: 'TRP-1', Trip_Date: '2026-11-03', Vehicle_No: 'tn99z0001', Driver_Name: 'S TESTRAJA', Total_KM: 40 }),
       row('trips', { Trip_ID: 'TRP-2', Trip_Date: '2026-11-04', Vehicle_No: 'TN 99 Z 0001', Driver_Name: 'TESTKUMARAN', Total_KM: 30 }),
@@ -32,26 +32,50 @@ function setup() {
   return { db, svc: createCleanupService({ db }) };
 }
 
-test('clean-up: groups unlinked names with sure / check suggestions; links only approved names; keeps fuel and locked months', async () => {
+test('clean-up: sure / likely / not-in-master suggestions; links approved names with the master spelling; fuel and locked months kept', async () => {
   const { db, svc } = setup();
   const s = await svc.scan();
   const g = (k) => s.data.find((x) => x.key === k);
-  assert.deepEqual(g('driver|S TESTRAJA').suggestion, { id: 'DRV-1', name: 'TESTRAJA S', sure: true });
+  assert.deepEqual(g('driver|S TESTRAJA').suggestion, { id: 'DRV-1', name: 'TESTRAJA S', how: 'sure', sure: true });
   assert.equal(g('driver|S TESTRAJA').rows, 3, 'two trips + one fuel');
-  assert.equal(g('driver|S TESTRAJA').kept, 1, 'the fuel row is never changed');
-  assert.equal(g('driver|TESTKUMARAN').suggestion.sure, false, 'a bare name is only a guess');
+  assert.equal(g('driver|S TESTRAJA').kept, 1, 'the fuel row is kept unless Fuel is included');
+  assert.equal(g('driver|TESTKUMARAN').suggestion.how, 'likely', 'a bare name of one master is likely, not sure');
   assert.equal(g('driver|TESTSTRANGER').suggestion, null);
   assert.equal(g('vehicle|TN99Z0001').suggestion.id, 'VEH-1');
   assert.equal(g('vehicle|TN99Z0002').suggestion, null);
+  assert.equal((await svc.scan({ fuel: '1' })).data.find((x) => x.key === 'driver|S TESTRAJA').kept, 0, 'with Fuel included nothing is kept');
 
   const out = await svc.link({ links: [{ key: 'driver|S TESTRAJA', id: 'DRV-1' }, { key: 'vehicle|TN99Z0001', id: 'VEH-1' }] }, { userId: 'USR-AD' });
   assert.deepEqual(out.tabs.Trips, { linked: 2, kept: 1 }, 'TRP-1 and TRP-2 get IDs; TRP-3 is in locked October');
   const trips = await db.repo('trips').findAll();
   const t = (id) => trips.find((r) => r.Trip_ID === id);
   assert.equal(t('TRP-1').Driver_ID, 'DRV-1'); assert.equal(t('TRP-1').Vehicle_ID, 'VEH-1');
-  assert.equal(t('TRP-1').Driver_Name, 'S TESTRAJA', 'the typed name is not changed');
+  assert.equal(t('TRP-1').Driver_Name, 'TESTRAJA S', 'the master spelling is written');
   assert.equal(t('TRP-2').Driver_ID, '', 'TESTKUMARAN was not approved'); assert.equal(t('TRP-2').Vehicle_ID, 'VEH-1');
   assert.equal(t('TRP-3').Driver_ID, '', 'locked month untouched');
   assert.equal((await db.repo('fuel').findAll())[0].Driver_ID, '', 'fuel untouched');
   await assert.rejects(() => svc.link({ links: [{ key: 'driver|TESTSTRANGER', id: 'DRV-404' }] }), /pick a driver/);
+
+  // Fuel only when included, and then only names and IDs.
+  await svc.link({ links: [{ key: 'driver|S TESTRAJA', id: 'DRV-1' }], includeFuel: true }, { userId: 'USR-AD' });
+  const fuel = (await db.repo('fuel').findAll())[0];
+  assert.equal(fuel.Driver_ID, 'DRV-1'); assert.equal(fuel.Total_Amount, 100);
+
+  // A driver who left: added as Inactive, then linked; keeping the typed name when asked.
+  const left = await svc.addDriver({ name: 'teststranger', type: 'Bus' }, { userId: 'USR-AD' });
+  assert.equal((await db.repo('drivers').findAll()).find((d) => d.Driver_ID === left.id).Status, 'Inactive');
+  await assert.rejects(() => svc.addDriver({ name: 'TESTRAJA S' }), /already in the Driver Master/);
+  await svc.link({ links: [{ key: 'driver|TESTSTRANGER', id: left.id }], useMasterName: false }, { userId: 'USR-AD' });
+  assert.equal((await db.repo('trips').findAll()).find((r) => r.Trip_ID === 'TRP-4').Driver_ID, left.id);
+});
+
+test('clean-up fills: seating capacity from the vehicle, only empty cells', async () => {
+  const { db, svc } = setup();
+  await svc.link({ links: [{ key: 'vehicle|TN99Z0001', id: 'VEH-1' }] }, { userId: 'USR-AD' });
+  const s = await svc.scan();
+  const f = s.fills.find((x) => x.key === 'trip-capacity');
+  assert.equal(f.rows, 3, 'three trips of TN 99 Z 0001 have no capacity');
+  const r = await svc.fill({ key: 'trip-capacity' }, { userId: 'USR-AD' });
+  assert.deepEqual([r.linked, r.kept], [2, 1], 'TRP-3 is in locked October and is kept');
+  assert.equal((await db.repo('trips').findAll()).find((x) => x.Trip_ID === 'TRP-1').Seating_Capacity, 40);
 });

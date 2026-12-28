@@ -1,46 +1,56 @@
-import { h, mount, formatNumber } from '../core/dom.js';
+import { h, mount, formatNumber, formatDate } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { dialog } from '../core/dialog.js';
 import { toast, tiles } from './expense.parts.js';
 
 /**
- * Admin › Data clean-up (27 Dec 2026): entries where the driver or vehicle was typed but is not linked to the master.
- * The Admin ticks the names to link (sure matches come ticked, guesses do not) and presses "Link selected".
- * Only the master ID is written – the typed name, amounts and dates stay as they are, so every figure stays the same.
- * Fuel (2024–2026), FASTag, locked months and months whose bill is in approval are never changed.
+ * Admin › Data clean-up (27 Dec 2026, extended 28 Dec 2026): map entries to the Driver / Vehicle / Route / Vendor
+ * masters. The Admin approves here: sure matches come ticked; likely and close-spelling matches are ticked only after
+ * checking; drivers who left can be added to the master as Inactive. "Fill from the masters" fills empty cells.
+ * By default the master spelling of the name is written too. Amounts, litres, KM and dates never change.
+ * Fuel (2024–2026) only with "Include Fuel" ticked, and then only names and IDs. Locked months are skipped.
  */
+const HOW = { sure: ['Sure', 'good'], likely: ['Likely', 'warn'], check: ['Check spelling', 'warn'] };
+
 export async function render(outlet) {
   const canLink = auth.can('cleanup:manage');
-  const state = { kind: 'driver', show: 'all', picks: new Map(), ticked: new Set() };
+  const state = { kind: 'driver', show: 'all', picks: new Map(), ticked: new Set(), fuel: false, masterName: true };
   const tileBox = h('div', { class: 'tiles' });
   const box = h('div');
+  const fillBox = h('div');
   const busy = h('div', { class: 'progress', hidden: true }, h('i'));
   let scan = null;
 
   const kindSel = h('select', { 'aria-label': 'Names of', onchange: (e) => { state.kind = e.target.value; draw(); } },
     h('option', { value: 'driver' }, 'Drivers'), h('option', { value: 'vehicle' }, 'Vehicles'));
   const showSel = h('select', { 'aria-label': 'Show', onchange: (e) => { state.show = e.target.value; draw(); } },
-    h('option', { value: 'all' }, 'All'), h('option', { value: 'sure' }, 'Sure matches'), h('option', { value: 'check' }, 'Need a check'));
+    h('option', { value: 'all' }, 'All'), h('option', { value: 'sure' }, 'Sure'), h('option', { value: 'likely' }, 'Likely'),
+    h('option', { value: 'check' }, 'Check spelling'), h('option', { value: 'none' }, 'Not in the master'));
+  const fuelTick = h('input', { type: 'checkbox', onchange: (e) => { state.fuel = e.target.checked; load(true); } });
+  const nameTick = h('input', { type: 'checkbox', checked: true, onchange: (e) => { state.masterName = e.target.checked; } });
   const linkBtn = h('button', { class: 'btn primary', type: 'button', onclick: () => confirmLink() }, 'Link selected');
 
-  async function load() {
+  async function load(keepPicks = false) {
     busy.hidden = false;
     try {
-      scan = await api.get('/api/v1/cleanup', { full: true });
+      const prev = keepPicks ? { picks: new Map(state.picks), ticked: new Set(state.ticked) } : null;
+      scan = await api.get(`/api/v1/cleanup${state.fuel ? '?fuel=1' : ''}`, { full: true });
       state.picks.clear(); state.ticked.clear();
       for (const g of scan.data) {
         if (g.suggestion) state.picks.set(g.key, g.suggestion.id);
-        if (g.suggestion && g.suggestion.sure && g.rows > g.kept) state.ticked.add(g.key);
+        if (g.suggestion && g.suggestion.how === 'sure' && g.rows > g.kept) state.ticked.add(g.key);
       }
+      if (prev) { for (const [k, v] of prev.picks) state.picks.set(k, v); for (const k of prev.ticked) state.ticked.add(k); }
       const s = scan.summary;
       tiles(tileBox, [
-        ['Sure matches', formatNumber(s.sure), 'entries – same name or vehicle number'],
-        ['Need a check', formatNumber(s.check), 'entries – close spelling, please confirm'],
-        ['No match', formatNumber(s.none), 'entries – add to the master first, or pick one'],
-        ['Kept as is', formatNumber(s.kept), 'fuel entries – never changed'],
+        ['Sure', formatNumber(s.sure), 'entries – same name; ticked for you'],
+        ['Likely', formatNumber(s.likely), 'entries – short form of one master name'],
+        ['Check spelling', formatNumber(s.check), 'entries – close spelling, please confirm'],
+        ['Not in the master', formatNumber(s.none), 'entries – a driver who left? add or pick one'],
       ]);
       draw();
+      drawFills();
     } catch (err) {
       mount(box, h('div', { class: 'status error', role: 'alert' }, err.message || 'Could not load.'));
     } finally { busy.hidden = true; }
@@ -54,36 +64,85 @@ export async function render(outlet) {
     linkBtn.disabled = !sel.length;
   }
 
+  function addLeft(g, btn) {
+    const name = h('input', { type: 'text', value: g.name.toUpperCase(), maxlength: 100, 'aria-label': 'Driver name' });
+    const type = h('select', { 'aria-label': 'Driver type' }, ['Bus', 'Gv', 'Car', 'Tanker'].map((t) => h('option', { value: t }, t)));
+    dialog('Add a driver who left', h('div', { class: 'form-grid' },
+      h('div', { class: 'field wide' }, h('label', {}, 'Name in the Driver Master'), name, h('div', { class: 's' }, `Typed as: ${g.names.join(', ')} · ${formatNumber(g.rows)} entries${g.first ? ` · ${formatDate(g.first)} – ${formatDate(g.last)}` : ''}`)),
+      h('div', { class: 'field' }, h('label', {}, 'Driver type'), type),
+      h('p', { class: 'note wide' }, 'Added as Inactive: old entries link to this driver, but the name does not appear in new-entry lists.')),
+    async (fail) => {
+      try {
+        btn.disabled = true;
+        const d = await api.post('/api/v1/cleanup/add-driver', { name: name.value, type: type.value });
+        toast(`${d.name} added as ${d.id} (Inactive) – tick the line and press Link selected`);
+        state.picks.set(g.key, d.id); state.ticked.add(g.key);
+        await load(true);
+        return true;
+      } catch (err) { btn.disabled = false; fail(err.message); return false; }
+    }, 'Add to master');
+  }
+
   function draw() {
     if (!scan) return;
-    const list = scan.data.filter((g) => g.kind === state.kind)
-      .filter((g) => state.show === 'all' || (state.show === 'sure' ? g.suggestion && g.suggestion.sure : g.suggestion && !g.suggestion.sure));
+    const how = (g) => (g.suggestion ? g.suggestion.how : 'none');
+    const list = scan.data.filter((g) => g.kind === state.kind).filter((g) => state.show === 'all' || how(g) === state.show);
     const masters = state.kind === 'driver' ? scan.drivers : scan.vehicles;
     const what = state.kind === 'driver' ? 'driver' : 'vehicle';
     const rows = list.map((g) => {
-      const status = !g.suggestion ? ['No match', 'bad'] : g.suggestion.sure ? ['Sure', 'good'] : ['Check', 'warn'];
+      const status = HOW[how(g)] || ['Not in the master', 'bad'];
       const onlyKept = g.rows === g.kept;
       const pick = h('select', { 'aria-label': `Master ${what} for ${g.name}`, disabled: !canLink || onlyKept,
-        onchange: (e) => { if (e.target.value) { state.picks.set(g.key, e.target.value); state.ticked.add(g.key); tick.checked = true; } else { state.picks.delete(g.key); state.ticked.delete(g.key); tick.checked = false; } updateButton(); } },
+        onchange: (e) => { if (e.target.value) { state.picks.set(g.key, e.target.value); state.ticked.add(g.key); tick.checked = true; tick.disabled = false; } else { state.picks.delete(g.key); state.ticked.delete(g.key); tick.checked = false; } updateButton(); } },
       h('option', { value: '' }, `— pick a ${what} —`),
-      masters.map((m) => h('option', { value: m.id, selected: state.picks.get(g.key) === m.id }, `${m.name} (${m.id})`)));
+      masters.map((m) => h('option', { value: m.id, selected: state.picks.get(g.key) === m.id }, `${m.name} (${m.id})${m.status === 'Inactive' ? ' – left' : ''}`)));
       const tick = h('input', { type: 'checkbox', 'aria-label': `Link ${g.name}`, checked: state.ticked.has(g.key), disabled: !canLink || onlyKept || !state.picks.get(g.key),
         onchange: (e) => { if (e.target.checked) state.ticked.add(g.key); else state.ticked.delete(g.key); updateButton(); } });
+      const addBtn = canLink && state.kind === 'driver' && !g.suggestion && !state.picks.get(g.key)
+        ? h('button', { class: 'btn small', type: 'button', onclick: (e) => addLeft(g, e.currentTarget) }, '+ Add as left driver') : null;
       return h('tr', {},
         h('td', { class: 'center' }, tick),
-        h('td', {}, h('b', {}, g.name), g.names.length > 1 ? h('div', { class: 's' }, `also typed: ${g.names.filter((n) => n !== g.name).join(', ')}`) : null),
+        h('td', {}, h('b', {}, g.name), g.names.length > 1 ? h('div', { class: 's' }, `also typed: ${g.names.filter((n) => n !== g.name).join(', ')}`) : null,
+          g.first ? h('div', { class: 's' }, `${formatDate(g.first)} – ${formatDate(g.last)}`) : null),
         h('td', {}, Object.entries(g.tabs).map(([t, n]) => `${t} ${formatNumber(n)}`).join(' · '),
           g.kept ? h('div', { class: 's' }, `${formatNumber(g.kept)} fuel entries kept as is`) : null),
         h('td', { class: 'num' }, formatNumber(g.rows)),
         h('td', {}, h('span', { class: `pill ${status[1]}` }, status[0])),
-        h('td', { class: 'pick' }, pick));
+        h('td', { class: 'pick' }, pick, addBtn));
     });
     mount(box, list.length
       ? h('div', { class: 'tbl-wrap' }, h('table', { class: 'list-cards cleanup-table' },
         h('thead', {}, h('tr', {}, h('th', {}, 'Link'), h('th', {}, `Typed ${what}`), h('th', {}, 'Where'), h('th', { class: 'num' }, 'Entries'), h('th', {}, 'Match'), h('th', {}, `Master ${what}`))),
         h('tbody', {}, rows)))
-      : h('p', { class: 'note' }, `Every ${what} name is linked to the master. Nothing to clean up.`));
+      : h('p', { class: 'note' }, `Nothing here – every ${what} name in this view is linked to the master.`));
     updateButton();
+  }
+
+  function drawFills() {
+    const fills = (scan && scan.fills) || [];
+    mount(fillBox,
+      h('h2', { class: 'sec-title' }, 'Fill from the masters', h('small', {}, 'Empty cells the masters can fill')),
+      fills.length
+        ? h('div', { class: 'tbl-wrap' }, h('table', { class: 'list-cards' },
+          h('thead', {}, h('tr', {}, h('th', {}, 'What'), h('th', { class: 'num' }, 'Entries'), h('th', {}, ''))),
+          h('tbody', {}, fills.map((f) => h('tr', {},
+            h('td', {}, f.label, f.kept ? h('div', { class: 's' }, `${formatNumber(f.kept)} fuel entries kept as is`) : null),
+            h('td', { class: 'num' }, formatNumber(f.rows)),
+            h('td', { class: 'lc-actions' }, canLink && f.rows ? h('button', { class: 'btn small', type: 'button', onclick: () => confirmFill(f) }, 'Fill') : null))))))
+        : h('p', { class: 'note' }, 'Nothing to fill from the masters.'));
+  }
+
+  function confirmFill(f) {
+    dialog('Fill from the masters', h('div', {}, h('p', {}, `${f.label}: ${formatNumber(f.rows)} entries.`),
+      h('p', { class: 'note' }, 'Only empty cells are filled (driver names: the master spelling). Amounts, litres, KM and dates do not change. Locked months are skipped.')),
+    async (fail) => {
+      try {
+        const r = await api.post('/api/v1/cleanup/fill', { key: f.key, includeFuel: state.fuel });
+        toast(`Filled ${formatNumber(r.linked)} entries${r.kept ? ` · ${formatNumber(r.kept)} kept as is (locked or in approval)` : ''}`);
+        await load(true);
+        return true;
+      } catch (err) { fail(err.message); return false; }
+    }, 'Fill');
   }
 
   function confirmLink() {
@@ -92,12 +151,12 @@ export async function render(outlet) {
     const n = sel.reduce((s, g) => s + g.rows - g.kept, 0);
     const name = (g) => { const m = (g.kind === 'driver' ? scan.drivers : scan.vehicles).find((x) => x.id === state.picks.get(g.key)); return m ? m.name : state.picks.get(g.key); };
     dialog('Link names to the master', h('div', {},
-      h('p', {}, `${formatNumber(n)} entries will get the master ID. The typed name, amounts and dates are not changed.`),
-      h('ul', { class: 'cleanup-confirm' }, sel.slice(0, 12).map((g) => h('li', {}, `${g.name} → ${name(g)}`)), sel.length > 12 ? h('li', {}, `… and ${sel.length - 12} more`) : null),
-      h('p', { class: 'note' }, 'Fuel, FASTag, locked months and months whose bill is in approval are skipped.')),
+      h('p', {}, `${formatNumber(n)} entries will get the master ID${state.masterName ? ' and the master spelling of the name' : ''}. Amounts, litres, KM and dates are not changed.`),
+      h('ul', { class: 'cleanup-confirm' }, sel.slice(0, 15).map((g) => h('li', {}, `${g.names.join(' / ')} → ${name(g)}`)), sel.length > 15 ? h('li', {}, `… and ${sel.length - 15} more`) : null),
+      h('p', { class: 'note' }, `${state.fuel ? 'Fuel included (names and IDs only). ' : 'Fuel is not changed. '}FASTag, locked months and months whose bill is in approval are skipped.`)),
     async (fail) => {
       try {
-        const res = await api.post('/api/v1/cleanup/link', { links: sel.map((g) => ({ key: g.key, id: state.picks.get(g.key) })) });
+        const res = await api.post('/api/v1/cleanup/link', { links: sel.map((g) => ({ key: g.key, id: state.picks.get(g.key) })), useMasterName: state.masterName, includeFuel: state.fuel });
         toast(`Linked ${formatNumber(res.linked)} entries${res.kept ? ` · ${formatNumber(res.kept)} kept as is (locked or in approval)` : ''}`);
         await load();
         return true;
@@ -108,8 +167,10 @@ export async function render(outlet) {
   mount(outlet,
     h('header', { class: 'filter-bar' }, h('div', { class: 'filters' },
       h('label', {}, h('b', {}, 'Names of '), kindSel), h('label', {}, h('b', {}, 'Show '), showSel),
+      h('label', { class: 'tick-label', title: 'Fuel 2024–2026: only names and IDs; needed for KM per litre' }, fuelTick, ' Include Fuel (names & IDs only)'),
+      h('label', { class: 'tick-label' }, nameTick, ' Use the master spelling'),
       canLink ? linkBtn : null)),
-    h('p', { class: 'note' }, 'Entries where the driver or vehicle was typed but is not linked to the master. Sure matches come ticked; tick the others after checking. Only the master ID is added – nothing else changes.'),
-    tileBox, busy, box);
+    h('p', { class: 'note' }, 'Entries where the driver or vehicle was typed but is not linked to the master. Sure matches come ticked; tick Likely and Check spelling lines only after checking, or pick the right master. A driver who left can be added to the master as Inactive. Amounts, litres, KM and dates never change.'),
+    tileBox, busy, box, fillBox);
   await load();
 }

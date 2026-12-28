@@ -794,3 +794,6 @@ select.dp-bus-sel { min-width: 140px; padding: 4px 6px; font: inherit; font-size
 .docs-row:first-of-type { border-top: 0; }
 .doc-file.new .doc-name { color: var(--good); }
 @media (max-width: 640px) { .docs-row { grid-template-columns: 1fr; } .docs-add { justify-self: start; } }
+/* tick boxes with their label (Data clean-up, 28 Dec 2026) */
+.filters .tick-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
+.filters .tick-label input[type=checkbox] { width: 18px; height: 18px; margin: 0; }
