@@ -557,7 +557,17 @@ table.view-kv th { background: var(--brand-soft); color: var(--ink); border-bott
 .chart-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 .chart-legend i.ln { width: 16px; height: 3px; vertical-align: 3px; }
 .chart-legend i.tk { width: 3px; height: 12px; }
-.chart-table summary { font-size: 12px; color: var(--muted); cursor: pointer; margin-top: 8px; }
+/* "Table" button at the right end of each chart's title row (28 Dec 2026); the table opens below the chart */
+.chart-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; border-bottom: 2px solid var(--brand); margin-bottom: 10px; }
+.chart-head > h2 { flex: 1; min-width: 0; border-bottom: 0 !important; margin-bottom: 0; padding-bottom: 6px; }
+.chart-table-btn { flex-shrink: 0; margin-bottom: 6px; }
+.chart-table-btn::after { content: ' ▾'; color: var(--muted); }
+.chart-table-btn.open { background: var(--brand-soft); border-color: var(--brand); }
+.chart-table-btn.open::after { content: ' ▴'; }
+.chart-card { min-width: 0; }
+.chart-table { margin-top: 10px; min-width: 0; max-width: 100%; overflow-x: auto; }
+.chart-table[hidden] { display: none; }
+@media print { .chart-table-btn { display: none !important; } }
 .chart-empty { padding: 28px 0; text-align: center; }
 .chart-tip { position: fixed; z-index: 2000; background: var(--ink); color: #fff; padding: 7px 10px; border-radius: 6px; font-size: 12px; line-height: 1.45; pointer-events: none; max-width: 300px; box-shadow: 0 6px 18px rgba(11, 32, 20, .25); }
 .chart-tip[hidden] { display: none; }
@@ -570,7 +580,7 @@ tr.click:hover td { background: var(--brand-soft); }
 .score.warn { background: var(--brand-soft); color: var(--brand-deep); }
 .score.bad { background: var(--bad-soft, #fbe4e1); color: var(--bad); }
 @media (max-width: 900px) { .chart-grid { grid-template-columns: 1fr; } .kpi-hero .tile .v { font-size: 24px; } }
-@media print { .chart-tip, .chart-table summary { display: none; } .chart-grid { grid-template-columns: 1fr 1fr; } }
+@media print { .chart-tip { display: none; } .chart-grid { grid-template-columns: 1fr 1fr; } }
 
 /* Printed sheets: acknowledgement block and payment tables (26 Dec 2026). */
 @media print {

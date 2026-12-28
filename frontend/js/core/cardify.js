@@ -31,5 +31,5 @@ export function watchListCards(root) {
     });
   };
   phone.addEventListener('change', () => { if (!queued) { queued = true; requestAnimationFrame(label); } });
-  new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(label); } }).observe(root, { childList: true, subtree: true });
+  new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(label); } }).observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'open'] }); // 28 Dec 2026: also when a chart's table is shown
 }

@@ -219,6 +219,7 @@ export async function printReport(root, { title, period = '', landscape = false,
   const copy = root.cloneNode(true);
   copy.querySelectorAll('button, input, select, .filter-bar, .tbl-tools button, .progress, .no-print, dialog').forEach((el) => el.remove());
   copy.querySelectorAll('details').forEach((d) => d.setAttribute('open', ''));
+  copy.querySelectorAll('.chart-table[hidden]').forEach((d) => d.removeAttribute('hidden')); // chart tables print as before
   const sheet = h('div', { class: 'print-sheet' }, masthead(),
     h('div', { class: 'report-title' }, title),
     period ? h('div', { class: 'header' }, h('span', {}, h('b', {}, 'Period: '), period)) : null,

@@ -59,11 +59,15 @@ const hover = (el, lines) => {
 
 /** Chart card: title, optional subtitle, the chart, a legend and a "Table" view of the same numbers. */
 export function chartCard(title, sub, chart, { legend = null, table = null, wide = false } = {}) {
+  // 28 Dec 2026: the "Table" button sits at the right end of the title row; the table opens below the chart.
+  const box = table ? h('div', { class: 'chart-table', hidden: true }, table) : null;
+  const btn = table ? h('button', { class: 'btn small chart-table-btn', type: 'button', 'aria-expanded': 'false',
+    onclick: () => { box.hidden = !box.hidden; btn.setAttribute('aria-expanded', String(!box.hidden)); btn.classList.toggle('open', !box.hidden); } }, 'Table') : null;
   return h('div', { class: `card chart-card${wide ? ' wide' : ''}` },
-    h('h2', {}, title, sub ? h('small', {}, ` ${sub}`) : null),
+    h('div', { class: 'chart-head' }, h('h2', {}, title, sub ? h('small', {}, ` ${sub}`) : null), btn),
     legend ? h('div', { class: 'chart-legend' }, legend.map(([name, color, kind]) => h('span', {}, h('i', { class: kind === 'line' ? 'ln' : kind === 'tick' ? 'tk' : '', style: { background: color } }), name))) : null,
     chart,
-    table ? h('details', { class: 'chart-table' }, h('summary', {}, 'Table'), table) : null);
+    box);
 }
 const empty = (msg = 'No data in this period.') => h('p', { class: 'empty chart-empty' }, msg);
 
