@@ -1,3 +1,4 @@
+import { docsBox } from './entry.docs.js';
 import { h, mount, clear, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { wireVehicleDriver, driverFor } from '../core/vehicle-driver.js';
@@ -148,6 +149,7 @@ export async function render(outlet) {
     wireVehicleDriver({ vehicle: veh, date, driver: drv, hint: vdHint, editing });
     const remarks = h('textarea', { id: 'c-rem', rows: 2, maxlength: 500 }, src.Remarks || '');
 
+    const docs = docsBox('cleaning', { entryId: editing ? record.Cleaning_ID : null, title: 'Documents – gate entry register and alcohol check report' });
     dialog(editing ? `Edit ${record.Cleaning_ID}` : 'Add cleaning check', h('div', { class: 'form-grid' },
       field('Cleaning_Date', 'Date', date, true),
       field('Vehicle_ID', 'Vehicle no', veh, true, hint),
@@ -162,6 +164,7 @@ export async function render(outlet) {
       h('p', { class: 's wide' }, 'Tick = OK · not ticked = Not OK.'),
       h('div', { class: 'wide' }, result),
       h('div', { class: 'wide' }, field('Remarks', 'Remarks', remarks)),
+      docs.el,
       h('p', { class: 'note wide' }, 'One check per driver per day. Eligible only when all three are OK.')),
     async (setError) => {
       Object.values(errs).forEach((e) => { e.textContent = ''; });
@@ -179,10 +182,20 @@ export async function render(outlet) {
       }
       if (editing && payload.Driver_Name !== undefined && record.Driver_ID) payload.Driver_ID = '';
       try {
-        if (editing && !Object.keys(payload).length) return true;
+        if (docs.busy()) { setError('Wait – a file is still uploading.'); return false; }
+        if (!editing) {
+          const miss = docs.missing();
+          if (miss.length) { setError(`Attach first: ${miss.join(', ')}`); return false; }
+          payload.documents = docs.documents();
+        }
+        if (editing && !Object.keys(payload).length) {
+          if (docs.documents().length) { await docs.linkTo(record.Cleaning_ID); toast('Documents added'); load(); }
+          return true;
+        }
         const saved = editing
           ? await api.patch(`/api/v1/cleaning/${encodeURIComponent(record.Cleaning_ID)}`, { expectedVersion: record.Version, ...payload })
           : await api.post('/api/v1/cleaning', payload);
+        if (editing && docs.documents().length) await docs.linkTo(record.Cleaning_ID);
         toast(editing ? `${saved.Cleaning_ID} updated` : `Added ${saved.Cleaning_ID} · ${saved.Eligible === 'Yes' ? 'eligible' : 'not eligible'}`);
         if (saved.Cleaning_Date.slice(0, 7) !== state.month) setMonth(saved.Cleaning_Date.slice(0, 7)); else loadAll();
         return true;
@@ -262,16 +275,22 @@ export async function render(outlet) {
       }
     });
     dateInput.addEventListener('change', loadDay);
+    // The day's gate entry register and alcohol check report – attached once, linked to every check saved.
+    const dayDocs = docsBox('cleaning', { title: 'Documents for this day – gate entry register and alcohol check report' });
     dialog('Daily cleaning sheet', h('div', {},
       h('div', { class: 'cln-setup' }, h('label', {}, h('b', {}, 'Date '), dateInput), info),
       h('p', { class: 's' }, 'Tick each check that is OK (not ticked = Not OK). The box in a column heading ticks that check for every line.'),
-      list, addVeh),
+      list, addVeh, dayDocs.el),
     async (setError) => {
       const todo = lines.filter((l) => !l.check);
       if (!todo.length) { setError('Nothing new to save for this day.'); return false; }
       if (todo.some((l) => !l.Driver_ID && !l.Driver_Name)) { setError('Choose the driver for every added vehicle.'); return false; }
+      if (dayDocs.busy()) { setError('Wait – a file is still uploading.'); return false; }
+      const miss = dayDocs.missing();
+      if (miss.length) { setError(`Attach first: ${miss.join(', ')}`); return false; }
       try {
         const res = await api.post('/api/v1/cleaning/day', {
+          documents: dayDocs.documents(),
           date: dateInput.value,
           entries: todo.map((l) => ({ Vehicle_ID: l.Vehicle_ID, Driver_ID: l.Driver_ID || undefined, Driver_Name: l.Driver_ID ? undefined : l.Driver_Name, Route_ID: l.Route_ID || undefined, ...l.sel })),
         });

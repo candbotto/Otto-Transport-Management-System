@@ -129,11 +129,14 @@ function createDigestService({ db, bills, mailer = null, store = null, clock = (
         for (const u of entry) { const k = u.Email.trim().toLowerCase(); if (!byMail.has(k)) byMail.set(k, []); byMail.get(k).push(u.Display_Name || u.Username); }
         if (work.length) for (const [email, names] of byMail) out.push({ to: email, name: names.length > 1 ? 'Transport data entry team' : names[0], role: 'Data entry', items: work });
       }
-      const ids = new Set();
-      for (const n of [1, 2, 3]) { const id = await setting(`approvalLevel${n}User`); if (id) ids.add(id); }
-      for (const u of users.filter((x) => ids.has(x.User_ID))) {
+      // Approvers are addressed by designation (28 Dec 2026), so nothing changes when a person is replaced.
+      const DESIG = { 1: 'Manager – Fleet', 2: 'Sr. Manager – Admin', 3: 'Head – Factory & WH' };
+      for (const n of [1, 2, 3]) {
+        const id = await setting(`approvalLevel${n}User`);
+        const u = users.find((x) => x.User_ID === id);
+        if (!u) continue;
         const items = await approverWork(u.User_ID, u.Role);
-        if (items.length) out.push({ to: u.Email.trim(), name: u.Display_Name || u.Username, role: 'Approver', items });
+        if (items.length) out.push({ to: u.Email.trim(), name: DESIG[n], role: 'Approver', items });
       }
       const live = (await setting('digestMode')).toLowerCase() === 'live';
       // Test address: App_Settings "digestTestTo", else the sender itself ("mailFrom").

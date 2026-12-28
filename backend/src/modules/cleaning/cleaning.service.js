@@ -320,7 +320,7 @@ function createCleaningService({ db, clock = () => new Date() }) {
         }
         return { records };
       }, { ...ctx, auditNote: { source: `Cleaning daily sheet ${d}` } });
-      return { date: d, saved: result.inserted.length, skipped };
+      return { date: d, saved: result.inserted.length, skipped, ids: result.inserted.map((r) => r.Cleaning_ID) };
     },
 
     /** Trip of that vehicle on that date (to fill driver and route on the form). */

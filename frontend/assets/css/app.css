@@ -786,3 +786,11 @@ select.dp-bus-sel { min-width: 140px; padding: 4px 6px; font: inherit; font-size
 .doc-file { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 0; }
 .doc-file + .doc-file { border-top: 1px dashed var(--line); }
 .doc-name { font-weight: 600; word-break: break-all; }
+
+/* Documents box in the entry forms (28 Dec 2026) */
+.docs-box { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 10px; margin: 4px 0; background: #fff; }
+.docs-box legend { font-weight: 700; padding: 0 6px; }
+.docs-row { display: grid; grid-template-columns: minmax(170px, 1fr) 2fr auto; gap: 8px; align-items: start; padding: 7px 0; border-top: 1px solid #eceeef; }
+.docs-row:first-of-type { border-top: 0; }
+.doc-file.new .doc-name { color: var(--good); }
+@media (max-width: 640px) { .docs-row { grid-template-columns: 1fr; } .docs-add { justify-self: start; } }

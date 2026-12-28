@@ -646,3 +646,16 @@ sheets (cleaning, food) list the month's bill approvals under the table. Prints 
   MailApp (send-only permission) and reports to POST /api/v1/system/digest/outbox/sent. Once a day; test runs
   (testToMe) go only to the owner's own mailbox and do not count.
 - OTMS no longer tries to send through the Gmail API itself. The Storage page shows the last run of the script.
+
+### 28 Dec 2026 (later) – documents attached in each entry form; approvers by designation
+- Tab Bill_Documents (was empty) renamed **Entry_Documents**: Doc_ID, Module, Entry_ID, Entry_Date, Doc_Type, File_Name,
+  File_ID, Mime_Type, Size_KB, Notes + system columns. Files are in OTMS storage (File_ID).
+- New Maintenance, Overtime, Cleaning and Food entries cannot be saved without their copies (form › Documents):
+  Maintenance – bill copy; Overtime – vehicle entry pass + gate entry register (GPS optional); Cleaning – gate entry
+  register + alcohol check report (once for a whole daily sheet); Food – gate entry register (bus GPS optional).
+  Entries created before 28 Dec 2026 are not asked. Editing can add copies. Admins can remove a copy.
+- The monthly bill lists the entries' copies (view / download) and cannot be sent while a new entry has none.
+  Bill-level attaching is gone.
+- Approvers are shown by designation (Manager – Fleet, Sr. Manager – Admin, Head – Factory & WH) on screens, in the
+  bell and in the 10 am mail. Prints still show who approved. To change an approver: App_Settings approvalLevelNUser.
+- API: /api/v1/entry-docs (types, upload, link, list, file, delete); POST create of the four modules takes `documents`.

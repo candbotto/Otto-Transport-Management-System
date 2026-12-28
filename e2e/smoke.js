@@ -83,16 +83,23 @@ async function visit(page, errors, who, route) {
   {
     const month = (() => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); })();
     const { ctx, page } = await signIn(browser, 'op');
-    // The bill screen: Send is blocked until the gate register is attached; attach a (fake) PDF through the file box.
+    // The Food form refuses Save without the gate register copy.
+    await page.goto(`${SITE}#/daily/food`);
+    await page.locator('button:has-text("Add")').first().click();
+    await page.waitForSelector('dialog[open] .docs-box .docs-row', { timeout: 15000 });
+    await page.locator('dialog[open] button[type=submit]').click();
+    const formErr = await page.locator('dialog[open] .status.error').first().textContent();
+    if (!/Attach first: Gate entry register/.test(formErr)) fail('op', 'food form', `Save without documents was not refused (${formErr})`); else console.log('  ✓ food form needs the gate register copy');
+    await page.locator('dialog[open] .docs-row:has-text("Gate entry register") input[type=file]').setInputFiles({ name: 'gate-register.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 fake test copy') });
+    await page.waitForSelector('dialog[open] .doc-file.new', { timeout: 15000 });
+    console.log('  ✓ copy uploaded in the form');
+    await page.locator('dialog[open] button:has-text("Cancel")').click();
+    // The bill lists the entries' copies and can be sent.
     await page.goto(`${SITE}#/bills/status?module=food&month=${month}`);
-    await page.waitForSelector('.docs-table', { timeout: 15000 });
-    const sendBtn = page.locator('.bill-actions button:has-text("Send for approval")');
-    if (!(await sendBtn.isDisabled())) fail('op', 'bill documents', 'Send was allowed without the gate register');
-    await page.locator('.docs-table tr:has-text("Gate entry register") input[type=file]').setInputFiles({ name: 'gate-register.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 fake test copy') });
-    await page.waitForSelector('.docs-table tr:has-text("Gate entry register") .doc-file', { timeout: 15000 });
-    console.log('  ✓ gate register attached');
-    await sendBtn.click();
-    await page.waitForFunction(() => /Waiting|with /i.test((document.querySelector('.bill-card .pill') || {}).textContent || ''), null, { timeout: 15000 }).catch(() => {});
+    await page.waitForSelector('.docs-table .doc-file', { timeout: 15000 });
+    console.log('  ✓ bill shows the entries\' documents');
+    await page.locator('.bill-actions button:has-text("Send for approval")').click();
+    await page.waitForTimeout(2500);
     const sent = await page.evaluate(async (m) => { const { api } = await import('./js/core/api.js'); return (await api.get(`/api/v1/bills/food/${m}`)).stage; }, month);
     if (sent !== 'L1') fail('op', 'send bill', `expected L1, got ${sent}`); else console.log('  ✓ sent');
     await ctx.close();

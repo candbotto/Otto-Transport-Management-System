@@ -45,6 +45,10 @@ const { billsRoutes } = require('./modules/bills/bills.routes');
 const { createCleanupService } = require('./modules/cleanup/cleanup.service');
 const { createDigestService } = require('./modules/digest/digest.service');
 const { createDocStore } = require('./services/docstore.service');
+const { createEntryDocsService } = require('./modules/entrydocs/entrydocs.service');
+const { entryDocsRoutes } = require('./modules/entrydocs/entrydocs.routes');
+const { ENTRY_DOCS } = require('./config/documents');
+const { hasPermission } = require('./config/roles');
 const { cleanupRoutes } = require('./modules/cleanup/cleanup.routes');
 const { createAuditViewer } = require('./modules/audit/audit.viewer');
 const { overtimeRoutes, approvalsRoutes, auditRoutes } = require('./modules/overtime/overtime.routes');
@@ -113,7 +117,8 @@ function createApp({
 
   // Imports send whole statement files as rows; everything else stays small.
   app.use(['/api/v1/fastag/import', '/api/v1/food/import'], express.json({ limit: '12mb' }));
-  app.use('/api/v1/bills', express.json({ limit: '15mb' })); // bill documents (photos / PDFs up to 10 MB, sent as base64)
+  app.use('/api/v1/bills', express.json({ limit: '15mb' }));
+  app.use('/api/v1/entry-docs', express.json({ limit: '15mb' })); // entry documents (photos / PDFs up to 10 MB, base64) // bill documents (photos / PDFs up to 10 MB, sent as base64)
   app.use(express.json({ limit: '100kb' }));
 
   app.use('/api/v1/health', healthRoutes());
@@ -136,6 +141,38 @@ function createApp({
   const fuelService = createFuelService({ db, clock, logger });
   const maintenanceService = createMaintenanceService({ db, clock, logger });
   Object.assign(app.locals, { cleaningService, fastagService, foodService, fuelService, maintenanceService });
+  // ---------------------------------------------------------------- entry documents (28 Dec 2026)
+  // Files are kept inside OTMS (Cloudflare storage). Maintenance, Overtime, Cleaning and Food entries need their
+  // documents attached in the form: the new-entry routes below check the `documents` list first and link the files
+  // to the saved entries afterwards. Files added while editing go through POST /api/v1/entry-docs/link.
+  const files = driveOverride || createDocStore({ store, clock: clock || (() => new Date()) });
+  app.locals.docs = files;
+  const entryDocs = createEntryDocsService({ db, files, clock: clock || (() => new Date()) });
+  app.locals.entryDocs = entryDocs;
+  const docsGuard = (module, { required = true, ids = (d) => [d] } = {}) => (req, res, next) => {
+    if (!ENTRY_DOCS[module]) { next(); return; }
+    // No create right → let the module's own route answer 403 (not a "documents missing" message).
+    if (!hasPermission(req.user.role, `${module}:create`)) { next(); return; }
+    const documents = req.body && req.body.documents;
+    if (req.body && typeof req.body === 'object') delete req.body.documents;
+    try { if (required) entryDocs.check(module, documents); } catch (err) { next(err); return; }
+    if (!Array.isArray(documents) || !documents.length) { next(); return; }
+    const send = res.json.bind(res);
+    res.json = (body) => {
+      if (res.statusCode >= 300 || !body || !body.data) return send(body);
+      const spec = ENTRY_DOCS[module];
+      const saved = ids(body.data).filter(Boolean).map((r) => (typeof r === 'string' ? { id: r, date: body.data[spec.date] || body.data.date } : { id: r[spec.id], date: r[spec.date] }));
+      entryDocs.link(module, saved, documents, { userId: req.user.id, requestId: req.id })
+        .catch((err) => logger.error('entry_docs.link_failed', { error: err, module }))
+        .then(() => send(body));
+      return res;
+    };
+    next();
+  };
+  for (const m of ['maintenance', 'overtime', 'cleaning', 'food']) app.post(`/api/v1/${m}`, requireUser, docsGuard(m));
+  app.post('/api/v1/cleaning/day', requireUser, docsGuard('cleaning', { ids: (d) => d.ids || [] }));
+  app.use('/api/v1/entry-docs', requireUser, entryDocsRoutes({ service: entryDocs }));
+
   app.use('/api/v1/maintenance', requireUser, maintenanceRoutes({ service: maintenanceService }));
   app.use('/api/v1/fuel', requireUser, fuelRoutes({ service: fuelService }));
   app.use('/api/v1/fastag', requireUser, fastagRoutes({ service: fastagService }));
@@ -169,10 +206,7 @@ function createApp({
     const r = rows.find((x) => String(x.Setting_Key).trim() === 'mailFrom' && !['true', 'TRUE'].includes(String(x.Is_Deleted)));
     return r ? String(r.Setting_Value || '').trim() || null : null;
   };
-  // Bill documents are kept inside OTMS (Cloudflare storage) – 28 Dec 2026, the Google Drive permission is not available.
-  const drive = driveOverride || createDocStore({ store, clock: clock || (() => new Date()) });
-  app.locals.docs = drive;
-  const billsService = createBillsService({ db, cleaning: cleaningService, clock, logger, drive });
+  const billsService = createBillsService({ db, cleaning: cleaningService, clock, logger, drive: files, entryDocs });
   app.use('/api/v1/bills', requireUser, billsRoutes({ service: billsService }));
   // Pending-work mail at 10:00 IST (27 Dec 2026), sent as MAIL_FROM through Gmail.
   app.locals.digest = createDigestService({ db, bills: billsService, store, clock: clock || (() => new Date()), logger });

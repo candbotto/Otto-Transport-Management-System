@@ -37,10 +37,11 @@ async function main() {
   for (const n of ['TESTDRIVER ONE', 'TESTDRIVER TWO', 'TESTDRIVER THREE']) drivers.push(await db.repo('drivers').insert({ Driver_Name: n, Status: 'Active', Driver_Type: 'Bus' }, ctx));
   await db.repo('otSlabs').insert({ OT_Category: 'Test', From_Hours: 0, To_Hours: 4, Rate_Type: 'Per Hour', OT_Rate: 50, Currency: 'INR', Effective_From: '2024-01-01', Status: 'Active' }, ctx);
   const last = ym(-1);
+  const foodRows = [];
   for (let d = 1; d <= 10; d += 1) {
     const v = vehicles[d % 3]; const dr = drivers[d % 3]; const day = `${last}-${String(d).padStart(2, '0')}`;
     await db.repo('trips').insert({ Trip_Date: day, Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Driver_ID: dr.Driver_ID, Driver_Name: dr.Driver_Name, Start_KM: 1000 + d * 50, Closing_KM: 1040 + d * 50, Total_KM: 40, Trip_Type: 'Pickup', Employees_Travelled: 30, Seating_Capacity: 40 }, ctx);
-    if (d <= 3) await db.repo('food').insert({ Allowance_Date: day, Driver_ID: dr.Driver_ID, Driver_Name: dr.Driver_Name, Vehicle_No: v.Vehicle_No, Purpose_Of_Work: 'Night duty', Allowance_Amount: 150 }, ctx);
+    if (d <= 3) foodRows.push(await db.repo('food').insert({ Allowance_Date: day, Driver_ID: dr.Driver_ID, Driver_Name: dr.Driver_Name, Vehicle_No: v.Vehicle_No, Purpose_Of_Work: 'Night duty', Allowance_Amount: 150 }, ctx));
     await db.repo('fuel').insert({ Transaction_Date: day, Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Driver_ID: dr.Driver_ID, Driver_Name: dr.Driver_Name, Quantity: 20, Rate_Per_Unit: 90, Total_Amount: 1800, Odometer_KM: 5000 + d * 100 }, ctx);
   }
 
@@ -62,6 +63,9 @@ async function main() {
   const drive = { enabled: true, async upload({ name, mimeType, bytes }) { const id = `FAKE-${files.size + 1}`; files.set(id, { name, mimeType, bytes }); return { id }; },
     async download(id) { const f = files.get(id); return { bytes: f.bytes, mimeType: f.mimeType }; } };
   const app = createApp({ store: memoryStore(), config, db, logger: quiet, googleVerify: null, passwordParams: FAST, drive });
+  // The seeded food entries get a fake gate-register copy, as the form would attach it.
+  const token = await app.locals.entryDocs.upload({ module: 'food', type: 'gate-register', fileName: 'gate-register.pdf', mimeType: 'application/pdf', data: Buffer.from('%PDF-1.4 fake test copy').toString('base64') }, { userId: 'TEST', role: 'OPERATOR' });
+  await app.locals.entryDocs.link('food', foodRows.map((r) => ({ id: r.Food_ID, date: r.Allowance_Date })), [token], ctx);
   await new Promise((r) => app.listen(3000, r));
   const root = path.join(__dirname, '..', 'frontend');
   const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };

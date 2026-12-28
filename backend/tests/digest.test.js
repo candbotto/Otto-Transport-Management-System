@@ -18,7 +18,7 @@ function setup({ trips = [], users = [], food = [], now = '2026-12-16T04:35:00Z'
     App_Settings: [W('settings'), row('settings', { Setting_ID: 'SET-1', Setting_Key: 'approvalLevel1User', Setting_Value: 'USR-L1' }), row('settings', { Setting_ID: 'SET-2', Setting_Key: 'approvalLevel2User', Setting_Value: 'USR-L2' }), row('settings', { Setting_ID: 'SET-3', Setting_Key: 'approvalLevel3User', Setting_Value: 'USR-L3' })],
     User_Master: [W('users'), ...users.map((u) => row('users', u))],
     Trip_Transactions: [W('trips'), ...trips.map((t, i) => row('trips', { Trip_ID: `TRP-${i}`, Total_KM: 10, ...t }))],
-    Fuel_Transactions: [W('fuel')], FASTag_Transactions: [W('fastag')], Maintenance_Transactions: [W('maintenance')], Food_Allowance: [W('food'), ...food.map((f, i) => row('food', { Food_ID: `FD-${i}`, Allowance_Amount: 100, ...f }))], Bill_Documents: [W('billDocs')], Cleaning_Transactions: [W('cleaning')], OT_Transactions: [W('overtime')], Duty_Allocations: [W('duties')],
+    Fuel_Transactions: [W('fuel')], FASTag_Transactions: [W('fastag')], Maintenance_Transactions: [W('maintenance')], Food_Allowance: [W('food'), ...food.map((f, i) => row('food', { Food_ID: `FD-${i}`, Allowance_Amount: 100, ...f }))], Entry_Documents: [W('entryDocs')], Cleaning_Transactions: [W('cleaning')], OT_Transactions: [W('overtime')], Duty_Allocations: [W('duties')],
   });
   const clock = () => new Date(now);
   const db = createDb({ client: sheets, clock });
@@ -53,7 +53,6 @@ test('pending mail: one mail per address, only for people with pending work, all
   assert.deepEqual(p.mails.filter((m) => m.role === 'Approver').map((m) => m.to), [], 'nothing waits for approvers yet');
 
   const opCtx = { userId: 'USR-OP1', role: 'OPERATOR' };
-  await bills.attach('food', '2026-11', { type: 'gate-register', mimeType: 'application/pdf', fileName: 'g.pdf', data: Buffer.from('%PDF fake').toString('base64') }, opCtx);
   await bills.send({ module: 'food', month: '2026-11' }, opCtx);
   const p2 = await digest.preview();
   assert.deepEqual(p2.mails.filter((m) => m.role === 'Approver').map((m) => m.to), ['l1@example.com'], 'only level 1 has work');

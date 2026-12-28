@@ -25,7 +25,7 @@ const GUIDES = {
         ['Month end – Monthly Bills', [
           'Open **Monthly Bills › Bills**. Cleaning, Maintenance, Food allowance and Overtime each have a bill for the month (Trips, Fuel and FASTag are not sent for approval).',
           'Open the bill, read the **checks** (missing days, duplicates, odometer going back). Fix the entries first if anything is red.',
-          'Under **Attached documents** press **+ Attach** and add a photo or PDF: Maintenance – bill copy; Overtime – vehicle entry pass and gate entry register (GPS data if available); Cleaning – gate entry register and alcohol check report; Food allowance – gate entry register (bus GPS if available). The bill cannot be sent until the required ones are attached.',
+          'Every Maintenance, Overtime, Cleaning and Food entry needs its copies, attached in the form under **Documents** before **Save**: Maintenance – bill copy; Overtime – vehicle entry pass and gate entry register (GPS data if available); Cleaning – gate entry register and alcohol check report (once for the whole daily sheet); Food allowance – gate entry register (bus GPS if available). The bill lists them all and cannot be sent while a new entry has none.',
           'Press **Send for approval**. It goes to Mr. Vaseem Ali, then Mr. Guhanathan P, then the Factory Head.',
           'If it is **sent back**, the bell (top right) shows who sent it back and why. Fix the entries and send again.',
           'After the final approval the month is **locked** – entries of that month can no longer be changed.',
@@ -53,7 +53,7 @@ const GUIDES = {
         ['மாத இறுதி – Monthly Bills', [
           '**Monthly Bills › Bills** திறக்கவும். Cleaning, Maintenance, Food allowance, Overtime ஒவ்வொன்றுக்கும் மாத பில் உண்டு (Trips, Fuel, FASTag அனுமதிக்கு அனுப்பப்படாது).',
           'பில்லைத் திறந்து **checks**-ஐ (விடுபட்ட நாட்கள், இரட்டை என்ட்ரி, ஓடோமீட்டர் பின்னோக்கி) படியுங்கள். சிவப்பு இருந்தால் முதலில் என்ட்ரிகளைச் சரிசெய்யுங்கள்.',
-          '**Attached documents**-இல் **+ Attach** அழுத்தி போட்டோ அல்லது PDF சேர்க்கவும்: Maintenance – பில் நகல்; Overtime – வாகன நுழைவு பாஸ், கேட் என்ட்ரி பதிவேடு (இருந்தால் GPS); Cleaning – கேட் என்ட்ரி பதிவேடு, ஆல்கஹால் சோதனை அறிக்கை; Food allowance – கேட் என்ட்ரி பதிவேடு (இருந்தால் பஸ் GPS). தேவையானவை சேர்க்கும் வரை பில்லை அனுப்ப முடியாது.',
+          'ஒவ்வொரு Maintenance, Overtime, Cleaning, Food என்ட்ரிக்கும் படிவத்தில் **Documents** பகுதியில் **Save**-க்கு முன் நகல்களைச் சேர்க்க வேண்டும்: Maintenance – பில் நகல்; Overtime – வாகன நுழைவு பாஸ், கேட் என்ட்ரி பதிவேடு (இருந்தால் GPS); Cleaning – கேட் என்ட்ரி பதிவேடு, ஆல்கஹால் சோதனை அறிக்கை (தினசரி ஷீட்டுக்கு ஒரு முறை); Food allowance – கேட் என்ட்ரி பதிவேடு (இருந்தால் பஸ் GPS). பில் அவை அனைத்தையும் காட்டும்; புதிய என்ட்ரிக்கு நகல் இல்லையெனில் பில்லை அனுப்ப முடியாது.',
           '**Send for approval** அழுத்துங்கள். அது திரு. வசீம் அலி, பிறகு திரு. குகநாதன் பி, பிறகு Factory Head-க்குச் செல்லும்.',
           'திருப்பி அனுப்பப்பட்டால் (**sent back**), மேலே வலதுபுற மணி (bell) யார், ஏன் என்று காட்டும். சரிசெய்து மீண்டும் அனுப்புங்கள்.',
           'இறுதி அனுமதிக்குப் பிறகு அந்த மாதம் **லாக்** ஆகும் – அந்த மாத என்ட்ரிகளை மாற்ற முடியாது.',
@@ -76,7 +76,7 @@ const GUIDES = {
         ]],
         ['Approve a monthly bill or duty plan', [
           'Click the item in the bell, or open **Approvals › Bills & duty plans**.',
-          'Read the total, the **checks** and the breakdown. Under **Attached documents** press **View** or **Download** to see the bill copy, gate register and other papers.',
+          'Read the total, the **checks** and the breakdown. Under **Documents** press **View** or **Download** to see the bill copy, gate register and other papers.',
           'Press **Approve** (you can add a comment) – it moves to the next level automatically.',
           'Or press **Send back** with a clear reason. The data entry team sees the reason in their bell, fixes it and sends again.',
         ]],
@@ -100,7 +100,7 @@ const GUIDES = {
         ]],
         ['மாத பில் / டியூட்டி பிளான் அனுமதிக்க', [
           'மணியில் உள்ளதைக் கிளிக் செய்யுங்கள், அல்லது **Approvals › Bills & duty plans** திறக்கவும்.',
-          'மொத்தம், **checks**, விவரங்களைப் படியுங்கள். **Attached documents**-இல் **View** அல்லது **Download** அழுத்தி பில் நகல், கேட் பதிவேடு போன்றவற்றைப் பார்க்கலாம்.',
+          'மொத்தம், **checks**, விவரங்களைப் படியுங்கள். **Documents**-இல் **View** அல்லது **Download** அழுத்தி பில் நகல், கேட் பதிவேடு போன்றவற்றைப் பார்க்கலாம்.',
           '**Approve** அழுத்துங்கள் (கருத்தும் எழுதலாம்) – அது தானாக அடுத்த நிலைக்குச் செல்லும்.',
           'அல்லது தெளிவான காரணத்துடன் **Send back** அழுத்துங்கள். டேட்டா என்ட்ரி குழு அதைத் தங்கள் மணியில் பார்த்து, சரிசெய்து மீண்டும் அனுப்பும்.',
         ]],

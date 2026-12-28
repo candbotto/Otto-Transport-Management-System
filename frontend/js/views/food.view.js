@@ -1,3 +1,4 @@
+import { docsBox } from './entry.docs.js';
 import { h, mount, clear, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { wireVehicleDriver } from '../core/vehicle-driver.js';
@@ -143,6 +144,7 @@ export async function render(outlet) {
     const vdHint = h('div', { class: 'vd-box' });
     wireVehicleDriver({ vehicle: veh, date, driver: drv, emp, hint: vdHint, editing });
 
+    const docs = docsBox('food', { entryId: editing ? record.Food_ID : null, title: 'Documents – gate entry register (bus GPS if available)' });
     const dlg = dialog(editing ? `Edit ${record.Food_ID}` : 'Add food allowance', h('div', { class: 'form-grid' },
       field('Allowance_Date', 'Date', date, true),
       field('Allowance_Amount', 'Amount (₹)', amount, true),
@@ -153,6 +155,7 @@ export async function render(outlet) {
       field('Allocation_Type', 'Allowance type', type, true),
       h('div', { class: 'wide' }, field('Remarks', 'Remarks', remarks)),
       h('div', { class: 'wide' }, hintLine),
+      docs.el,
       h('p', { class: 'note wide' }, 'No duplicates: the same driver, date, purpose and amount cannot be entered twice.')),
     async (setError) => {
       Object.values(errs).forEach((e) => { e.textContent = ''; });
@@ -169,11 +172,21 @@ export async function render(outlet) {
         payload[k] = val;
       }
       if (editing && payload.Driver_Name !== undefined && record.Driver_ID) payload.Driver_ID = '';
+      if (docs.busy()) { setError('Wait – a file is still uploading.'); return false; }
+      if (!editing) {
+        const miss = docs.missing();
+        if (miss.length) { setError(`Attach first: ${miss.join(', ')}`); return false; }
+        payload.documents = docs.documents();
+      }
       try {
-        if (editing && !Object.keys(payload).length) return true;
+        if (editing && !Object.keys(payload).length) {
+          if (docs.documents().length) { await docs.linkTo(record.Food_ID); toast('Documents added'); load(); }
+          return true;
+        }
         const saved = editing
           ? await api.patch(`/api/v1/food/${encodeURIComponent(record.Food_ID)}`, { expectedVersion: record.Version, ...payload })
           : await api.post('/api/v1/food', payload);
+        if (editing && docs.documents().length) await docs.linkTo(record.Food_ID);
         toast(editing ? `${saved.Food_ID} updated` : `Added ${saved.Food_ID} · ${money(saved.Allowance_Amount)}`);
         load();
         if (again && !editing) setTimeout(() => openForm(null, { Allowance_Date: date.value, Allocation_Type: type.value.trim() }), 0);

@@ -183,11 +183,12 @@ const TABS = Object.freeze({
       'L1_By', 'L1_At', 'L1_Comment', 'L2_By', 'L2_At', 'L2_Comment', 'L3_By', 'L3_At', 'L3_Comment',
       'Rejected_By', 'Rejected_At', 'Rejected_Level', 'Reject_Reason', 'Notes'],
   },
-  billDocs: {
-    tab: 'Bill_Documents', kind: 'master', idColumn: 'Doc_ID', idPrefix: 'DOC', idPad: 5,
-    // 28 Dec 2026: photocopies attached to a monthly bill / duty week (the file itself is in Google Drive).
+  entryDocs: {
+    tab: 'Entry_Documents', kind: 'master', idColumn: 'Doc_ID', idPrefix: 'DOC', idPad: 5,
+    // 28 Dec 2026: photocopies attached to each Maintenance / Overtime / Cleaning / Food entry (required from the form).
+    // The file itself is in OTMS storage (File_ID). One row per entry and file; a daily cleaning sheet shares one file.
     // Doc_Type: bill | entry-pass | gate-register | gps | alcohol-report
-    columns: ['Doc_ID', 'Module', 'Month', 'Doc_Type', 'File_Name', 'Drive_File_ID', 'Mime_Type', 'Size_KB', 'Notes'],
+    columns: ['Doc_ID', 'Module', 'Entry_ID', 'Entry_Date', 'Doc_Type', 'File_Name', 'File_ID', 'Mime_Type', 'Size_KB', 'Notes'],
   },
   settings: {
     tab: 'App_Settings', kind: 'master', idColumn: 'Setting_ID', idPrefix: 'SET', idPad: 3,

@@ -121,9 +121,11 @@ export function autoLatestMonth(res, state, set) {
  *            required, wide, max, step, placeholder, list (datalist values), hint }]
  * extra(els): optional — wire live hints between fields; may return a node shown under the fields.
  * save(payload): POST or PATCH; the form shows the server's field errors.
+ * docs: optional docsBox (entry.docs.js) – required copies for new entries; files added while editing are linked
+ *       to docsEntryId after saving (28 Dec 2026).
  */
 export function entryForm(opts) {
-  const { title, fields, record, save, extra, note, saveLabel, prefill, sticky } = opts;
+  const { title, fields, record, save, extra, note, saveLabel, prefill, sticky, docs, docsEntryId } = opts;
   const editing = Boolean(record);
   const els = {};
   const errs = {};
@@ -159,7 +161,7 @@ export function entryForm(opts) {
   });
   const live = extra ? extra(els) : null;
   const dlg = dialog(editing ? `Edit ${title}` : `Add ${title}`, h('div', { class: 'form-grid' }, nodes,
-    live ? h('div', { class: 'wide' }, live) : null, note ? h('p', { class: 'note wide' }, note) : null),
+    live ? h('div', { class: 'wide' }, live) : null, docs ? docs.el : null, note ? h('p', { class: 'note wide' }, note) : null),
   async (setError) => {
     Object.values(errs).forEach((e) => { e.textContent = ''; });
     const payload = {};
@@ -169,9 +171,19 @@ export function entryForm(opts) {
       if (editing ? v === initial(f) : v === '') continue;
       payload[f.key] = f.type === 'number' && v !== '' ? Number(v) : v;
     }
-    if (editing && !Object.keys(payload).length) return true;
+    if (docs && docs.busy()) { setError('Wait – a file is still uploading.'); return false; }
+    if (docs && !editing) {
+      const miss = docs.missing();
+      if (miss.length) { setError(`Attach first: ${miss.join(', ')}`); return false; }
+      payload.documents = docs.documents();
+    }
+    if (editing && !Object.keys(payload).length) {
+      if (!docs || !docs.documents().length) return true;
+      try { await docs.linkTo(docsEntryId); toast('Documents added'); return true; } catch (err) { setError(err.message); return false; }
+    }
     try {
       await save(payload);
+      if (docs && editing && docs.documents().length) await docs.linkTo(docsEntryId);
       if (again && !editing) {
         const keep = {};
         (sticky || []).forEach((k) => { if (els[k]) keep[k] = els[k].value; });

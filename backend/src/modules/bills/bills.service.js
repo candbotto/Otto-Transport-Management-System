@@ -1,6 +1,6 @@
 'use strict';
 
-const { ValidationError, NotFoundError, AppError } = require('../../utils/errors');
+const { ValidationError, NotFoundError } = require('../../utils/errors');
 const { collapse, toNum, anyDate } = require('../expenses/expense.common');
 const { toIstIso, toIstDate } = require('../../utils/dates');
 const { hasPermission, normalizeRole } = require('../../config/roles');
@@ -22,6 +22,9 @@ const { hasPermission, normalizeRole } = require('../../config/roles');
  */
 const LEVELS = [1, 2, 3];
 const LEVEL_TITLE = { 1: 'Manager – Fleet', 2: 'Sr. Manager – Admin', 3: 'Head – Factory & WH (final)' };
+// 28 Dec 2026 (owner): screens, the bell and the mail name approvers by designation only, so nothing changes when a
+// person leaves – the Admin just sets the new user in App_Settings. Prints still carry the name of who approved.
+const DESIG = { 1: 'Manager – Fleet', 2: 'Sr. Manager – Admin', 3: 'Head – Factory & WH' };
 const LOCKING = new Set(['L1', 'L2', 'L3', 'Approved']);
 const OVERRIDE_ROLES = new Set(['SUPER_ADMIN', 'CB_ADMIN', 'ADMIN']);
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -59,7 +62,6 @@ const MODULES = {
   // 28 Dec 2026 (owner): Trips, Fuel and FASTag are no longer sent for approval.
   maintenance: {
     label: 'Maintenance', repo: 'maintenance', date: (r) => r.Maintenance_Date, group: (r) => r.Vehicle_No,
-    docs: [{ type: 'bill', label: 'Maintenance bill copy', required: true }],
     amount: (r) => (toNum(r.Total_Amount) ?? ((toNum(r.Spare_Amount) || 0) + (toNum(r.Labour_Amount) || 0) + (toNum(r.Other_Amount) || 0))),
     check(rows, { jobStatus }) {
       const out = [];
@@ -74,7 +76,6 @@ const MODULES = {
   },
   food: {
     label: 'Food allowance', repo: 'food', date: (r) => r.Allowance_Date, amount: (r) => r.Allowance_Amount, group: (r) => r.Driver_Name,
-    docs: [{ type: 'gate-register', label: 'Gate entry register', required: true }, { type: 'gps', label: 'Bus GPS data', required: false }],
     check(rows) {
       const dup = duplicates(rows, (r) => (collapse(r.Driver_Name) ? `${collapse(r.Driver_Name)} ${dm(anyDate(r.Allowance_Date))} ${collapse(r.Purpose_Of_Work)}` : ''));
       return dup.length ? [{ level: 'warn', text: `Same driver, date and purpose twice – ${listText(dup)}` }] : [];
@@ -82,7 +83,6 @@ const MODULES = {
   },
   cleaning: {
     label: 'Cleaning', repo: 'cleaning', date: (r) => r.Cleaning_Date, amount: null, group: (r) => r.Driver_Name,
-    docs: [{ type: 'gate-register', label: 'Gate entry register', required: true }, { type: 'alcohol-report', label: 'Alcohol check report', required: true }],
     check(rows, { cleaning }) {
       const out = [];
       if (cleaning && !cleaning.workingDays) out.push({ level: 'block', text: 'Working days for this month are not set (Monthly Bills › Cleaning amount)' });
@@ -102,7 +102,6 @@ const MODULES = {
   },
   overtime: {
     label: 'Overtime', repo: 'overtime', date: (r) => r.OT_Date, group: (r) => r.Driver_Name,
-    docs: [{ type: 'entry-pass', label: 'Vehicle entry pass', required: true }, { type: 'gate-register', label: 'Gate entry register', required: true }, { type: 'gps', label: 'GPS data', required: false }],
     amount: (r) => (collapse(r.Approval_Status) === 'Approved' ? r.Calculated_OT_Amount : 0),
     check(rows) {
       const out = [];
@@ -135,37 +134,12 @@ function stageText(stage, names) {
   return 'Not sent';
 }
 
-function createBillsService({ db, cleaning = null, clock = () => new Date(), logger, drive = null }) {
+function createBillsService({ db, cleaning = null, clock = () => new Date(), logger, drive = null, entryDocs = null }) {
+  // Documents of the month's entries (28 Dec 2026): attached per entry in the forms; the bill shows them all.
+  const docsOf = (key, month, rows) => (entryDocs ? entryDocs.forMonth(key, month, rows) : Promise.resolve(null));
   const bills = db.repo('bills');
   const history = db.repo('approvals');
   const today = () => toIstDate(clock());
-
-  // ---------------------------------------------------------------- bill documents (28 Dec 2026)
-  const MAX_DOC_BYTES = 10 * 1024 * 1024;
-  const DOC_MIME = /^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/i;
-  const GPS_MIME = /^(text\/csv|application\/vnd\.(ms-excel|openxmlformats-officedocument\.spreadsheetml\.sheet)|application\/(vnd\.google-earth\.kml\+xml|gpx\+xml|xml)|text\/xml)$/i;
-  let noDocsTabUntil = 0;
-  async function docRows(key, month) {
-    if (Date.now() < noDocsTabUntil) return [];
-    try {
-      return (await db.repo('billDocs').findAll()).filter((d) => !['true', 'TRUE'].includes(String(d.Is_Deleted)) && d.Module === key && d.Month === month);
-    } catch (err) {
-      if (/missing from the spreadsheet/i.test(err.message || '')) { noDocsTabUntil = Date.now() + 600000; return []; }
-      throw err;
-    }
-  }
-  /** Each document type of the module with the files attached and whether it is still missing. */
-  async function docsOf(key, month) {
-    const spec = MODULES[key].docs || [];
-    if (!spec.length) return [];
-    const rows = await docRows(key, month);
-    return spec.map((t) => {
-      const files = rows.filter((r) => r.Doc_Type === t.type).map((r) => ({
-        id: r.Doc_ID, name: r.File_Name, mimeType: r.Mime_Type, sizeKb: toNum(r.Size_KB), at: r.Created_At, by: r.Created_By,
-      }));
-      return { ...t, files, missing: t.required && !files.length };
-    });
-  }
 
   async function approvers() {
     const [settings, users] = await Promise.all([db.repo('settings').findAll().catch(() => []), db.repo('users').findAll().catch(() => [])]);
@@ -208,13 +182,13 @@ function createBillsService({ db, cleaning = null, clock = () => new Date(), log
       ? clean.rows.map((r) => ({ name: r.Driver_Name, entries: r.Days_Checked, amount: r.Payable_Amount }))
       : byKey(rows, m.group, m.amount);
     const checks = rows.length ? m.check(rows, { month, jobStatus, cleaning: clean }) : [{ level: 'block', text: m.week ? 'This week\'s plan is not saved yet – press Save changes first' : 'No entries in this month' }];
-    return { entries: rows.length, amount, figures: m.figures ? m.figures(rows) : {}, breakdown, checks };
+    return { entries: rows.length, amount, figures: m.figures ? m.figures(rows) : {}, breakdown, checks, rows };
   }
 
   function present(b, ctx, appr, liveFigures = null) {
     const role = normalizeRole(ctx.role);
     const stage = b ? collapse(b.Stage) : '';
-    const names = { 1: appr.levels[1].name, 2: appr.levels[2].name, 3: appr.levels[3].name };
+    const names = DESIG;
     const nm = (id) => appr.names.get(id) || id || '';
     const level = /^L[123]$/.test(stage) ? Number(stage.slice(1)) : null;
     const mine = level && appr.levels[level].userId && appr.levels[level].userId === ctx.userId;
@@ -230,11 +204,11 @@ function createBillsService({ db, cleaning = null, clock = () => new Date(), log
       amount: showMoney ? (b && LOCKING.has(stage) ? toNum(b.Amount) : liveFigures ? liveFigures.amount : toNum(b && b.Amount)) : undefined,
       submittedBy: b ? nm(b.Submitted_By) : '', submittedAt: b ? b.Submitted_At : '',
       steps: LEVELS.map((n) => ({
-        level: n, title: LEVEL_TITLE[n], approver: names[n] || '',
-        by: b ? nm(b[`L${n}_By`]) : '', at: b ? b[`L${n}_At`] || '' : '', comment: b ? b[`L${n}_Comment`] || '' : '',
+        level: n, title: LEVEL_TITLE[n], approver: DESIG[n],
+        by: b && b[`L${n}_By`] ? DESIG[n] : '', at: b ? b[`L${n}_At`] || '' : '', comment: b ? b[`L${n}_Comment`] || '' : '',
         state: !b || !stage ? 'none' : b[`L${n}_At`] ? 'approved' : level === n ? 'waiting' : stage === 'Rejected' && Number(b.Rejected_Level) === n ? 'rejected' : 'none',
       })),
-      rejected: b && b.Rejected_At ? { by: nm(b.Rejected_By), at: b.Rejected_At, level: toNum(b.Rejected_Level), reason: b.Reject_Reason } : null,
+      rejected: b && b.Rejected_At ? { by: DESIG[toNum(b.Rejected_Level)] || 'Admin', at: b.Rejected_At, level: toNum(b.Rejected_Level), reason: b.Reject_Reason } : null,
     };
   }
 
@@ -302,7 +276,7 @@ function createBillsService({ db, cleaning = null, clock = () => new Date(), log
         }
       }
       const waiting = out.filter((x) => x.canDecide).length;
-      return { from, to, levels: appr.levels, data: out, waitingForMe: out.filter((x) => x.mine).length, canDecideCount: waiting };
+      return { from, to, levels: Object.fromEntries(LEVELS.map((n) => [n, { level: n, title: LEVEL_TITLE[n], name: DESIG[n] }])), data: out, waitingForMe: out.filter((x) => x.mine).length, canDecideCount: waiting };
     },
 
     /**
@@ -332,13 +306,13 @@ function createBillsService({ db, cleaning = null, clock = () => new Date(), log
           const lvl = p.waitingLevel;
           const at = (lvl > 1 && b[`L${lvl - 1}_At`]) || b.Submitted_At || '';
           out.push({ id: `${b.Bill_ID}:${stage}:${at}`, kind: 'waiting', at, title: `${what} is waiting for ${p.mine ? 'your approval' : p.waitingFor}`,
-            text: lvl > 1 ? `Approved by ${nm(b[`L${lvl - 1}_By`])}` : `Sent by ${nm(b.Submitted_By)}`, link });
+            text: lvl > 1 ? `Approved by ${DESIG[lvl - 1]}` : `Sent by ${nm(b.Submitted_By)}`, link });
         } else if (stage === 'Rejected' && (mineSent || admin) && String(b.Rejected_At || '').slice(0, 10) >= since) {
           out.push({ id: `${b.Bill_ID}:Rejected:${b.Rejected_At}`, kind: 'rejected', at: b.Rejected_At, title: `${what} was sent back`,
-            text: `${nm(b.Rejected_By)}${b.Reject_Reason ? `: ${b.Reject_Reason}` : ''}`, link });
+            text: `${DESIG[toNum(b.Rejected_Level)] || 'Admin'}${b.Reject_Reason ? `: ${b.Reject_Reason}` : ''}`, link });
         } else if (stage === 'Approved' && (mineSent || admin) && String(b.L3_At || '').slice(0, 10) >= since) {
           out.push({ id: `${b.Bill_ID}:Approved:${b.L3_At}`, kind: 'approved', at: b.L3_At, title: `${what} is fully approved`,
-            text: `Final approval by ${nm(b.L3_By)} – entries are locked`, link });
+            text: `Final approval by ${DESIG[3]} – entries are locked`, link });
         }
       }
       out.sort((x, y) => String(y.at).localeCompare(String(x.at)));
@@ -358,58 +332,11 @@ function createBillsService({ db, cleaning = null, clock = () => new Date(), log
         figures: live.figures, checks: live.checks, blocked: live.checks.some((c) => c.level === 'block'),
         breakdown: live.breakdown.map((g) => ({ name: g.name, entries: g.entries, ...(showMoney && (MODULES[key].amount || key === 'cleaning') ? { amount: g.amount } : {}) })),
         changedSinceSent: Boolean(b && LOCKING.has(p.stage) && (toNum(b.Entries) !== live.entries || (showMoney && live.amount !== null && Math.abs((toNum(b.Amount) || 0) - live.amount) > 0.5))),
-        docs: await docsOf(key, month),
-        canAttach: hasPermission(ctx.role, 'bills:create') && (!p.stage || p.stage === 'None' || p.stage === 'Rejected' || OVERRIDE_ROLES.has(normalizeRole(ctx.role))),
+        docs: await docsOf(key, month, live.rows),
         canRemoveDocs: OVERRIDE_ROLES.has(normalizeRole(ctx.role)),
       };
     },
 
-    /** body = { type, fileName, mimeType, data (base64) } – attach one file to a bill (before it is sent, or by an Admin). */
-    async attach(key, month, body = {}, ctx = {}) {
-      moduleOf(key); checkMonth(month, key);
-      if (!hasPermission(ctx.role, 'bills:create')) throw new ValidationError('Your role cannot attach documents');
-      const t = (MODULES[key].docs || []).find((d) => d.type === body.type);
-      if (!t) throw new ValidationError(`${MODULES[key].label} bills take: ${(MODULES[key].docs || []).map((d) => d.label).join(', ') || 'no documents'}`, { fields: { type: 'unknown document type' } });
-      const b = billOf(await bills.findAll(), key, month);
-      const stage = b ? collapse(b.Stage) : '';
-      if (stage && stage !== 'Rejected' && !OVERRIDE_ROLES.has(normalizeRole(ctx.role))) throw new ValidationError('This bill is already sent – documents can be added only before sending or after it is sent back');
-      const mime = String(body.mimeType || '').toLowerCase();
-      if (!(DOC_MIME.test(mime) || (t.type === 'gps' && GPS_MIME.test(mime)))) throw new ValidationError(`Attach a photo or PDF${t.type === 'gps' ? ', or a GPS file (CSV, Excel, KML, GPX)' : ''}`, { fields: { file: 'type not allowed' } });
-      const data = String(body.data || '').replace(/^data:[^,]*,/, '');
-      if (!data) throw new ValidationError('Choose a file', { fields: { file: 'required' } });
-      const bin = atob(data);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-      if (bytes.length > MAX_DOC_BYTES) throw new ValidationError('The file is larger than 10 MB – take the photo again at a lower size or save the PDF smaller', { fields: { file: 'too large' } });
-      if (!drive || !drive.enabled) throw new AppError('Google Drive for documents is not set up yet', { status: 424, code: 'NOT_SET_UP' });
-      const ext = (String(body.fileName || '').match(/\.[a-z0-9]{2,5}$/i) || [''])[0];
-      const name = `${MODULES[key].label} ${month} – ${t.label} – ${toIstIso(clock()).slice(0, 16).replace('T', ' ').replace(':', '')}${ext}`.replace(/[\\/:*?"<>|]+/g, ' ');
-      const file = await drive.upload({ path: [month, MODULES[key].label], name, mimeType: mime, bytes });
-      const row = await db.repo('billDocs').insert({
-        Module: key, Month: month, Doc_Type: t.type, File_Name: collapse(body.fileName || name).slice(0, 150) || name,
-        Drive_File_ID: file.id, Mime_Type: mime, Size_KB: Math.max(1, Math.round(bytes.length / 1024)), Notes: '',
-      }, ctx);
-      return { id: row.Doc_ID, docs: await docsOf(key, month) };
-    },
-
-    /** The file of one document (for viewing / downloading by anyone who can see bills). */
-    async docFile(id) {
-      const row = (await db.repo('billDocs').findAll()).find((d) => d.Doc_ID === id && !['true', 'TRUE'].includes(String(d.Is_Deleted)));
-      if (!row) throw new NotFoundError('Document not found');
-      if (!drive || !drive.enabled) throw new AppError('Google Drive for documents is not set up yet', { status: 424, code: 'NOT_SET_UP' });
-      const f = await drive.download(row.Drive_File_ID);
-      return { bytes: f.bytes, mimeType: row.Mime_Type || f.mimeType, name: row.File_Name };
-    },
-
-    /** Admins only: take a wrong document off the bill (the file stays in Drive). */
-    async removeDoc(id, ctx = {}) {
-      if (!OVERRIDE_ROLES.has(normalizeRole(ctx.role))) throw new ValidationError('Only an Admin can remove a document');
-      const repo = db.repo('billDocs');
-      const row = (await repo.findAll()).find((d) => d.Doc_ID === id);
-      if (!row) throw new NotFoundError('Document not found');
-      await repo.softDelete(id, { ...ctx, expectedVersion: Number(row.Version) });
-      return { docs: await docsOf(row.Module, row.Month) };
-    },
 
     /** Send (or send again after it was sent back): goes to level 1. */
     async send({ module: key, month, comment } = {}, ctx = {}) {
@@ -419,8 +346,10 @@ function createBillsService({ db, cleaning = null, clock = () => new Date(), log
       const live = await compute(key, month);
       const block = live.checks.filter((c) => c.level === 'block');
       if (block.length) throw new ValidationError(`Cannot send yet: ${block.map((c) => c.text).join(' · ')}`);
-      const missingDocs = (await docsOf(key, month)).filter((d) => d.missing);
-      if (missingDocs.length) throw new ValidationError(`Attach first: ${missingDocs.map((d) => d.label).join(', ')}`, { fields: { docs: 'required documents missing' } });
+      const docs = await docsOf(key, month, live.rows);
+      if (docs && docs.missing.length) {
+        throw new ValidationError(`${docs.missing.length} entr${docs.missing.length === 1 ? 'y has' : 'ies have'} no documents yet (${docs.missing.slice(0, 5).map((e) => e.id).join(', ')}${docs.missing.length > 5 ? ' …' : ''}) – open each entry, attach the documents and save`, { fields: { docs: 'entries without documents' } });
+      }
       const now = toIstIso(clock());
       const fresh = {
         Stage: 'L1', Entries: live.entries, Amount: live.amount ?? '', Submitted_By: ctx.userId || '', Submitted_At: now,
@@ -461,9 +390,9 @@ function createBillsService({ db, cleaning = null, clock = () => new Date(), log
       const level = Number(stage.slice(1));
       const mine = appr.levels[level].userId && appr.levels[level].userId === ctx.userId;
       if (!mine && !override) {
-        throw new ValidationError(`This bill is waiting for ${appr.levels[level].name || LEVEL_TITLE[level]} (level ${level})`);
+        throw new ValidationError(`This bill is waiting for ${DESIG[level]} (level ${level})`);
       }
-      const note = !mine ? `${text ? `${text} ` : ''}(override by ${appr.names.get(ctx.userId) || 'Admin'} for level ${level})`.trim() : text;
+      const note = !mine ? `${text ? `${text} ` : ''}(Admin override for ${DESIG[level]})`.trim() : text;
       let patch;
       if (action === 'approve') {
         const live = await compute(key, month);

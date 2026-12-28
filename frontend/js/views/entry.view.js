@@ -1,3 +1,4 @@
+import { docButtons } from './entry.docs.js';
 import { h, formatDate, formatDateTime, formatNumber } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
@@ -110,8 +111,18 @@ export async function viewEntry(module, record) {
     changed ? h('div', {}, h('b', {}, 'Last changed by: '), changedBy || '—', ` · ${formatDateTime(record.Updated_At)}`) : null,
     record.Version ? h('div', { class: 's' }, `Saved ${record.Version} time${Number(record.Version) === 1 ? '' : 's'}`) : null);
   const historyBox = h('div', {});
+  // Attached copies (Maintenance / Overtime / Cleaning / Food – 28 Dec 2026).
+  let docsList = null;
+  if (['maintenance', 'overtime', 'cleaning', 'food'].includes(module)) {
+    const docs = await api.get(`/api/v1/entry-docs/${module}/${encodeURIComponent(record[cfg.id])}`).catch(() => null);
+    if (docs) {
+      docsList = h('div', { class: 'view-docs' }, h('h3', {}, 'Documents'),
+        docs.length ? docs.map((d) => h('div', { class: 'doc-file' }, h('span', { class: 'doc-name' }, d.name), ' ', docButtons(d))) : h('p', { class: 's' }, 'No documents attached.'));
+    }
+  }
   const content = [
     h('table', { class: 'kv view-kv' }, h('tbody', {}, rows)),
+    docsList,
     footer,
     auth.can('audit:read') ? h('div', { class: 'view-history' },
       h('button', {

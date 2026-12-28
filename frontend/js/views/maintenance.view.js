@@ -1,3 +1,4 @@
+import { docsBox } from './entry.docs.js';
 import { h, mount, clear, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { viewButton } from './entry.view.js';
@@ -90,6 +91,8 @@ export async function render(outlet) {
       title: record ? record.Maintenance_ID : 'maintenance bill',
       record: rec,
       prefill,
+      docs: docsBox('maintenance', { entryId: record && record.Maintenance_ID, title: 'Documents – maintenance bill copy' }),
+      docsEntryId: record && record.Maintenance_ID,
       sticky: ['Maintenance_Date', 'Bill_Date', 'Bill_No', 'Vendor_ID', 'Vehicle_ID'],
       fields: [
         { key: 'Maintenance_Date', label: 'Entry date', type: 'date', required: true, value: todayIst() },

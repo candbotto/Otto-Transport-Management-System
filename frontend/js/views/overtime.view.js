@@ -1,3 +1,4 @@
+import { docsBox } from './entry.docs.js';
 import { h, mount, clear, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { viewButton } from './entry.view.js';
@@ -172,6 +173,8 @@ export async function render(outlet) {
       title: record ? record.OT_ID : 'overtime',
       record,
       prefill,
+      docs: docsBox('overtime', { entryId: record && record.OT_ID, title: 'Documents – vehicle entry pass and gate entry register (GPS if available)' }),
+      docsEntryId: record && record.OT_ID,
       sticky: ['OT_Date', 'Driver_ID', 'Vehicle_ID', 'Day_Salary'],
       fields: [
         { key: 'OT_Date', label: 'OT date', type: 'date', required: true, value: todayIst() },
