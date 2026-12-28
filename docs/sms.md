@@ -36,7 +36,10 @@ App_Settings keys: `smsMode` (test / live), `smsTestTo`, `smsDailyLimit`, `smsEx
 ## Owner steps (only these need the owner)
 1. Install the OpenSMS app on the gateway phone, sign in, allow SMS permission; keep it on, charged and online.
 2. In the OpenSMS dashboard create an API key for that phone.
-3. Cloudflare › Workers › otms-backend › Settings › Variables and secrets › Add **secret** `OPENSMS_API_KEY` = the key.
-   (Do not paste the key in chat.)
+3. Put the key in **one** of these places (do not paste it in chat):
+   - **GitHub (easiest):** repository › Settings › Secrets and variables › Actions › New repository secret,
+     name `OPENSMS_API_KEY`, value = the key. Then Actions › "Deploy backend to Cloudflare" › Run workflow
+     (or wait for the next deploy) – it copies the key into Cloudflare.
+   - or Cloudflare › Workers › otms-backend › Settings › Variables and secrets › Add **secret** `OPENSMS_API_KEY`.
 4. Admin › SMS setup: set the test number, send one Tamil test SMS, check it on your phone.
 5. Super Admin switches Mode to **Live**.

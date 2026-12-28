@@ -4,6 +4,7 @@ name: Deploy backend to Cloudflare
 # Runs only when the CLOUDFLARE_API_TOKEN secret exists (Settings → Secrets and variables → Actions).
 # The Google service-account key is NOT handled here: it is a Cloudflare secret (GOOGLE_SERVICE_ACCOUNT_JSON),
 # added once in the Cloudflare dashboard, and kept across deploys.
+# The OpenSMS key may be added as the GitHub secret OPENSMS_API_KEY; each deploy copies it into Cloudflare (29 Dec 2026).
 on:
   push:
     branches: [develop]
@@ -49,6 +50,16 @@ jobs:
       - name: Deploy
         if: steps.gate.outputs.go == 'yes'
         run: npx --yes wrangler@4 deploy --config dist/wrangler.json
+      - name: OpenSMS key (from the GitHub secret OPENSMS_API_KEY, if added)
+        # 29 Dec 2026: the SMS gateway key is copied from GitHub into the Cloudflare secret OPENSMS_API_KEY. It is read
+        # from the secret store and passed on stdin – never printed (GitHub also masks it). No secret → step skipped.
+        if: steps.gate.outputs.go == 'yes'
+        env:
+          OPENSMS_API_KEY: ${{ secrets.OPENSMS_API_KEY }}
+        run: |
+          if [ -z "$OPENSMS_API_KEY" ]; then echo "No OPENSMS_API_KEY secret in GitHub – SMS key left as it is."; exit 0; fi
+          printf '%s' "$OPENSMS_API_KEY" | npx --yes wrangler@4 secret put OPENSMS_API_KEY --config dist/wrangler.json
+          echo "OpenSMS key stored in Cloudflare."
       - name: Live check after deploy
         if: steps.gate.outputs.go == 'yes'
         run: |
