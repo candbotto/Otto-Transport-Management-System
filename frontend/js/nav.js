@@ -131,6 +131,7 @@ export function buildRoutes() {
   const routes = {
     dashboard: { title: 'Dashboard', perm: 'dashboard:read', view: () => import('./views/dashboard.view.js') },
     'account/password': { title: 'Change password', view: () => import('./views/password.view.js') },
+    help: { title: 'User guide', view: () => import('./views/help.view.js') },
     masters: { title: 'Masters', perm: 'vehicles:read', view: () => import('./views/masters.view.js') },
     storage: { title: 'Storage', perm: 'storage:read', view: () => import('./views/storage.view.js') },
   };

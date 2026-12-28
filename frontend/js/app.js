@@ -243,6 +243,7 @@ $('btn-refresh').addEventListener('click', async () => {
   } finally { btn.disabled = false; btn.classList.remove('spinning'); }
 });
 $('btn-password').prepend(icon('key'));
+$('btn-guide').addEventListener('click', () => { setUserMenu(false); window.location.hash = '#/help'; });
 $('btn-password').addEventListener('click', () => { setUserMenu(false); window.location.hash = '#/account/password'; });
 $('btn-logout').prepend(icon('logout'));
 $('btn-logout').addEventListener('click', async () => { setUserMenu(false); wasSignedIn = false; await auth.logout(); showLogin('You have signed out.'); });

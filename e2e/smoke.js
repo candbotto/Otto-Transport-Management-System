@@ -12,9 +12,9 @@ const PASSWORD = 'Test-pass-123'; // fake users of the in-memory test server onl
 const ROUTES = {
   op: ['dashboard', 'daily/trips', 'daily/fuel', 'daily/fastag', 'daily/maintenance', 'daily/food', 'daily/cleaning', 'daily/overtime', 'daily/other', 'bills/status', 'bills/food', 'bills/cleaning-amount', 'planning/duty-plan', 'planning/bus-allocation', 'masters/vehicles', 'masters/drivers'],
   l1: ['dashboard', 'approvals/bills', 'approvals/overtime', 'approvals/maintenance', 'reports/mis'],
-  l3: ['dashboard', 'approvals/bills'],
+  l3: ['dashboard', 'approvals/bills', 'help'],
   ad: ['dashboard', 'reports/mis', 'reports/costs', 'reports/fuel', 'reports/overtime', 'reports/drivers', 'reports/alerts', 'reports/accidents', 'bills/status', 'bills/overtime', 'bills/tyres', 'admin/users', 'admin/audit', 'admin/locks', 'admin/cleanup'],
-  sa: ['admin/storage', 'admin/users'],
+  sa: ['admin/storage', 'admin/users', 'help'],
 };
 const failures = [];
 const fail = (who, where, what) => { failures.push(`${who} · ${where}: ${what}`); console.log(`  ✗ ${where}: ${what}`); };

@@ -773,3 +773,10 @@ select.dp-bus-sel { min-width: 140px; padding: 4px 6px; font: inherit; font-size
 .cleanup-table td.center { text-align: center; }
 .cleanup-table input[type=checkbox] { width: 20px; height: 20px; }
 .cleanup-confirm { max-height: 240px; overflow: auto; margin: 6px 0; padding-left: 18px; }
+
+/* User guide (27 Dec 2026) */
+.guide { max-width: 880px; }
+.guide-part h3 { margin: 0 0 8px; padding-bottom: 4px; border-bottom: 2px solid var(--brand); font-size: 15px; }
+.guide-part ol, .guide-part ul { margin: 0; padding-left: 22px; line-height: 1.6; }
+.guide-part li + li { margin-top: 6px; }
+@media print { .guide .card { break-inside: avoid; border: 1px solid #c6cad0; box-shadow: none; } .no-print { display: none !important; } }

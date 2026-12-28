@@ -601,3 +601,10 @@ sheets (cleaning, food) list the month's bill approvals under the table. Prints 
 - Only Driver_ID / Vehicle_ID is filled; typed names, amounts and dates never change. Never touched: Fuel
   (2024–2026 data kept as is), FASTag, locked months, months whose bill is in approval / approved.
 - Permissions cleanup:read / cleanup:manage – Super Admin, C&B Admin, Admin. API: GET /api/v1/cleanup, POST /link.
+
+### 27 Dec 2026 – prints, slides, app install, user guides, screen tests (no sheet changes)
+- Every printed page shows "Page x of y" and a small OTMS footer. Every report tab has "PPT (2 slides)".
+- OTMS can be installed as an app (manifest + icons; user menu › Install as app in Chrome / Edge).
+- User menu › User guide: guides for data entry, managers, Factory Head and admins, in English and Tamil, printable.
+- CI runs screen tests (e2e/) on fake in-memory data for every role, a phone, downloads and the bill approval flow;
+  the Cloudflare and Pages deploys check the live site afterwards.
