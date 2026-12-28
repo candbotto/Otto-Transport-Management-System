@@ -45,7 +45,7 @@ function subScreens(name) {
   if (name === 'masters') return MASTER_ORDER.filter((k) => MASTER_SCREENS[k] && auth.can(`${MASTER_SCREENS[k].perm}:read`)).map((k) => ({ href: `#/masters/${k}`, label: MASTER_SCREENS[k].title, part: null, key: k }));
   return [];
 }
-const desktop = window.matchMedia('(min-width: 761px)');
+const desktop = window.matchMedia('(min-width: 1100px)');
 const subMenu = h('div', { class: 'top-sub', role: 'menu', hidden: true });
 document.body.appendChild(subMenu);
 let subFor = null; let subTimer = 0; let subByClick = false;

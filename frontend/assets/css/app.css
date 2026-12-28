@@ -809,7 +809,7 @@ select.dp-bus-sel { min-width: 140px; padding: 4px 6px; font: inherit; font-size
 .filters .tick-label input[type=checkbox] { width: 18px; height: 18px; margin: 0; }
 
 /* 28 Dec 2026 – the open module fills its whole column of the top bar */
-@media (min-width: 761px) {
+@media (min-width: 1100px) {
   body #shell #sidebar { align-self: stretch; height: auto; display: flex; }
   body #shell #nav { height: auto; flex: 1; align-items: stretch; gap: 0; }
   body #shell #nav .nav-btn { display: flex; align-items: center; border-radius: 0; padding: 0 13px; height: 100%; }
@@ -829,3 +829,26 @@ select.dp-bus-sel { min-width: 140px; padding: 4px 6px; font: inherit; font-size
 .top-sub a.on { background: var(--brand); font-weight: 700; }
 .top-sub-part { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 8px 12px 2px; }
 @media print { .top-sub { display: none !important; } }
+
+/* 28 Dec 2026 – top bar in OTTO navy (option D); the open module stays orange */
+#topbar { background: #1f4f8f; }
+#topbar .brand, #topbar .brand span { color: #fff; }
+#topbar .brand img { background: #fff; border-radius: 6px; padding: 2px; }
+@media (min-width: 1100px) {
+  body #shell #nav .nav-btn { color: #fff; }
+  body #shell #nav .nav-btn:hover, body #shell #nav .nav-btn[aria-expanded="true"] { background: rgba(255, 255, 255, .16); }
+  body #shell #nav .nav-btn.has-sub span::after { color: #d4e0f0; }
+  body #shell #nav .nav-btn.active, body #shell #nav .nav-btn.active:hover { background: var(--brand); color: var(--ink); }
+  body #shell #nav .nav-btn.active.has-sub span::after { color: var(--ink); }
+}
+@media print { #topbar { background: #fff; } }
+/* phone / tablet slide-in menu (under 1100px) in the same navy */
+@media (max-width: 1099px) {
+  body #shell #sidebar { background: #1f4f8f; }
+  #sidebar .drawer-head b { color: #fff; }
+  #sidebar .drawer-head { border-bottom-color: var(--brand); }
+  body #shell #nav .nav-btn { color: #fff; border-radius: 8px; }
+  body #shell #nav .nav-btn:hover { background: rgba(255, 255, 255, .16); }
+  body #shell #nav .nav-btn.active, body #shell #nav .nav-btn.active:hover { background: var(--brand); color: var(--ink); font-weight: 700; box-shadow: none; }
+  body #shell #nav .nav-section { color: #d4e0f0; }
+}
