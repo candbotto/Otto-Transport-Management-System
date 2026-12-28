@@ -589,7 +589,7 @@ export async function render(outlet) {
     }
   }
 
-  const exportBtn = h('button', { class: 'btn', title: 'Download the filtered trips as Excel' }, 'Export Excel');
+  const exportBtn = h('button', { class: 'btn', title: 'Download the filtered trips – Excel or PDF' }, 'Export');
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
     h('header', { class: 'filter-bar' }, filterBar(filters, setRange)),

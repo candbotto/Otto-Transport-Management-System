@@ -3,6 +3,7 @@ import { api } from '../core/api.js';
 import { confirmDialog, dialog } from '../core/dialog.js';
 import { searchable } from '../core/searchselect.js';
 import { downloadXlsx, label } from '../core/xlsx.js';
+import { chooseExport, isAdminRole, downloadCsvFile } from '../core/export.js';
 
 /** Pieces shared by the expense screens: money, tiles, vehicle table, pager, CSV, add / edit form. */
 
@@ -53,11 +54,6 @@ export function pager(el, { page, pages, total, noun, go }) {
     h('button', { disabled: page === pages, onclick: () => go(page + 1) }, 'Next'));
 }
 
-function csvCell(v) {
-  let s = v === null || v === undefined ? '' : String(v);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
 /**
  * List download (27 Dec 2026: an Excel file, was CSV): `name` like "otms-fuel-2026-12-01-to-2026-12-27.csv" becomes
  * "OTMS fuel 2026-12-01 to 2026-12-27.xlsx" with one sheet – title, header row with readable names, the rows.
@@ -68,10 +64,41 @@ const MONEY_KEYS = new Set(['fuel', 'adblue', 'maintenance', 'tyres', 'tolls', '
   'salaryExpenses', 'operating', 'fixed', 'overall', 'total', 'costPerKm', 'costPerEmployee', 'operatingPerKm', 'costPerTrip', 'excessCost', 'spares', 'labour', 'gross', 'capCut', 'payable', 'pendingAmount', 'budget', 'actual', 'variance', 'cost']);
 export function downloadCsv(name, cols, rows, opts = {}) {
   const base = niceName(String(name).replace(/\.(csv|xlsx)$/i, '').replace(/^otms-/i, ''));
-  const title = opts.title || `OTMS – ${base.charAt(0).toUpperCase()}${base.slice(1)}`;
+  const Base = `${base.charAt(0).toUpperCase()}${base.slice(1)}`;
+  const title = opts.title || `OTMS – ${Base}`;
   const meta = [`Downloaded ${formatDate(todayIst())} from OTMS · ${rows.length} rows`];
-  downloadXlsx(`OTMS ${base.charAt(0).toUpperCase()}${base.slice(1)}.xlsx`, [{ name: base.replace(/\s*\d{2}-[A-Za-z]{3}-\d{4}.*$|\s*\d{4}-\d{2}.*$/, '') || 'Data', title, meta, head: cols.map(label),
-    rows: rows.map((r) => cols.map((c) => r[c])), total: opts.total || null, notes: opts.notes || [], types: cols.map((c) => (MONEY_KEYS.has(c) ? 'money' : undefined)) }], { title });
+  const types = cols.map((c) => (MONEY_KEYS.has(c) ? 'money' : undefined));
+  const sheet = (working) => [{ name: base.replace(/\s*\d{2}-[A-Za-z]{3}-\d{4}.*$|\s*\d{4}-\d{2}.*$/, '') || 'Data', title, meta, head: cols.map(label),
+    rows: rows.map((r) => cols.map((c) => r[c])), total: opts.total || null, notes: opts.notes || [], types, working }];
+  // 28 Dec 2026: one Export button – Excel or PDF for everyone; Excel with working and CSV for admins.
+  const admin = isAdminRole();
+  chooseExport(`Export – ${Base}`, [
+    { label: 'Excel', hint: `${formatNumber(rows.length)} rows, ready to filter and total`, run: () => downloadXlsx(`OTMS ${Base}.xlsx`, sheet(false), { title }) },
+    { label: 'PDF', hint: 'Opens the print window – choose "Save as PDF"', run: () => listPdf(title, cols, rows, types, opts, Base) },
+    admin ? { label: 'Excel with working', hint: 'Totals and rates as live formulas, with a "How it is worked out" sheet', run: () => downloadXlsx(`OTMS ${Base} (working).xlsx`, sheet(true), { title, howNotes: opts.notes || [] }) } : null,
+    admin ? { label: 'CSV', hint: 'Plain data for Tally or other systems', run: () => downloadCsvFile(`OTMS ${Base}`, [{ head: cols.map(label), rows: rows.map((r) => cols.map((c) => r[c])) }]) } : null,
+  ]);
+}
+
+/** A list as a printable table (PDF via the print window). */
+async function listPdf(title, cols, rows, types, opts, Base) {
+  const { printTable } = await import('./report.out.js');
+  const isNum = cols.map((c) => rows.length > 0 && rows.every((r) => r[c] === null || r[c] === undefined || r[c] === '' || typeof r[c] === 'number'));
+  const fmt = (v, i) => {
+    if (v === null || v === undefined || v === '') return '';
+    if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+    if (typeof v === 'number') return types[i] === 'money' ? `₹${v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : formatNumber(v);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return formatDate(String(v));
+    return String(v);
+  };
+  await printTable({
+    title: title.replace(/^OTMS – /, ''), file: `OTMS ${Base}`, landscape: cols.length > 6, compact: cols.length > 10,
+    info: [['Rows', formatNumber(rows.length)], ['Printed', formatDate(todayIst())]],
+    head: cols.map((c, i) => [label(c), isNum[i]]),
+    rows: rows.map((r) => cols.map((c, i) => fmt(r[c], i))),
+    total: opts.total ? opts.total.map((v, i) => fmt(v, i)) : null,
+    notes: opts.notes || [],
+  });
 }
 const MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "fleet-mis-2026-12-01-to-2026-12-27" → "fleet mis 01-Dec-2026 to 27-Dec-2026" (file names and titles). */

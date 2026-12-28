@@ -684,3 +684,11 @@ sheets (cleaning, food) list the month's bill approvals under the table. Prints 
   vehicle or a deleted vehicle are left out of those reports. Daily entry lists, payment sheets and monthly bills keep every vehicle.
 - Printed sign-off (payment sheets, PDFs, Excel sign-off lines) shows designations only: Fleet Manager, Senior Admin Manager,
   Head – Factory & WH.
+
+## 28 Dec 2026 – Downloads by role (no sheet change)
+- Lists (trips, fuel, FASTag, maintenance, food, cleaning, overtime, masters) and bills: one **Export** button → Excel or PDF
+  for everyone; **Excel with working** and **CSV** for Admin, C&B Admin and Super Admin.
+- Report tabs: Download Excel, PDF, PPT; admins also Excel with working (live SUM / ratio formulas, recalculated on open,
+  plus a "How it is worked out" sheet) and CSV (UTF-8, plain numbers).
+- Admin › Audit log: Export (Super Admin only). Backups stay in Admin › Storage.
+- User guides: approver names replaced by designations.

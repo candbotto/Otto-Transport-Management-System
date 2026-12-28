@@ -304,7 +304,7 @@ export async function render(outlet) {
   }
 
   const printPayment = () => printOvertimePayment(state.from, state.to);
-  const exportBtn = h('button', { class: 'btn' }, 'Export Excel');
+  const exportBtn = h('button', { class: 'btn' }, 'Export');
   exportBtn.addEventListener('click', () => exportCsv(exportBtn));
   mount(outlet,
     h('header', { class: 'filter-bar' }, filterBar(filters, setRange)),

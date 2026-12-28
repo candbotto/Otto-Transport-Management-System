@@ -129,9 +129,72 @@ function sheetName(name, used) {
   used.add(n.toLowerCase());
   return n;
 }
+/**
+ * "Excel with working" (28 Dec 2026): finds how the figures on a sheet are made and writes them as live formulas, so a
+ * reader can check any number in Excel. Per row: a column that is the sum of the columns just before it
+ * (Total = Fuel + Maintenance + …) or one column divided by another (Cost per KM = Total ÷ KM). Total row: SUM of the
+ * column, or the same division on the totals. A formula is used only when it gives the figure already shown on every
+ * row (so nothing changes); the shown value is kept as the cached value. `explain` collects the lines for the
+ * "How it is worked out" sheet.
+ */
+const near = (a, b, kind) => Math.abs(a - b) <= (kind === 'pct' ? 0.0006 : 0.011) + Math.abs(b) * 1e-9;
+function addWorking(body, tot, head, firstRow, explain) {
+  const cols = head.length;
+  const lastRow = firstRow + body.length - 1;
+  const num = (r, c) => { const x = body[r][c]; return x && x.t === 'n' && x.kind !== 'date' ? x.v : null; };
+  const numeric = [];
+  for (let c = 0; c < cols; c += 1) {
+    let n = 0; let other = 0;
+    for (let r = 0; r < body.length; r += 1) { const x = body[r][c]; if (!x) continue; if (x.t === 'n' && x.kind !== 'date') n += 1; else if (x.v !== '—') other += 1; }
+    if (n >= 2 && !other && !/^s\.?\s?no/i.test(String(head[c] || ''))) numeric.push(c);
+  }
+  const L = (c) => colName(c);
+  const name = (c) => String(head[c] || L(c)).replace(/\s+/g, ' ').trim();
+  const done = new Set();
+  const sample = body.length > 400 ? 400 : body.length;
+  const fits = (c, f) => { let hits = 0; for (let r = 0; r < body.length; r += 1) { const want = num(r, c); const got = f(r); if (got === null) { if (want !== null && want !== 0) return false; continue; } if (want === null) { if (Math.abs(got) > 0.011) return false; continue; } if (!near(got, want, body[r][c].kind)) return false; hits += 1; if (r === sample && hits < 3) return false; } return hits >= 3; };
+  for (const c of numeric) {
+    // Sum of 2–8 columns right before it.
+    const before = numeric.filter((x) => x < c);
+    let made = false;
+    for (let len = Math.min(8, before.length); len >= 2 && !made; len -= 1) {
+      const run = before.slice(before.length - len);
+      if (run[run.length - 1] - run[0] !== len - 1 || run[run.length - 1] !== c - 1) continue;
+      if (!fits(c, (r) => run.reduce((s2, x) => s2 + (num(r, x) || 0), 0))) continue;
+      body.forEach((row, r) => { if (row[c]) row[c] = { ...row[c], f: `SUM(${L(run[0])}${firstRow + r}:${L(run[run.length - 1])}${firstRow + r})` }; });
+      if (tot && tot[c] && tot[c].t === 'n') tot[c] = { ...tot[c], f: `SUM(${L(run[0])}${lastRow + 1}:${L(run[run.length - 1])}${lastRow + 1})` };
+      explain.push([name(c), `${run.map(name).join(' + ')}`]); done.add(c); made = true;
+    }
+    if (made) continue;
+    // One column divided by another (× 100 is not needed: percentages are stored as fractions).
+    for (const a of numeric) {
+      if (made || a === c) continue;
+      for (const b of numeric) {
+        if (b === c || b === a) continue;
+        if (!fits(c, (r) => { const x = num(r, a); const y = num(r, b); return x === null || !y ? null : x / y; })) continue;
+        body.forEach((row, r) => { if (row[c]) row[c] = { ...row[c], f: `IFERROR(${L(a)}${firstRow + r}/${L(b)}${firstRow + r},"")` }; });
+        if (tot && tot[c] && tot[c].t === 'n' && tot[a] && tot[a].t === 'n' && tot[b] && tot[b].t === 'n' && tot[b].v && near(tot[a].v / tot[b].v, tot[c].v, tot[c].kind)) {
+          tot[c] = { ...tot[c], f: `IFERROR(${L(a)}${lastRow + 1}/${L(b)}${lastRow + 1},"")` };
+        }
+        explain.push([name(c), `${name(a)} ÷ ${name(b)}`]); done.add(c); made = true; break;
+      }
+    }
+  }
+  // Total row: SUM of the column where the shown total is the sum.
+  if (tot && body.length) {
+    for (const c of numeric) {
+      if (!tot[c] || tot[c].t !== 'n' || tot[c].f) continue;
+      let sum = 0; for (let r = 0; r < body.length; r += 1) sum += num(r, c) || 0;
+      if (!near(sum, tot[c].v, tot[c].kind)) continue;
+      tot[c] = { ...tot[c], f: `SUM(${L(c)}${firstRow}:${L(c)}${lastRow})` };
+      if (!done.has(c)) explain.push([`${name(c)} (total)`, `SUM of the ${name(c)} column`]);
+    }
+  }
+}
+
 const shown = (c) => (!c ? '' : c.kind === 'money' ? `₹${c.v.toFixed(2)}` : c.kind === 'date' ? '28-Dec-2026' : c.kind === 'pct' ? `${(c.v * 100).toFixed(1)}%` : String(c.v));
 
-function sheetXml({ title = '', meta = [], head = [], rows = [], total = null, notes = [], types = [] }) {
+function sheetXml({ title = '', meta = [], head = [], rows = [], total = null, notes = [], types = [], working = false }, explain = []) {
   const cols = Math.max(head.length, ...rows.map((r) => r.length), 1);
   const typeOf = (i) => types[i] || (textHead(head[i]) ? 'text' : moneyHead(head[i]) ? 'money' : 'auto');
   const widths = Array.from({ length: cols }, (_, i) => Math.min(60, Math.max(8, String(head[i] || '').length + 2)));
@@ -142,6 +205,7 @@ function sheetXml({ title = '', meta = [], head = [], rows = [], total = null, n
       if (!c) return '';
       const ref = `${colName(i)}${r}`;
       const s = typeof style === 'function' ? style(c, i) : style;
+      if (c.f) return `<c r="${ref}" s="${s}"><f>${esc(c.f)}</f>${c.t === 'n' ? `<v>${c.v}</v>` : ''}</c>`;
       if (c.t === 'n') return `<c r="${ref}" s="${s}"><v>${c.v}</v></c>`;
       return `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${esc(c.v)}</t></is></c>`;
     }).join('');
@@ -152,16 +216,15 @@ function sheetXml({ title = '', meta = [], head = [], rows = [], total = null, n
   if (title || meta.length) put([], 0);
   const headRow = r + 1;
   put(head.map((h) => ({ t: 's', v: String(h ?? '') })), S.head);
-  for (const row of rows) {
-    const cs = Array.from({ length: cols }, (_, i) => cell(row[i], typeOf(i)));
+  const body = rows.map((row) => Array.from({ length: cols }, (_, i) => cell(row[i], typeOf(i))));
+  const tot = total ? Array.from({ length: cols }, (_, i) => cell(total[i], typeOf(i)) || { t: 's', v: '' }) : null;
+  if (working) addWorking(body, tot, head, headRow + 1, explain);
+  for (const cs of body) {
     cs.forEach((c, i) => { if (c) widths[i] = Math.min(60, Math.max(widths[i], shown(c).length + 2)); });
     put(cs, (c) => (c.t === 'n' ? BODY[c.kind] || BODY.num : BODY.s));
   }
   const lastData = r;
-  if (total) {
-    const cs = Array.from({ length: cols }, (_, i) => cell(total[i], typeOf(i)) || { t: 's', v: '' });
-    put(cs, (c) => (c.t === 'n' ? TOTAL[c.kind] || TOTAL.num : TOTAL.s));
-  }
+  if (tot) put(tot, (c) => (c.t === 'n' ? TOTAL[c.kind] || TOTAL.num : TOTAL.s));
   if (notes.length) { put([], 0); for (const n of notes) put([{ t: 's', v: n }], S.note); }
   const colsXml = `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>`;
   const pane = `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${headRow}" topLeftCell="A${headRow + 1}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A${headRow + 1}" sqref="A${headRow + 1}"/></sheetView></sheetViews>`;
@@ -170,26 +233,36 @@ function sheetXml({ title = '', meta = [], head = [], rows = [], total = null, n
 }
 
 /** The .xlsx file as a Blob. sheets: [{ name, title, meta, head, rows, total, notes, types }] */
-export function buildXlsx(sheets, { title = 'OTMS' } = {}) {
+export function buildXlsx(sheets, opts = {}) {
+  const { title = 'OTMS' } = opts;
   const used = new Set();
   const list = (sheets.length ? sheets : [{ name: 'Sheet1', head: [], rows: [] }]).map((s) => ({ ...s, name: sheetName(s.name || s.title, used) }));
+  // Excel with working: work out the formulas first, then add the "How it is worked out" sheet at the end.
+  const xmls = list.map((s) => { const explain = []; const xml = sheetXml(s, explain); return { xml, explain }; });
+  if (list.some((s) => s.working)) {
+    const rows = [];
+    list.forEach((s, i) => xmls[i].explain.forEach(([col, how]) => rows.push([s.name, col, how])));
+    const how = { name: sheetName('How it is worked out', used), title: `${title} – how it is worked out`, meta: ['Every formula in this file, sheet by sheet. Change a number and the totals follow.'],
+      head: ['Sheet', 'Column', 'Worked out as'], rows: rows.length ? rows : [['—', '—', 'No formulas – the figures are counts or come straight from the sheet.']], notes: opts.howNotes || [], types: ['text', 'text', 'text'] };
+    list.push(how); xmls.push({ xml: sheetXml(how), explain: [] });
+  }
   const files = [];
   files.push(['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${list.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>`]);
   files.push(['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>']);
   const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   files.push(['docProps/core.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(title)}</dc:title><dc:creator>OTMS – Otto Clothing Pvt Ltd</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created></cp:coreProperties>`]);
   files.push(['docProps/app.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>OTMS</Application><Company>Otto Clothing Pvt Ltd</Company></Properties>']);
-  files.push(['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${list.map((s, i) => `<sheet name="${esc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`]);
+  files.push(['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${list.map((s, i) => `<sheet name="${esc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`]);
   files.push(['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${list.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`]);
   files.push(['xl/styles.xml', STYLES]);
-  list.forEach((s, i) => files.push([`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s)]));
+  list.forEach((s, i) => files.push([`xl/worksheets/sheet${i + 1}.xml`, xmls[i].xml]));
   return zip(files);
 }
 
 /** Saves the workbook as `fileName` (".xlsx" is added when missing). */
 export function downloadXlsx(fileName, sheets, opts = {}) {
   const name = /\.xlsx$/i.test(fileName) ? fileName : `${String(fileName).replace(/\.(csv|xls)$/i, '')}.xlsx`;
-  const blob = buildXlsx(sheets, { title: opts.title || name.replace(/\.xlsx$/i, '') });
+  const blob = buildXlsx(sheets, { ...opts, title: opts.title || name.replace(/\.xlsx$/i, '') });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click();

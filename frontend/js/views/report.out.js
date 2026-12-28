@@ -3,6 +3,7 @@ import { auth } from '../core/auth.js';
 import { api } from '../core/api.js';
 import { toast, niceName } from './expense.parts.js';
 import { downloadXlsx } from '../core/xlsx.js';
+import { isAdminRole, downloadCsvFile } from '../core/export.js';
 
 /**
  * Report output shared by every report tab:
@@ -255,5 +256,24 @@ export function reportButtons(getRoot, info) {
       await downloadReportDeck(root, { title: i.title, period: i.period || '', file: `OTMS ${niceName(i.file || i.title)}`, preparedBy: (auth.user || {}).displayName || '' });
     } catch (err) { toast(err.message || 'Could not make the slides', 'error'); } finally { ppt.disabled = false; }
   });
-  return [csv, pdf, ppt];
+  if (!isAdminRole()) return [csv, pdf, ppt];
+  // 28 Dec 2026 (admins): Excel with live formulas and a "How it is worked out" sheet; CSV for other systems.
+  const work = h('button', { class: 'btn', type: 'button', title: 'Totals and rates as live formulas, plus a sheet that explains every figure' }, 'Excel with working');
+  work.addEventListener('click', () => {
+    const root = getRoot();
+    const i = info();
+    if (!root || !root.querySelector('table')) { toast('Nothing to download yet', 'warn'); return; }
+    const how = [...root.querySelectorAll('.note, .scope-note')].map((el) => cellText(el)).filter(Boolean);
+    signoffNotes(i.bill).then((notes) => downloadXlsx(`OTMS ${niceName(i.file || i.title)} (working).xlsx`.replace(/[\\/:*?"<>|]+/g, ' '),
+      tablesToSheets(root, `OTMS – ${i.title}`, i.period ? `Period: ${i.period}` : '', notes).map((sh) => ({ ...sh, working: true })), { title: i.title, howNotes: how }));
+  });
+  const csvBtn = h('button', { class: 'btn', type: 'button', title: 'Every table as plain data (CSV) for Tally or other systems' }, 'CSV');
+  csvBtn.addEventListener('click', () => {
+    const root = getRoot();
+    const i = info();
+    if (!root || !root.querySelector('table')) { toast('Nothing to download yet', 'warn'); return; }
+    const sheets = tablesToSheets(root, `OTMS – ${i.title}`, '', []).filter((sh) => sh.name !== 'Summary');
+    downloadCsvFile(`OTMS ${niceName(i.file || i.title)}`, sheets.map((sh) => ({ heading: sh.name, head: sh.head, rows: sh.total ? [...sh.rows, sh.total] : sh.rows })));
+  });
+  return [csv, work, pdf, ppt, csvBtn];
 }

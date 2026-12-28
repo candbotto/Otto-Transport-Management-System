@@ -1,7 +1,8 @@
 import { h, mount, clear, formatDateTime, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { dialog } from '../core/dialog.js';
-import { pager, toast, filterBar, monthStart } from './expense.parts.js';
+import { pager, toast, filterBar, monthStart, downloadCsv } from './expense.parts.js';
+import { auth } from '../core/auth.js';
 
 const PILL = {
   CREATE: 'good', UPDATE: 'warn', DELETE: 'bad', IMPORT: 'muted', UPDATE_MANY: 'warn',
@@ -78,6 +79,19 @@ export async function render(outlet) {
     pager(pagerBox, { page: res.page, pages: res.pages, total: res.total, noun: 'entries', go: (p) => { state.page = p; load(); } });
   }
 
+  // 28 Dec 2026 (Super Admin): every audit entry matching the filters.
+  async function exportAll(e) {
+    const btn = e.currentTarget; btn.disabled = true;
+    try {
+      const res = await api.get(`/api/v1/audit?${qs()}&export=1&page=1&pageSize=50000`, { full: true });
+      const rows = res.data.map((r) => ({
+        When: formatDateTime(r.Timestamp), User: r.User_Name, Action: WORD[r.Action] || r.Action, Module: r.Entity_Label, Record: r.Record_ID,
+        Changes: r.changes.map((c) => `${c.field.replace(/_/g, ' ')}: ${r.Action === 'UPDATE' ? `${show(c.before)} → ` : ''}${show(c.after)}`).join('; ') + (r.more ? ` … and ${r.more} more` : ''),
+      }));
+      downloadCsv(`otms-audit-log-${state.from || 'start'}-to-${state.to || todayIst()}`, ['When', 'User', 'Action', 'Module', 'Record', 'Changes'], rows);
+    } catch (err) { toast(err.message, 'bad'); } finally { btn.disabled = false; }
+  }
+
   async function details(id) {
     try {
       const r = await api.get(`/api/v1/audit/${encodeURIComponent(id)}`);
@@ -97,7 +111,8 @@ export async function render(outlet) {
 
   mount(outlet,
     h('header', { class: 'filter-bar' }, filterBar(filters, setRange)),
-    h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Audit log', h('small', {}, ' newest first · read only'))),
+    h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Audit log', h('small', {}, ' newest first · read only')),
+      (auth.user || {}).role === 'SUPER_ADMIN' ? h('button', { class: 'btn', type: 'button', title: 'Every entry matching the filters – Excel, PDF or CSV', onclick: exportAll }, 'Export') : null),
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['When', 'User', 'Action', 'Module / record', 'What changed', ''].map((x) => h('th', {}, x)))),

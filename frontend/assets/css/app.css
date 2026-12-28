@@ -852,3 +852,12 @@ select.dp-bus-sel { min-width: 140px; padding: 4px 6px; font: inherit; font-size
   body #shell #nav .nav-btn.active, body #shell #nav .nav-btn.active:hover { background: var(--brand); color: var(--ink); font-weight: 700; box-shadow: none; }
   body #shell #nav .nav-section { color: #d4e0f0; }
 }
+
+/* 28 Dec 2026 – "Export" choice: Excel / PDF (everyone), Excel with working / CSV (admins) */
+.export-modal { max-width: 440px; width: calc(100% - 32px); }
+.export-list { display: grid; gap: 8px; margin: 10px 0 4px; }
+.export-option { display: grid; gap: 2px; text-align: left; font: inherit; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; color: var(--ink); }
+.export-option b { font-size: 14px; }
+.export-option span { font-size: 12px; color: var(--muted); }
+.export-option:hover, .export-option:focus-visible { border-color: var(--brand); background: var(--brand-soft); }
+.scope-note { color: var(--muted); }

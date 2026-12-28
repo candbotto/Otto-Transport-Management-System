@@ -3,13 +3,13 @@ import { h, mount, clear, formatDate, formatDateTime, formatNumber, todayIst } f
 import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { dialog } from '../core/dialog.js';
-import { money, toast, tiles } from './expense.parts.js';
-import { printTable } from './report.out.js';
+import { money, toast, tiles, downloadCsv } from './expense.parts.js';
+import { printTable, signoffNotes } from './report.out.js';
 
 /**
  * Monthly bills (27 Dec 2026) – one bill per data entry module per month.
  *   Data entry: sees each month's status and sends the bill for approval.
- *   Mr. Vaseem (Manager – Fleet) → Mr. Guhanathan (Sr. Manager – Admin) → Factory Head (final): each approves at
+ *   Fleet Manager → Senior Admin Manager → Head – Factory & WH (final): each approves at
  *   their level; after the second manager the bill goes to the Factory Head by itself.
  *   Admin / Super Admin: see all three decisions, and can approve or send back at any level (override).
  * Amounts are shown only to approvers and admins (no costs for data entry).
@@ -119,6 +119,7 @@ export async function render(outlet) {
     const buttons = [
       h('button', { class: 'btn', onclick: () => load() }, '← All bills'),
       h('button', { class: 'btn', onclick: () => printBill(b) }, 'Print bill'),
+      h('button', { class: 'btn', title: 'The bill as Excel (with the approval lines)', onclick: () => exportBill(b) }, 'Export'),
       b.canSend ? h('button', { class: 'btn primary', disabled: b.blocked || Boolean(b.docs && b.docs.missing.length), title: b.blocked ? 'Fix the “Must fix” items first' : b.docs && b.docs.missing.length ? 'Some entries have no documents yet' : '', onclick: () => send(b) }, b.stage === 'Rejected' ? 'Send again for approval' : 'Send for approval') : null,
       b.canDecide ? h('button', { class: 'btn', onclick: () => decide(b, 'reject') }, 'Send back') : null,
       b.canDecide ? h('button', { class: 'btn primary', disabled: b.blocked, onclick: () => decide(b, 'approve') }, b.override ? `Approve for level ${b.waitingLevel} (override)` : b.waitingLevel === 3 ? 'Final approval' : 'Approve') : null,
@@ -180,6 +181,17 @@ export async function render(outlet) {
         return true;
       } catch (err) { setError(err.message); return false; }
     }, { approve: 'Approve', reject: 'Send back', reopen: 'Reopen' }[action]);
+  }
+
+  // 28 Dec 2026: the bill as Excel / PDF for approvers and data entry (approval lines underneath).
+  async function exportBill(b) {
+    const showAmt = b.breakdown.some((g) => g.amount !== undefined);
+    const groupLabel = ['food', 'cleaning', 'overtime', 'duties'].includes(b.module) ? 'Driver' : 'Vehicle';
+    const count = b.module === 'cleaning' ? 'Days_checked' : 'Entries';
+    const rows = b.breakdown.map((g) => ({ [groupLabel]: g.name, [count]: g.entries, ...(showAmt ? { Amount: g.amount } : {}) }));
+    const notes = await signoffNotes({ module: b.module, month: b.month }).catch(() => []);
+    downloadCsv(`otms-${b.label}-bill-${b.month}`, [groupLabel, count, ...(showAmt ? ['Amount'] : [])], rows,
+      { title: `OTMS – ${b.label} monthly bill · ${monthName(b.month)}`, total: ['Total', b.entries || 0, ...(showAmt ? [b.amount] : [])], notes: [`Status: ${b.stageText}`, ...notes] });
   }
 
   async function printBill(b) {
