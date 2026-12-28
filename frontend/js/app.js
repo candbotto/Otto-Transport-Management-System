@@ -124,6 +124,18 @@ window.addEventListener('otms:approvals-changed', () => refreshBell(true));
 // Every 2 minutes while OTMS is open and visible.
 setInterval(() => { if (!document.hidden && !shell.classList.contains('hidden')) refreshBell(true); }, 2 * 60 * 1000);
 
+/** "Install as app" in the user menu when the browser offers it (Chrome / Edge on Android and computers). */
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; $('btn-install').hidden = false; });
+window.addEventListener('appinstalled', () => { installPrompt = null; $('btn-install').hidden = true; toast('OTMS is installed – open it from your home screen or apps'); });
+$('btn-install').addEventListener('click', async () => {
+  setUserMenu(false);
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice.catch(() => null);
+  installPrompt = null; $('btn-install').hidden = true;
+});
+
 function setActive({ name, title }) {
   $('page-title').textContent = title;
   document.title = `${title} · OTMS`;

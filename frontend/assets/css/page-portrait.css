@@ -1,2 +1,8 @@
 /* Loaded only while printing a portrait sheet (inline styles are blocked by the page security policy). */
 @page { size: A4 portrait; margin: 10mm; }
+
+/* Page numbers and a small footer on every printed page (27 Dec 2026; Chrome / Edge draw these in the margin). */
+@page {
+  @bottom-left { content: "OTMS · Otto Clothing Pvt Ltd"; font: 8pt Cambria, Georgia, serif; color: #5f6b7a; }
+  @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8pt Cambria, Georgia, serif; color: #5f6b7a; }
+}

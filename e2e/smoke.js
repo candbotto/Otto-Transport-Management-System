@@ -59,6 +59,19 @@ async function visit(page, errors, who, route) {
     await ctx.close();
   }
 
+  console.log('downloads: Excel and 2-slide PowerPoint of a report tab:');
+  {
+    const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1366, height: 900 } });
+    const page = await ctx.newPage();
+    await page.goto(SITE); await page.fill('input[autocomplete="username"], input[name="username"]', 'ad'); await page.fill('input[type="password"]', PASSWORD); await page.click('button:has-text("Sign in")'); await page.waitForSelector('.tiles');
+    await page.goto(`${SITE}#/reports/fuel`); await page.waitForTimeout(1500);
+    for (const label of ['Download Excel', 'PPT (2 slides)']) {
+      const dl = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.locator(`button:has-text("${label}")`).first().click()]).then(([d]) => d).catch(() => null);
+      if (!dl) fail('ad', `reports/fuel ${label}`, 'no file downloaded'); else console.log(`  ✓ ${label}: ${dl.suggestedFilename()}`);
+    }
+    await ctx.close();
+  }
+
   console.log('phone (390 px):');
   {
     const { ctx, page, errors } = await signIn(browser, 'ad', { width: 390, height: 844 }, true);

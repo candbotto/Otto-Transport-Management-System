@@ -246,5 +246,17 @@ export function reportButtons(getRoot, info) {
     signoffNotes(i.bill).then((notes) => downloadXlsx(`OTMS ${niceName(i.file || i.title)}.xlsx`.replace(/[\\/:*?"<>|]+/g, ' '),
       tablesToSheets(root, `OTMS – ${i.title}`, i.period ? `Period: ${i.period}` : '', notes), { title: i.title }));
   });
-  return [csv, pdf];
+  // 27 Dec 2026: a two-slide PowerPoint of the tab (summary + chart, detail table).
+  const ppt = h('button', { class: 'btn', type: 'button', title: 'Two slides: the headline figures with a chart, and the table' }, 'PPT (2 slides)');
+  ppt.addEventListener('click', async () => {
+    const root = getRoot();
+    const i = info();
+    if (!root || !root.querySelector('table, .tile')) { toast('Nothing to put on slides yet', 'warn'); return; }
+    ppt.disabled = true;
+    try {
+      const { downloadReportDeck } = await import('./report.deck.js');
+      await downloadReportDeck(root, { title: i.title, period: i.period || '', file: `OTMS ${niceName(i.file || i.title)}`, preparedBy: (auth.user || {}).displayName || '' });
+    } catch (err) { toast(err.message || 'Could not make the slides', 'error'); } finally { ppt.disabled = false; }
+  });
+  return [csv, pdf, ppt];
 }

@@ -306,7 +306,10 @@ table.kv td.tone-good { color: var(--good); font-weight: 700; } table.kv td.tone
   .print-sheet h2 { font-size: 13px; margin: 10px 0 4px; break-after: avoid; }
   .print-sheet tr { break-inside: avoid; }
   .print-sheet .masthead { display: grid; }
-  @page { margin: 12mm; }
+  @page { margin: 12mm;
+    @bottom-left { content: "OTMS · Otto Clothing Pvt Ltd"; font: 8pt Cambria, Georgia, serif; color: #5f6b7a; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8pt Cambria, Georgia, serif; color: #5f6b7a; }
+  }
 }
 @media print { .print-sheet .tbl-tools { display: flex !important; } }
 /* Maintenance form: total bill amount, highest-KM note; "+ Add new" in searchable boxes */
