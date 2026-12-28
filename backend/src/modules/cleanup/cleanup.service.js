@@ -212,9 +212,25 @@ function createCleanupService({ db }) {
       if ('Route_Name' in r && !collapse(r.Route_Name) && t.Route_Name) out.Route_Name = t.Route_Name;
       return Object.keys(out).length ? out : null;
     } },
+    // 28 Dec 2026 (owner): fuel entries with no driver at all – the driver of that vehicle's trip that day (names & IDs).
+    { key: 'fuel-driver', tab: 'fuel', fuelAllowed: true, label: 'Fuel – driver from that vehicle\'s trip that day (only entries with no driver; names & IDs)', patch: (r, m, x) => {
+      if (collapse(r.Driver_Name) || collapse(r.Driver_ID)) return null;
+      const d = x.driverOfVehicle(r.Vehicle_ID, r.Vehicle_No, anyDate(r.Transaction_Date));
+      return d ? { Driver_ID: d.Driver_ID, Driver_Name: d.Driver_Name } : null;
+    } },
+    // 28 Dec 2026 (owner): old trips with a two-digit year (6/8/22) → 06-08-2022, so reports and the archive read them.
+    { key: 'trip-dates', tab: 'trips', dateFix: true, label: 'Trips – old dates with a two-digit year (6/8/22 → 06-08-2022)', patch: (r) => {
+      const mm = /^(\d{1,2})\/(\d{1,2})\/(\d{2})$/.exec(collapse(r.Trip_Date));
+      if (!mm) return null;
+      const [d, mo, y] = [Number(mm[1]), Number(mm[2]), 2000 + Number(mm[3])];
+      const dt = new Date(Date.UTC(y, mo - 1, d));
+      if (dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+      return { Trip_Date: `${String(d).padStart(2, '0')}-${String(mo).padStart(2, '0')}-${y}` };
+    } },
   ];
   const fillTabs = (f) => (f.tab === '*driver' ? TABS.filter((t) => t.driver) : f.tab === '*vehicle' || f.tab === '*route' ? TABS : TABS.filter((t) => t.key === f.tab));
 
+  let masterOf = null; // Driver_ID → driver row, set before each fill / scan
   async function fillExtra() {
     const trips = (await rowsOf(TABS[0])) || [];
     const byId = new Map(); const byName = new Map();
@@ -223,7 +239,26 @@ function createCleanupService({ db }) {
       if (collapse(t.Driver_ID)) byId.set(`${String(t.Driver_ID).trim().toUpperCase()}|${d}`, t);
       if (collapse(t.Driver_Name)) byName.set(`${signature(t.Driver_Name)}|${d}`, t);
     }
-    return { tripOf: (id, name, d) => (id && byId.get(`${String(id).trim().toUpperCase()}|${d}`)) || (name && byName.get(`${signature(name)}|${d}`)) || null };
+    // vehicle + date → the one driver of that vehicle's trips that day (null when none or more than one)
+    const byVehicle = new Map();
+    for (const t of trips) {
+      const d = anyDate(t.Trip_Date);
+      const did = String(t.Driver_ID || '').trim().toUpperCase();
+      if (!d || !did) continue;
+      for (const k of [String(t.Vehicle_ID || '').trim().toUpperCase(), plate(t.Vehicle_No)].filter(Boolean)) {
+        const key = `${k}|${d}`;
+        if (!byVehicle.has(key)) byVehicle.set(key, new Set());
+        byVehicle.get(key).add(did);
+      }
+    }
+    return {
+      tripOf: (id, name, d) => (id && byId.get(`${String(id).trim().toUpperCase()}|${d}`)) || (name && byName.get(`${signature(name)}|${d}`)) || null,
+      driverOfVehicle: (vid, vno, d, m) => {
+        const set = byVehicle.get(`${String(vid || '').trim().toUpperCase()}|${d}`) || byVehicle.get(`${plate(vno)}|${d}`);
+        if (!set || set.size !== 1) return null;
+        return masterOf ? masterOf.get([...set][0]) || null : null;
+      },
+    };
   }
 
   return {
@@ -237,6 +272,7 @@ function createCleanupService({ db }) {
         .sort((a, b) => a.kind.localeCompare(b.kind) || rank(b) - rank(a) || b.rows - a.rows);
       const count = (f) => data.filter(f).reduce((s, g) => s + g.rows - g.kept, 0);
       // gaps the masters can fill
+      masterOf = m.driverById;
       const x = await fillExtra();
       const fills = [];
       for (const f of FILLS) {
@@ -244,7 +280,7 @@ function createCleanupService({ db }) {
         for (const t of fillTabs(f)) {
           const rows = await rowsOf(t);
           if (!rows) continue;
-          for (const r of rows) if (f.patch(r, m, x)) { if (t.fuel && !includeFuel) kept += 1; else n += 1; }
+          for (const r of rows) if (f.patch(r, m, x)) { if (t.fuel && !includeFuel && !f.fuelAllowed) kept += 1; else n += 1; }
         }
         if (n || kept) fills.push({ key: f.key, label: f.label, rows: n, kept });
       }
@@ -306,11 +342,12 @@ function createCleanupService({ db }) {
       if (!f) throw new ValidationError('Unknown fill', { fields: { key: 'unknown' } });
       const includeFuel = body.includeFuel === true;
       const m = await masters();
+      masterOf = m.driverById;
       const x = await fillExtra();
       const result = { linked: 0, kept: 0, tabs: {} };
       for (const t of fillTabs(f)) {
-        if (t.fuel && !includeFuel) continue;
-        const r = await this._patchTab(t, ctx, (row) => f.patch(row, m, x), `Data clean-up: ${f.label}`);
+        if (t.fuel && !includeFuel && !f.fuelAllowed) continue;
+        const r = await this._patchTab(t, ctx, (row) => f.patch(row, m, x), `Data clean-up: ${f.label}`, { dateFix: f.dateFix });
         if (r) { result.tabs[t.label] = r; result.linked += r.linked; result.kept += r.kept; }
       }
       return result;
@@ -327,7 +364,7 @@ function createCleanupService({ db }) {
     },
 
     /** One bulk write per tab; rows in a locked month / bill in approval are skipped and counted. */
-    async _patchTab(t, ctx, patchOf, reason) {
+    async _patchTab(t, ctx, patchOf, reason, { dateFix = false } = {}) {
       const repo = db.repo(t.key);
       const open = openCheck(repo);
       let kept = 0;
@@ -338,7 +375,8 @@ function createCleanupService({ db }) {
           for (const row of rows) {
             const patch = patchOf(row);
             if (!patch) continue;
-            if (!(await open(row[repo.def.dateColumn]))) { kept += 1; continue; }
+            // a date fix is checked against the corrected date (the old one cannot be read)
+            if (!(await open(dateFix && patch[repo.def.dateColumn] ? patch[repo.def.dateColumn] : row[repo.def.dateColumn]))) { kept += 1; continue; }
             patches.set(String(row[repo.def.idColumn]).trim(), patch);
           }
           return patches;

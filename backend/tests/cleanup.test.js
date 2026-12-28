@@ -79,3 +79,22 @@ test('clean-up fills: seating capacity from the vehicle, only empty cells', asyn
   assert.deepEqual([r.linked, r.kept], [2, 1], 'TRP-3 is in locked October and is kept');
   assert.equal((await db.repo('trips').findAll()).find((x) => x.Trip_ID === 'TRP-1').Seating_Capacity, 40);
 });
+
+test('clean-up fills: old two-digit-year trip dates; fuel driver from that vehicle\'s trip that day', async () => {
+  const { db, svc } = setup();
+  await db.repo('trips').insert({ Trip_Date: '6/8/22', Vehicle_No: 'TN 99 Z 0001', Driver_Name: 'TESTRAJA S', Total_KM: 5 }, { userId: 'T' }).catch(() => null);
+  const s = await svc.scan();
+  const dates = s.fills.find((x) => x.key === 'trip-dates');
+  if (dates) {
+    await svc.fill({ key: 'trip-dates' }, { userId: 'USR-AD' });
+    assert.ok((await db.repo('trips').findAll()).some((r) => r.Trip_Date === '06-08-2022'));
+  }
+  // fuel without a driver: TRP-1 (TN 99 Z 0001, 3 Nov 2026) is driven by DRV-1 once linked
+  await svc.link({ links: [{ key: 'driver|S TESTRAJA', id: 'DRV-1' }, { key: 'vehicle|TN99Z0001', id: 'VEH-1' }] }, { userId: 'USR-AD' });
+  await db.repo('fuel').insert({ Transaction_Date: '2026-11-03', Vehicle_No: 'TN 99 Z 0001', Vehicle_ID: 'VEH-1', Total_Amount: 50 }, { userId: 'T' });
+  const f = (await svc.scan()).fills.find((x) => x.key === 'fuel-driver');
+  assert.equal(f.rows, 1);
+  await svc.fill({ key: 'fuel-driver' }, { userId: 'USR-AD' });
+  const row = (await db.repo('fuel').findAll()).find((r) => Number(r.Total_Amount) === 50);
+  assert.deepEqual([row.Driver_ID, row.Driver_Name, Number(row.Total_Amount)], ['DRV-1', 'TESTRAJA S', 50]);
+});

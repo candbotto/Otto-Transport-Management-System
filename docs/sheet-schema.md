@@ -669,3 +669,5 @@ sheets (cleaning, food) list the month's bill approvals under the table. Prints 
 - "Fill from the masters": trips seating capacity from the vehicle; master spelling where the Driver ID is set;
   vehicle number from the ID; route / vendor IDs from names; food employee no; cleaning vehicle + route from the same
   driver's trip that day. Only empty cells. Locked months and bills in approval are skipped; all through the audit log.
+- 28 Dec 2026: two more fills in Data clean-up – Fuel driver from that vehicle's trip that day (only fuel entries with
+  no driver; names & IDs; the owner asked for it), and old trips dated with a two-digit year (6/8/22 → 06-08-2022).
