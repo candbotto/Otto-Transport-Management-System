@@ -19,6 +19,8 @@ export async function render(outlet) {
   const tileBox = h('div', { class: 'tiles' });
   const box = h('div');
   const fillBox = h('div');
+  const fuelBox = h('div');
+  const fuelState = { picks: new Map(), ticked: new Set() };
   const busy = h('div', { class: 'progress', hidden: true }, h('i'));
   let scan = null;
 
@@ -51,6 +53,9 @@ export async function render(outlet) {
       ]);
       draw();
       drawFills();
+      fuelState.ticked.clear();
+      for (const g of scan.fuelNoDriver || []) if (g.suggestion && !fuelState.picks.has(g.key)) fuelState.picks.set(g.key, g.suggestion.id);
+      drawFuel();
     } catch (err) {
       mount(box, h('div', { class: 'status error', role: 'alert' }, err.message || 'Could not load.'));
     } finally { busy.hidden = true; }
@@ -132,6 +137,63 @@ export async function render(outlet) {
         : h('p', { class: 'note' }, 'Nothing to fill from the masters.'));
   }
 
+  // Fuel entries with no driver (28 Dec 2026): one line per vehicle and month; nothing ticked until the Admin checks.
+  function drawFuel() {
+    const list = (scan && scan.fuelNoDriver) || [];
+    const fuelBtn = h('button', { class: 'btn primary', type: 'button', onclick: () => confirmFuel() }, 'Fill ticked');
+    const update = () => {
+      const sel = list.filter((g) => fuelState.ticked.has(g.key) && fuelState.picks.get(g.key));
+      fuelBtn.disabled = !sel.length;
+      fuelBtn.textContent = sel.length ? `Fill ticked (${formatNumber(sel.length)} lines · ${formatNumber(sel.reduce((a, g) => a + g.rows, 0))} entries)` : 'Fill ticked';
+    };
+    const rows = list.map((g) => {
+      const tick = h('input', { type: 'checkbox', 'aria-label': `Fill ${g.vehicle} ${g.month}`, disabled: !canLink || !fuelState.picks.get(g.key), checked: fuelState.ticked.has(g.key),
+        onchange: (e) => { if (e.target.checked) fuelState.ticked.add(g.key); else fuelState.ticked.delete(g.key); update(); } });
+      const pick = h('select', { 'aria-label': `Driver for ${g.vehicle} ${g.month}`, disabled: !canLink,
+        onchange: (e) => { if (e.target.value) { fuelState.picks.set(g.key, e.target.value); tick.disabled = false; } else { fuelState.picks.delete(g.key); fuelState.ticked.delete(g.key); tick.checked = false; tick.disabled = true; } update(); } },
+      h('option', { value: '' }, '— pick a driver —'),
+      scan.drivers.map((d) => h('option', { value: d.id, selected: fuelState.picks.get(g.key) === d.id }, `${d.name} (${d.id})${d.status === 'Inactive' ? ' – left' : ''}`)));
+      const [y, m] = g.month.split('-');
+      return h('tr', {},
+        h('td', { class: 'center' }, tick),
+        h('td', {}, new Date(Date.UTC(Number(y), Number(m) - 1, 1)).toLocaleString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' })),
+        h('td', {}, h('b', {}, g.vehicle), g.vehicleType ? h('div', { class: 's' }, g.vehicleType) : null),
+        h('td', { class: 'num' }, formatNumber(g.rows)),
+        h('td', {}, g.suggestion ? [h('span', { class: 'pill warn' }, 'Likely'), h('div', { class: 's' }, `${g.suggestion.name} – ${g.suggestion.share}`)] : h('span', { class: 's' }, 'No driver known for this vehicle – pick one')),
+        h('td', { class: 'pick' }, pick));
+    });
+    mount(fuelBox,
+      h('h2', { class: 'sec-title' }, 'Fuel entries without a driver', h('small', {}, 'Names and IDs only – amounts, litres and KM do not change')),
+      list.length ? [
+        h('p', { class: 'note' }, 'One line per vehicle and month. The suggestion is the driver with most of that vehicle\'s named entries (the same month, else any tab and month). Nothing is ticked: check, pick if needed, tick and press Fill ticked.'),
+        canLink ? h('div', { class: 'filters' }, fuelBtn) : null,
+        h('div', { class: 'tbl-wrap' }, h('table', { class: 'list-cards cleanup-table' },
+          h('thead', {}, h('tr', {}, h('th', {}, 'Fill'), h('th', {}, 'Month'), h('th', {}, 'Vehicle'), h('th', { class: 'num' }, 'Entries'), h('th', {}, 'Suggestion'), h('th', {}, 'Driver'))),
+          h('tbody', {}, rows)))]
+        : h('p', { class: 'note' }, 'Every fuel entry has a driver.'));
+    update();
+  }
+
+  function confirmFuel() {
+    const list = (scan && scan.fuelNoDriver) || [];
+    const sel = list.filter((g) => fuelState.ticked.has(g.key) && fuelState.picks.get(g.key));
+    if (!sel.length) return;
+    const nm = (id) => (scan.drivers.find((d) => d.id === id) || {}).name || id;
+    dialog('Fill the driver on fuel entries', h('div', {},
+      h('p', {}, `${formatNumber(sel.reduce((a, g) => a + g.rows, 0))} fuel entries get a driver (name and ID only).`),
+      h('ul', { class: 'cleanup-confirm' }, sel.slice(0, 15).map((g) => h('li', {}, `${g.vehicle} · ${g.month} (${g.rows}) → ${nm(fuelState.picks.get(g.key))}`)), sel.length > 15 ? h('li', {}, `… and ${sel.length - 15} more`) : null),
+      h('p', { class: 'note' }, 'Only entries with no driver are changed. Locked months are skipped.')),
+    async (fail) => {
+      try {
+        const r = await api.post('/api/v1/cleanup/fuel-drivers', { items: sel.map((g) => ({ key: g.key, id: fuelState.picks.get(g.key) })) });
+        toast(`Filled the driver on ${formatNumber(r.linked)} fuel entries${r.kept ? ` · ${formatNumber(r.kept)} kept as is (locked)` : ''}`);
+        for (const g of sel) fuelState.picks.delete(g.key);
+        await load(true);
+        return true;
+      } catch (err) { fail(err.message); return false; }
+    }, 'Fill');
+  }
+
   function confirmFill(f) {
     dialog('Fill from the masters', h('div', {}, h('p', {}, `${f.label}: ${formatNumber(f.rows)} entries.`),
       h('p', { class: 'note' }, 'Only empty cells are filled (driver names: the master spelling). Amounts, litres, KM and dates do not change. Locked months are skipped.')),
@@ -171,6 +233,6 @@ export async function render(outlet) {
       h('label', { class: 'tick-label' }, nameTick, ' Use the master spelling'),
       canLink ? linkBtn : null)),
     h('p', { class: 'note' }, 'Entries where the driver or vehicle was typed but is not linked to the master. Sure matches come ticked; tick Likely and Check spelling lines only after checking, or pick the right master. A driver who left can be added to the master as Inactive. Amounts, litres, KM and dates never change.'),
-    tileBox, busy, box, fillBox);
+    tileBox, busy, box, fillBox, fuelBox);
   await load();
 }

@@ -9,6 +9,7 @@ const { authorize } = require('../../middleware/authenticate');
  *   POST /link        { links: [{ key, id }], useMasterName, includeFuel } approved on screen   cleanup:manage
  *   POST /fill        { key, includeFuel } one kind of gap fill                                cleanup:manage
  *   POST /add-driver  { name, type } a driver who left → Driver Master as Inactive             cleanup:manage
+ *   POST /fuel-drivers { items: [{ key, id }] } driver for fuel entries that have none         cleanup:manage
  */
 function cleanupRoutes({ service }) {
   const r = express.Router();
@@ -16,6 +17,7 @@ function cleanupRoutes({ service }) {
   r.get('/', authorize('cleanup:read'), async (req, res) => { res.json(await service.scan(req.query || {})); });
   r.post('/link', authorize('cleanup:manage'), async (req, res) => { res.json({ data: await service.link(req.body || {}, ctx(req)) }); });
   r.post('/fill', authorize('cleanup:manage'), async (req, res) => { res.json({ data: await service.fill(req.body || {}, ctx(req)) }); });
+  r.post('/fuel-drivers', authorize('cleanup:manage'), async (req, res) => { res.json({ data: await service.fuelDrivers(req.body || {}, ctx(req)) }); });
   r.post('/add-driver', authorize('cleanup:manage'), async (req, res) => { res.json({ data: await service.addDriver(req.body || {}, ctx(req)) }); });
   return r;
 }

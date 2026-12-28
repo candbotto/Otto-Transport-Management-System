@@ -671,3 +671,8 @@ sheets (cleaning, food) list the month's bill approvals under the table. Prints 
   driver's trip that day. Only empty cells. Locked months and bills in approval are skipped; all through the audit log.
 - 28 Dec 2026: two more fills in Data clean-up – Fuel driver from that vehicle's trip that day (only fuel entries with
   no driver; names & IDs; the owner asked for it), and old trips dated with a two-digit year (6/8/22 → 06-08-2022).
+- 28 Dec 2026: Data clean-up › "Fuel entries without a driver": one line per vehicle and month with a Likely
+  suggestion (the driver with most of that vehicle's named fuel entries that month, else in any tab / month).
+  Nothing ticked; the Admin picks / ticks and presses "Fill ticked" (names & IDs only).
+- 28 Dec 2026: Trip_Transactions › Trip_Date column display format set to dd-mm-yyyy (43 old trips showed d/m/yy,
+  which OTMS could not read; the dates themselves were not changed).

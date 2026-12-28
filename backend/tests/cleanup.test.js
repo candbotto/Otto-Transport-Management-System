@@ -98,3 +98,21 @@ test('clean-up fills: old two-digit-year trip dates; fuel driver from that vehic
   const row = (await db.repo('fuel').findAll()).find((r) => Number(r.Total_Amount) === 50);
   assert.deepEqual([row.Driver_ID, row.Driver_Name, Number(row.Total_Amount)], ['DRV-1', 'TESTRAJA S', 50]);
 });
+
+test('clean-up: fuel entries with no driver – Likely suggestion per vehicle and month, filled only when approved', async () => {
+  const { db, svc } = setup();
+  await svc.link({ links: [{ key: 'vehicle|TN99Z0001', id: 'VEH-1' }], includeFuel: true }, { userId: 'USR-AD' });
+  await svc.link({ links: [{ key: 'driver|S TESTRAJA', id: 'DRV-1' }], includeFuel: true }, { userId: 'USR-AD' });
+  // FUL-1 (Nov 2025, TESTRAJA) is named; add two Nov 2025 fuel fills of the same vehicle with no driver
+  for (const amt of [60, 70]) await db.repo('fuel').insert({ Transaction_Date: '2025-11-10', Vehicle_ID: 'VEH-1', Vehicle_No: 'TN 99 Z 0001', Total_Amount: amt }, { userId: 'T' });
+  const g = (await svc.scan()).fuelNoDriver.find((x) => x.month === '2025-11');
+  assert.equal(g.rows, 2);
+  assert.equal(g.suggestion.id, 'DRV-1');
+  assert.match(g.suggestion.share, /1 of 1 named entries, that month/);
+  await assert.rejects(() => svc.fuelDrivers({ items: [{ key: g.key, id: 'DRV-404' }] }), /pick a driver/);
+  const r = await svc.fuelDrivers({ items: [{ key: g.key, id: 'DRV-1' }] }, { userId: 'USR-AD' });
+  assert.equal(r.linked, 2);
+  const rows = (await db.repo('fuel').findAll()).filter((x) => [60, 70].includes(Number(x.Total_Amount)));
+  assert.deepEqual(rows.map((x) => x.Driver_Name), ['TESTRAJA S', 'TESTRAJA S']);
+  assert.deepEqual(rows.map((x) => Number(x.Total_Amount)), [60, 70], 'amounts untouched');
+});

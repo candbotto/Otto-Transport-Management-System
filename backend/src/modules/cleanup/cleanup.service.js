@@ -261,8 +261,76 @@ function createCleanupService({ db }) {
     };
   }
 
+  /**
+   * Fuel entries with no driver (28 Dec 2026, owner): grouped by vehicle and month, with the driver who has most of
+   * that vehicle's named fuel entries in the same month as a Likely suggestion. Nothing is ticked for the Admin.
+   */
+  async function fuelGroups(m) {
+    const rows = (await rowsOf(TABS.find((t) => t.key === 'fuel'))) || [];
+    const vkey = (r) => (collapse(r.Vehicle_ID) ? String(r.Vehicle_ID).trim().toUpperCase() : `NO:${plate(r.Vehicle_No)}`);
+    const named = new Map(); // vehicle|month → Map(driverId → count)
+    const empty = new Map(); // vehicle|month → group
+    for (const r of rows) {
+      const month = anyDate(r.Transaction_Date).slice(0, 7);
+      if (!month || (!collapse(r.Vehicle_ID) && !collapse(r.Vehicle_No))) continue;
+      const k = `${vkey(r)}|${month}`;
+      const did = String(r.Driver_ID || '').trim().toUpperCase();
+      if (did && m.driverById.has(did)) {
+        if (!named.has(k)) named.set(k, new Map());
+        named.get(k).set(did, (named.get(k).get(did) || 0) + 1);
+      } else if (!collapse(r.Driver_Name) && !did) {
+        if (!empty.has(k)) empty.set(k, { key: `fuel|${k}`, vehicle: collapse(r.Vehicle_No) || r.Vehicle_ID, vehicleType: collapse(r.Vehicle_Type), month, rows: 0 });
+        empty.get(k).rows += 1;
+      }
+    }
+    // Fallback: the vehicle's most frequent driver in any tab and any month (by vehicle number).
+    const anyTab = new Map(); // plate → Map(driverId → count)
+    for (const t of TABS.filter((x) => x.driver)) {
+      for (const r of (await rowsOf(t)) || []) {
+        const did = String(r.Driver_ID || '').trim().toUpperCase();
+        const p = plate(r.Vehicle_No) || plate((m.vehicleById.get(String(r.Vehicle_ID || '').trim().toUpperCase()) || {}).Vehicle_No);
+        if (!did || !p || !m.driverById.has(did)) continue;
+        if (!anyTab.has(p)) anyTab.set(p, new Map());
+        anyTab.get(p).set(did, (anyTab.get(p).get(did) || 0) + 1);
+      }
+    }
+    const top = (counts) => { let best = null; let total = 0; for (const [id, n] of counts || []) { total += n; if (!best || n > best.n) best = { id, n }; } return best ? { ...best, total } : null; };
+    return [...empty.entries()].map(([k, g]) => {
+      let b = top(named.get(k)); let where = 'that month';
+      if (!b) {
+        const v = m.vehicleById.get(k.split('|')[0]);
+        b = top(anyTab.get(plate(v ? v.Vehicle_No : g.vehicle)));
+        where = 'all tabs, all months';
+      }
+      const d = b ? m.driverById.get(b.id) : null;
+      return { ...g, suggestion: d ? { id: d.Driver_ID, name: d.Driver_Name, how: 'likely', share: `${b.n} of ${b.total} named entries, ${where}` } : null };
+    }).sort((a, b) => a.month.localeCompare(b.month) || String(a.vehicle).localeCompare(String(b.vehicle)));
+  }
+
   return {
     TABS,
+
+    /** body = { items: [{ key: 'fuel|<vehicle>|<month>', id }] } – fills the driver on fuel entries that have none. */
+    async fuelDrivers(body = {}, ctx = {}) {
+      const items = Array.isArray(body.items) ? body.items.slice(0, 1000) : [];
+      if (!items.length) throw new ValidationError('Tick at least one line', { fields: { items: 'required' } });
+      const m = await masters();
+      const want = new Map();
+      for (const it of items) {
+        const d = m.driverById.get(String(it.id || '').trim().toUpperCase());
+        if (!d || !/^fuel\|/.test(String(it.key || ''))) throw new ValidationError(`"${it.key}" – pick a driver from the master`, { fields: { items: 'unknown driver' } });
+        want.set(String(it.key).slice(5), d);
+      }
+      const t = TABS.find((x) => x.key === 'fuel');
+      const r = await this._patchTab(t, ctx, (row) => {
+        if (collapse(row.Driver_Name) || collapse(row.Driver_ID)) return null;
+        const month = anyDate(row.Transaction_Date).slice(0, 7);
+        const v = collapse(row.Vehicle_ID) ? String(row.Vehicle_ID).trim().toUpperCase() : `NO:${plate(row.Vehicle_No)}`;
+        const d = want.get(`${v}|${month}`);
+        return d ? { Driver_ID: d.Driver_ID, Driver_Name: d.Driver_Name } : null;
+      }, 'Data clean-up: fuel driver from the vehicle\'s usual driver that month (approved by an Admin)');
+      return r || { linked: 0, kept: 0 };
+    },
 
     async scan(query = {}) {
       const includeFuel = ['1', 'true', 'yes'].includes(String(query.fuel || '').toLowerCase());
@@ -284,8 +352,9 @@ function createCleanupService({ db }) {
         }
         if (n || kept) fills.push({ key: f.key, label: f.label, rows: n, kept });
       }
+      const fuelNoDriver = await fuelGroups(m);
       return {
-        data, fills, includeFuel,
+        data, fills, includeFuel, fuelNoDriver,
         summary: {
           groups: data.length,
           sure: count((g) => g.suggestion && g.suggestion.how === 'sure'),
