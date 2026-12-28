@@ -458,7 +458,7 @@ test('sms API: data entry is refused; admins see the status; the OpenSMS key is 
     const data = JSON.parse(text).data;
     assert.equal(data.mode, 'test');
     assert.equal(typeof data.configured, 'boolean');
-    assert.ok(!/opensms_|apiKey|OPENSMS_API_KEY/.test(text), 'no key in the answer');
+    assert.ok(!/opensms_[A-Za-z0-9]|"apiKey"/.test(text), 'no key value in the answer (only the secret name)');
     // Going live is for the Super Admin only.
     const live = await call('/api/v1/sms/settings', { method: 'PUT', token: ad.token, body: { mode: 'live' } });
     assert.equal(live.status, 403);

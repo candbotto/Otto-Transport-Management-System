@@ -29,6 +29,7 @@ const { createDutyService } = require('./modules/duties/duty.service');
 const { createSmsService } = require('./modules/sms/sms.service');
 const { smsRoutes } = require('./modules/sms/sms.routes');
 const { createOpenSmsClient } = require('./services/opensms.client');
+const { createTraccarSmsClient } = require('./services/traccar-sms.client');
 const { dutyRoutes } = require('./modules/duties/duty.routes');
 const { createCleaningService } = require('./modules/cleaning/cleaning.service');
 const { cleaningRoutes } = require('./modules/cleaning/cleaning.routes');
@@ -187,7 +188,9 @@ function createApp({
   app.get('/api/v1/vehicle-driver', requireUser, vehicleDriverHandler({ db, clock }));
   app.use('/api/v1/duty-plan', requireUser, dutyRoutes({ service: createDutyService({ db, clock }) }));
   // SMS (29 Dec 2026): bus breakdown / alternate bus messages through the OpenSMS gateway (key: Cloudflare secret OPENSMS_API_KEY).
-  const sms = createSmsService({ db, client: smsClient || createOpenSmsClient({ apiKey: config.sms && config.sms.apiKey }), clock: clock || (() => new Date()), logger, keyShape: (config.sms && config.sms.keyShape) || null });
+  const smsCfg = config.sms || {};
+  const gateway = smsClient || (smsCfg.provider === 'traccar' ? createTraccarSmsClient({ token: smsCfg.apiKey }) : createOpenSmsClient({ apiKey: smsCfg.apiKey }));
+  const sms = createSmsService({ db, client: gateway, clock: clock || (() => new Date()), logger, keyShape: smsCfg.keyShape || null });
   app.locals.sms = sms;
   app.use('/api/v1/sms', requireUser, smsRoutes({ service: sms }));
   app.use('/api/v1/food', requireUser, foodRoutes({ service: foodService }));

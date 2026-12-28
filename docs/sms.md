@@ -43,3 +43,9 @@ App_Settings keys: `smsMode` (test / live), `smsTestTo`, `smsDailyLimit`, `smsEx
    - or Cloudflare › Workers › otms-backend › Settings › Variables and secrets › Add **secret** `OPENSMS_API_KEY`.
 4. Admin › SMS setup: set the test number, send one Tamil test SMS, check it on your phone.
 5. Super Admin switches Mode to **Live**.
+
+## Traccar SMS Gateway (29 Dec 2026) – alternative to OpenSMS, app on Google Play
+- Cloud mode: `POST https://www.traccar.org/sms/`, header `Authorization: <Cloud token from the app>`, body `{ "to", "message" }`.
+  No job id / status: OTMS records "sent" = handed to the phone.
+- Owner: in the app enable the gateway, copy the **Cloud token**; GitHub secret `TRACCAR_SMS_TOKEN`; run "Deploy backend to
+  Cloudflare". When TRACCAR_SMS_TOKEN is set, OTMS uses Traccar instead of OpenSMS.

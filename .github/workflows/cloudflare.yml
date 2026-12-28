@@ -60,6 +60,16 @@ jobs:
           if [ -z "$OPENSMS_API_KEY" ]; then echo "No OPENSMS_API_KEY secret in GitHub – SMS key left as it is."; exit 0; fi
           printf '%s' "$OPENSMS_API_KEY" | npx --yes wrangler@4 secret put OPENSMS_API_KEY --config dist/wrangler.json
           echo "OpenSMS key stored in Cloudflare."
+      - name: Traccar SMS token (from the GitHub secret TRACCAR_SMS_TOKEN, if added)
+        # 29 Dec 2026: Traccar SMS Gateway cloud token → Cloudflare secret TRACCAR_SMS_TOKEN (stdin, never printed).
+        # When it is set, OTMS sends through Traccar instead of OpenSMS.
+        if: steps.gate.outputs.go == 'yes'
+        env:
+          TRACCAR_SMS_TOKEN: ${{ secrets.TRACCAR_SMS_TOKEN }}
+        run: |
+          if [ -z "$TRACCAR_SMS_TOKEN" ]; then echo "No TRACCAR_SMS_TOKEN secret in GitHub – left as it is."; exit 0; fi
+          printf '%s' "$TRACCAR_SMS_TOKEN" | npx --yes wrangler@4 secret put TRACCAR_SMS_TOKEN --config dist/wrangler.json
+          echo "Traccar SMS token stored in Cloudflare."
       - name: Live check after deploy
         if: steps.gate.outputs.go == 'yes'
         run: |

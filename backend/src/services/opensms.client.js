@@ -54,6 +54,8 @@ function createOpenSmsClient({ apiKey, fetchImpl = (...a) => fetch(...a), timeou
 
   return {
     configured,
+    provider: 'OpenSMS',
+    statusTracking: true,
     /** Queues one SMS on the phone. → { id, status } */
     send: ({ to, message, idempotencyKey, priority }) => call('POST', '/api/v1/messages', {
       body: { to, message, ...(priority ? { priority } : {}) }, idempotencyKey,

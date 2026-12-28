@@ -48,6 +48,8 @@ const fold = (v) => upper(v).replace(/[^A-Z]/g, '').replace(/TH/g, 'T').replace(
 
 function createSmsService({ db, client, clock = () => new Date(), logger = null, sleepFn = sleep, keyShape = null }) {
   const log = (level, msg, meta) => { if (logger && logger[level]) logger[level](msg, meta); };
+  const provider = client.provider || 'OpenSMS';
+  const secretName = provider === 'OpenSMS' ? 'OPENSMS_API_KEY' : 'TRACCAR_SMS_TOKEN';
   const calls = [];            // times of OpenSMS requests in the last minute
   let pausedUntil = 0; let pausedWhy = '';
   let lastError = null;        // { at, code, message } – shown on the setup screen
@@ -88,7 +90,7 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
     if (body.mode !== undefined) {
       const m = String(body.mode).toLowerCase() === 'live' ? 'live' : 'test';
       if (m === 'live' && cur.mode !== 'live' && user.role !== 'SUPER_ADMIN') throw new ForbiddenError('Only the Super Admin can switch SMS to live.');
-      if (m === 'live' && !client.configured) throw new ValidationError('Add the OPENSMS_API_KEY secret on the server before going live.');
+      if (m === 'live' && !client.configured) throw new ValidationError(`Add the ${secretName} secret on the server before going live.`);
       want[SETTING_KEYS.mode] = m;
     }
     if (body.testTo !== undefined) {
@@ -125,7 +127,7 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
     const t = today();
     const count = (f) => book.filter(f).length;
     return {
-      configured: client.configured, keyShape, ready, mode: s.mode, testTo: s.testTo ? showPhone(s.testTo) : null, dailyLimit: s.dailyLimit,
+      configured: client.configured, provider, secretName, statusTracking: client.statusTracking !== false, keyShape, ready, mode: s.mode, testTo: s.testTo ? showPhone(s.testTo) : null, dailyLimit: s.dailyLimit,
       executives: s.executives.map((x) => ({ name: x.name, phone: showPhone(x.phone) })),
       sentToday: count((r) => String(r.Submitted_At || '').slice(0, 10) === t),
       queued: count((r) => r.Status === 'queued'), atPhone: count((r) => AT_PHONE.has(r.Status)),
@@ -223,7 +225,7 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
           spend();
           try {
             const res = await client.send({ to: r.Sent_To || r.Recipient_No, message: r.Message, idempotencyKey: attempt > 1 ? `${r.SMS_ID}-a${attempt}` : r.SMS_ID });
-            set(r.SMS_ID, { Status: String(res.status || 'pending').toLowerCase(), Job_ID: res.id || '', Attempts: attempt, Submitted_At: nowIso(), Status_At: nowIso(), Error_Code: '', Error_Label: '', Retryable: '' });
+            set(r.SMS_ID, { Status: String(res.status || 'pending').toLowerCase(), Job_ID: res.id || '', Attempts: attempt, Submitted_At: nowIso(), Status_At: nowIso(), Error_Code: '', Error_Label: res.handedOver ? `Handed to the phone by ${provider} (no delivery report)` : '', Retryable: '' });
             sent += 1; usedToday += 1;
           } catch (err) {
             remember(err);
@@ -235,9 +237,9 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
             // Phone or account not ready, limits, network: keep it queued and wait.
             set(r.SMS_ID, { Error_Code: code, Error_Label: `Waiting: ${err.message}` });
             if (code === 'rate_limited' || code === 'queue_full') pause(err.retryAfter || 30, 'OpenSMS asked to slow down');
-            else if (['no_active_gateway', 'gateway_paused', 'gateway_permission_required'].includes(code)) pause(60, 'The gateway phone is offline or paused');
-            else if (code === 'invalid_api_key' || code === 'api_key_revoked' || err.status === 401) pause(600, 'The OpenSMS key was refused');
-            else pause(30, 'OpenSMS could not be reached');
+            else if (['no_active_gateway', 'gateway_paused', 'gateway_permission_required', 'gateway_error'].includes(code)) pause(60, 'The gateway phone is offline or paused');
+            else if (code === 'invalid_api_key' || code === 'api_key_revoked' || err.status === 401) pause(600, `The ${provider} key was refused`);
+            else pause(30, `${provider} could not be reached`);
             log('warn', 'sms.send_failed', { sms: r.SMS_ID, code });
             break;
           }
@@ -335,7 +337,7 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
 
   /** Admin test SMS: always to the number typed (or the test number), whatever the mode. */
   async function test(body = {}, ctx = {}) {
-    if (!client.configured) throw new AppError('The OPENSMS_API_KEY secret is not set on the server yet.', { status: 424, code: 'NOT_SET_UP' });
+    if (!client.configured) throw new AppError(`The ${secretName} secret is not set on the server yet.`, { status: 424, code: 'NOT_SET_UP' });
     const s = await settings();
     const phone = normalizePhone(body.to) || s.testTo;
     if (!phone) throw new ValidationError('Type the mobile number to send the test SMS to.');

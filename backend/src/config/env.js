@@ -24,6 +24,12 @@ function smsKey(raw) {
   };
 }
 
+function smsConfig(source) {
+  const traccar = smsKey(source.TRACCAR_SMS_TOKEN);
+  if (traccar.apiKey) return { provider: 'traccar', apiKey: traccar.apiKey, keyShape: { ...traccar.keyShape, startsWithOpensms: undefined } };
+  return { provider: 'opensms', ...smsKey(source.OPENSMS_API_KEY) };
+}
+
 function loadEnv(source = process.env) {
   const problems = [];
   // Values copied from a JSON key file often keep their quotes or a trailing
@@ -157,7 +163,8 @@ function loadEnv(source = process.env) {
       // Private key shared with the 10 am mail Apps Script (Cloudflare secret DIGEST_KEY, set by the owner).
       scriptKey: String(source.DIGEST_KEY || '').trim() || null }),
     // OpenSMS Android gateway (29 Dec 2026): Cloudflare secret OPENSMS_API_KEY, set by the owner; never sent to the browser.
-    sms: Object.freeze(smsKey(source.OPENSMS_API_KEY)),
+    // SMS gateway (29 Dec 2026): Traccar SMS Gateway when TRACCAR_SMS_TOKEN is set, else OpenSMS (OPENSMS_API_KEY).
+    sms: Object.freeze(smsConfig(source)),
     sheets: Object.freeze({ spreadsheetId, authSpreadsheetId, reminderSheetId: reminderSheetId || null, archiveSheetId: archiveSheetId || null, clientEmail, privateKey }),
     jwt: Object.freeze({ accessSecret: get('JWT_ACCESS_SECRET'), refreshSecret: get('JWT_REFRESH_SECRET') }),
     auth: Object.freeze({
@@ -170,4 +177,4 @@ function loadEnv(source = process.env) {
   });
 }
 
-module.exports = { loadEnv, smsKey };
+module.exports = { loadEnv, smsKey, smsConfig };

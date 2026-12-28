@@ -239,3 +239,32 @@ test('sms key: paste mistakes are cleaned; only the shape is shown', () => {
   assert.equal(smsKey('xyz').keyShape.startsWithOpensms, false);
   assert.equal(smsKey('').apiKey, null);
 });
+
+test('traccar gateway: documented cloud request; handed over = sent, no polling; refused token pauses', async () => {
+  const { createTraccarSmsClient } = require('../src/services/traccar-sms.client');
+  const { smsConfig } = require('../src/config/env');
+  assert.equal(smsConfig({ TRACCAR_SMS_TOKEN: ' tok123 ', OPENSMS_API_KEY: 'opensms_x' }).provider, 'traccar');
+  assert.equal(smsConfig({ OPENSMS_API_KEY: 'opensms_x' }).provider, 'opensms');
+  const calls = []; let answer = 200;
+  const fetchImpl = async (url, opts) => { calls.push({ url, ...opts, body: JSON.parse(opts.body) }); return { ok: answer < 300, status: answer, text: async () => '' }; };
+  const client = createTraccarSmsClient({ token: 'tok123', fetchImpl });
+  const { tabs } = sheets({ settings: { smsMode: 'live' } });
+  const db = createDb({ client: createFakeSheets(tabs), clock });
+  const service = createSmsService({ db, client, clock, sleepFn: async () => {} });
+  await service.enqueue([{ name: 'A', phone: '9876500001', message: 'பேருந்து பழுது' }], { kind: 'Breakdown' }, {});
+  await service.pump();
+  assert.equal(calls[0].url, 'https://www.traccar.org/sms/');
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].headers.Authorization, 'tok123'); // the token itself, no "Bearer"
+  assert.deepEqual(calls[0].body, { to: '+919876500001', message: 'பேருந்து பழுது' });
+  const row = (await db.repo('smsLog').findAll())[0];
+  assert.equal(row.Status, 'sent');
+  assert.match(row.Error_Label, /Handed to the phone by Traccar/);
+  assert.equal(service.busy(), false); // nothing to poll
+  const st = await service.status();
+  assert.deepEqual([st.provider, st.secretName, st.statusTracking], ['Traccar SMS Gateway', 'TRACCAR_SMS_TOKEN', false]);
+  answer = 401;
+  await service.enqueue([{ name: 'B', phone: '9876500002', message: 'x' }], { kind: 'Breakdown' }, {});
+  await service.pump();
+  assert.match((await service.status()).paused.why, /Traccar SMS Gateway key was refused/);
+});

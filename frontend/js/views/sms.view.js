@@ -35,7 +35,7 @@ async function statusBanner() {
   if (st.error) return { st: null, el: h('div', { class: 'status error' }, st.error) };
   const lines = [];
   if (!st.ready) lines.push(h('div', { class: 'status error' }, 'The SMS tabs are not in the sheet yet – the module will work once C&B finishes the setup.'));
-  if (!st.configured) lines.push(h('div', { class: 'status warn' }, 'The OpenSMS key is not set on the server yet – messages wait in the queue until it is added.'));
+  if (!st.configured) lines.push(h('div', { class: 'status warn' }, `The ${st.provider} key is not set on the server yet – messages wait in the queue until it is added.`));
   lines.push(st.mode === 'live'
     ? h('div', { class: 'status sms-live' }, h('b', {}, 'LIVE: '), 'messages go to the employees’ mobiles.')
     : h('div', { class: 'status sms-test' }, h('b', {}, 'TEST MODE: '), st.testTo ? `every message goes only to ${st.testTo} (at most ${st.limits.testPerBatch} per send).` : 'set a test number on Admin › SMS setup first.'));
@@ -271,7 +271,7 @@ export async function renderSmsHistory(outlet) {
     h('div', { class: 'tbl-wrap' }, h('table', { class: 'list-cards' },
       h('thead', {}, h('tr', {}, ['Time', 'Kind', 'Recipient', 'Message', 'Status', 'Job ID', 'Note', ''].map((x) => h('th', {}, x)))), tbody)),
     pagerBox,
-    h('p', { class: 'note' }, '“Sent” means the gateway phone sent the SMS; OpenSMS does not report carrier delivery yet, so “Delivery” shows only when the phone tells it. Failed messages that are safe to retry are tried once more by themselves. Every message is kept in the SMS_Log sheet.'));
+    h('p', { class: 'note' }, '“Sent” means the gateway phone took the SMS (with Traccar: handed to the phone); carrier delivery is not reported, so “Delivery” shows only when the phone tells it. Failed messages that are safe to retry are tried once more by themselves. Every message is kept in the SMS_Log sheet.'));
   load();
 }
 
@@ -301,8 +301,8 @@ export async function renderSmsSetup(outlet) {
     mount(settingsBox, h('div', { class: 'card' },
       h('h2', {}, 'Gateway and mode'),
       h('div', { class: 'form-grid' },
-        h('label', { class: 'field' }, h('b', {}, 'OpenSMS key'), h('div', {}, st.configured ? h('span', { class: 'pill good' }, 'Set on the server') : h('span', { class: 'pill bad' }, 'Not set')), h('span', { class: 's' }, 'Cloudflare secret OPENSMS_API_KEY – added by the owner, never shown here.'),
-          st.keyShape ? h('span', { class: `s ${st.keyShape.startsWithOpensms ? '' : 'warn-text'}` }, st.keyShape.startsWithOpensms
+        h('label', { class: 'field' }, h('b', {}, `Gateway: ${st.provider}`), h('div', {}, st.configured ? h('span', { class: 'pill good' }, 'Key set on the server') : h('span', { class: 'pill bad' }, 'Key not set')), h('span', { class: 's' }, `Secret ${st.secretName} (GitHub → Cloudflare) – added by the owner, never shown here.${st.statusTracking ? '' : ' This gateway reports only “handed to the phone”, not delivery.'}`),
+          st.keyShape && st.provider !== 'OpenSMS' ? h('span', { class: 's' }, `Key check: ${st.keyShape.length} characters${st.keyShape.cleaned ? ' (spaces / quotes removed)' : ''}.`) : st.keyShape ? h('span', { class: `s ${st.keyShape.startsWithOpensms ? '' : 'warn-text'}` }, st.keyShape.startsWithOpensms
             ? `Key check: starts with “opensms_”, ${st.keyShape.length} characters${st.keyShape.cleaned ? ' (spaces / quotes / “Bearer” removed)' : ''}.`
             : `Key check: does NOT start with “opensms_” (${st.keyShape.length} characters) – copy the API key again from the OpenSMS dashboard.`) : null),
         h('label', { class: 'field' }, h('b', {}, 'Mode'), modeSel, h('span', { class: 's' }, superAdmin ? 'Test: everything goes only to the test number.' : 'Only the Super Admin can switch to live.')),
@@ -318,7 +318,7 @@ export async function renderSmsSetup(outlet) {
     mount(testBox, h('div', { class: 'card' }, h('h2', {}, 'Send a test SMS'),
       h('div', { class: 'form-grid' }, h('label', { class: 'field' }, h('b', {}, 'To'), toIn), h('label', { class: 'field wide' }, h('b', {}, 'Message'), msgIn, cnt)),
       h('div', { class: 'tbl-tools' }, h('span', { class: 's grow' }, 'Goes to the number typed, even in test mode. Use it to check the phone and Tamil text.'),
-        h('button', { class: 'btn primary', type: 'button', disabled: !st.configured, title: st.configured ? '' : 'Add the OpenSMS key first', onclick: async () => {
+        h('button', { class: 'btn primary', type: 'button', disabled: !st.configured, title: st.configured ? '' : 'Add the gateway key first', onclick: async () => {
           try { const r = await api.post('/api/v1/sms/test', { to: toIn.value.trim(), message: msgIn.value }); toast(r.queued ? 'Test SMS queued – see SMS history' : 'Not sent (duplicate within 30 minutes)'); } catch (err) { toast(err.message, 'bad'); }
         } }, 'Send test SMS'))));
   }
@@ -405,7 +405,7 @@ export async function renderSmsSetup(outlet) {
   }
 
   mount(outlet, statusBox, h('div', { class: 'two-cards' }, settingsBox, testBox), tplBox, empBox,
-    h('p', { class: 'note' }, 'Messages go out from the SIM of the gateway phone (OpenSMS app); the phone must stay on, charged and online. Your carrier plan applies to every SMS.'));
+    h('p', { class: 'note' }, 'Messages go out from the SIM of the gateway phone (OpenSMS or Traccar SMS Gateway app); the phone must stay on, charged and online. Your carrier plan applies to every SMS.'));
   await drawStatus();
   drawTemplates();
   drawEmployees();
