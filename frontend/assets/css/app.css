@@ -883,3 +883,6 @@ select.dp-bus-sel { min-width: 140px; padding: 4px 6px; font: inherit; font-size
 .sms-samples { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin: 8px 0 12px; }
 .sms-msg { max-width: 360px; white-space: pre-wrap; }
 .warn-text { color: #b07d18; font-weight: 600; }
+.channel-box { border-left: 4px solid #25d366; }
+.channel-box h2 { font-size: 14px; }
+.sms-form .tick-label { display: block; margin-top: 6px; }

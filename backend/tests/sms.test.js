@@ -268,3 +268,31 @@ test('traccar gateway: documented cloud request; handed over = sent, no polling;
   await service.pump();
   assert.match((await service.status()).paused.why, /Traccar SMS Gateway key was refused/);
 });
+
+test('breakdown split: keypad users get SMS, Android users get the WhatsApp channel post (29 Dec 2026)', async () => {
+  const { db, service } = setup({ settings: { smsTestTo: '9000000001', smsChannelLink: 'https://whatsapp.com/channel/0029VaTest' } });
+  await service.importEmployees({ rows: [
+    { 'Employee ID': '601', 'Employee name': 'Keypad One', 'Mobile number (10 digits)': '9876561111', Route: 'ANAGAPUTHUR', 'User type': 'Keypad' },
+    { 'Employee ID': '602', 'Employee name': 'Android One', 'Mobile number (10 digits)': '9876562222', Route: 'ANAGAPUTHUR', 'User type': 'Android' },
+    { 'Employee ID': '603', 'Employee name': 'Android Two', 'Mobile number (10 digits)': '9876563333', Route: 'ANAGAPUTHUR', 'User type': 'Android' },
+  ] }, {});
+  const body = { vehicleId: 'VEH-0001', places: ['ANAGAPUTHUR'], templateIds: ['BUILTIN-BRK-TA'] };
+  const pv = await service.preview(body);
+  assert.deepEqual([pv.totals.smsPeople, pv.totals.channelPeople, pv.totals.sms], [1, 2, 1]);
+  assert.equal(pv.channel.link, 'https://whatsapp.com/channel/0029VaTest');
+  assert.equal(pv.channel.text, 'OTTO: TN21BZ7081 பேருந்து பழுது. மாற்று பேருந்து விரைவில் வரும்.');
+  const all = await service.preview({ ...body, androidBySms: true });
+  assert.equal(all.totals.sms, 3); // ticked: Android users get an SMS too
+  const sent = await service.sendBreakdown(body, { userId: 'USR-1' });
+  assert.equal(sent.queued, 1);
+  assert.equal(sent.channel.people, 2);
+  let ev = (await db.repo('breakdowns').findAll())[0];
+  assert.match(ev.Notes, /WhatsApp channel: 2 Android user\(s\) – to post/);
+  await service.channelPosted(sent.event, { userId: 'USR-1' });
+  ev = (await db.repo('breakdowns').findAll())[0];
+  assert.match(ev.Notes, /WhatsApp channel: 2 Android user\(s\) – posted \d\d:\d\d/);
+  // Only Android users on a place: no SMS at all, still saved for the channel post.
+  const onlyAndroid = await service.sendBreakdown({ ...body, templateIds: ['BUILTIN-BRK-EN'] }, {});
+  assert.deepEqual([onlyAndroid.queued, onlyAndroid.channel.people], [1, 2]);
+  await assert.rejects(() => service.saveSettings({ channelLink: 'https://evil.example.com/x' }, { role: 'ADMIN' }), /WhatsApp channel link/);
+});

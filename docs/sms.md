@@ -49,3 +49,9 @@ App_Settings keys: `smsMode` (test / live), `smsTestTo`, `smsDailyLimit`, `smsEx
   No job id / status: OTMS records "sent" = handed to the phone.
 - Owner: in the app enable the gateway, copy the **Cloud token**; GitHub secret `TRACCAR_SMS_TOKEN`; run "Deploy backend to
   Cloudflare". When TRACCAR_SMS_TOKEN is set, OTMS uses Traccar instead of OpenSMS.
+
+## Android / keypad split (29 Dec 2026)
+- Employees with User_Type **Android** follow the WhatsApp channel: a breakdown gives them the **channel post** (Copy message,
+  Open WhatsApp channel, Mark as posted) instead of an SMS. **Keypad** users and executives get the SMS. A tick box can SMS
+  Android users too. App_Settings `smsChannelLink` = the channel link (Admin › SMS setup). Posting on the channel is done by
+  hand – WhatsApp has no free API to post to a channel.

@@ -62,6 +62,7 @@ export async function renderBreakdown(outlet) {
   const reasonIn = h('input', { type: 'text', placeholder: 'e.g. Tyre puncture, engine', maxlength: 200 });
   const locIn = h('input', { type: 'text', placeholder: 'Where the bus stopped', maxlength: 200 });
   const execChk = h('input', { type: 'checkbox', checked: true });
+  const androidChk = h('input', { type: 'checkbox' }); // 29 Dec 2026: Android users get the WhatsApp channel post, not SMS
   const placeBox = h('div', { class: 'chips' }, h('span', { class: 's' }, 'Choose the bus first.'));
   const addPlace = h('select', { 'aria-label': 'Add a place', onchange: (e) => { if (e.target.value) { state.places.add(e.target.value); e.target.value = ''; drawPlaces(); } } });
   const tplBox = h('div', { class: 'tpl-list' });
@@ -115,7 +116,7 @@ export async function renderBreakdown(outlet) {
 
   const body = () => ({
     date: dateIn.value, time: timeIn.value, shift: shiftSel.value, vehicleId: busSel.value, altVehicleId: altSel.value || null, places: [...state.places],
-    templateIds: tplChecks.filter((x) => x.cb.checked).map((x) => x.t.Template_ID), expected: expIn.value.trim(), reason: reasonIn.value.trim(), location: locIn.value.trim(), includeExecutives: execChk.checked,
+    templateIds: tplChecks.filter((x) => x.cb.checked).map((x) => x.t.Template_ID), expected: expIn.value.trim(), reason: reasonIn.value.trim(), location: locIn.value.trim(), includeExecutives: execChk.checked, androidBySms: androidChk.checked,
   });
 
   async function preview() {
@@ -123,8 +124,8 @@ export async function renderBreakdown(outlet) {
       const p = await api.post('/api/v1/sms/breakdown/preview', body());
       const box = h('div', { class: 'tiles' });
       tiles(box, [
-        ['People to tell', formatNumber(p.totals.people), p.callList.length ? `${p.callList.length} need a phone call too` : 'all by SMS'],
-        ['SMS to send', formatNumber(p.totals.sms), `${formatNumber(p.totals.parts)} SMS parts`],
+        ['Keypad users – SMS', formatNumber(p.totals.smsPeople), `${formatNumber(p.totals.sms)} SMS · ${formatNumber(p.totals.parts)} parts`],
+        ['Android users – WhatsApp channel', formatNumber(p.totals.channelPeople), p.channel.bySms ? 'getting an SMS too (ticked)' : 'post on the channel – no SMS'],
         ['Mode', p.mode === 'live' ? 'Live' : 'Test', p.mode === 'live' ? 'to the employees' : `only to ${p.testTo || '—'}`],
         ['Today used', `${formatNumber(p.sentToday)} / ${formatNumber(p.dailyLimit)}`, 'SIM daily limit'],
       ]);
@@ -135,37 +136,60 @@ export async function renderBreakdown(outlet) {
         over ? h('div', { class: 'status warn' }, 'This goes over today’s SIM limit – the rest will wait in the queue and expire after 4 hours if not sent.') : null,
         p.unfilled ? h('div', { class: 'status error' }, 'Some messages still show {fields} – fill the expected time / alternate bus, or choose another message.') : null,
         h('div', { class: 'sms-samples' }, p.samples.map((s) => h('div', {}, h('b', {}, s.name), h('div', { class: 'sms-bubble' }, s.text), h('div', { class: `s ${s.parts > 1 ? 'warn-text' : ''}` }, `${s.chars} characters · ${s.parts} SMS`)))),
+        p.channel.people ? channelBox(p.channel, null) : null,
         p.callList.length ? [h('h2', { class: 'sec-title' }, 'Phone call needed', h('small', {}, ' these employees cannot read SMS – call them')),
           table(['Name', 'Emp ID', 'Place', 'Mobile'], p.callList.map((c) => [h('b', {}, c.name), c.id, c.place, c.phone]))] : null,
         p.invalid.length ? h('div', { class: 'status warn' }, `${p.invalid.length} employee(s) have no valid mobile and will not get an SMS: ${p.invalid.map((x) => `${x.name} (${x.id})`).join(', ')}`) : null,
         h('details', {}, h('summary', {}, `Everyone who gets the SMS (${p.people.length})`),
           table(['Name', 'Emp ID', 'Place', 'Mobile', 'Type'], p.people.map((x) => [x.name, x.id, x.place, x.phone, x.type]))),
         h('div', { class: 'tbl-tools' }, h('span', { class: 'grow' }),
-          h('button', { class: 'btn primary', type: 'button', disabled: Boolean(p.unfilled) || !p.totals.sms, onclick: () => send(p) }, `Send ${formatNumber(p.totals.sms)} SMS`)));
+          h('button', { class: 'btn primary', type: 'button', disabled: Boolean(p.unfilled) || (!p.totals.sms && !p.totals.channelPeople), onclick: () => send(p) },
+            p.totals.sms ? `Send ${formatNumber(p.totals.sms)} SMS${p.totals.channelPeople ? ' + save channel post' : ''}` : 'Save (WhatsApp channel post only)')));
     } catch (err) { mount(previewBox, h('div', { class: 'status error' }, err.message)); }
   }
 
   async function send(p) {
-    const msg = p.mode === 'live'
-      ? `This sends ${p.totals.sms} SMS from the gateway phone to ${p.totals.people} people on ${p.places.join(', ')}. It cannot be taken back once the phone sends them.`
-      : `Test mode: the messages go only to ${p.testTo} (at most 3). Nobody else gets an SMS.`;
+    const channel = p.totals.channelPeople ? ` ${p.totals.channelPeople} Android user(s) get the WhatsApp channel post – you post it next.` : '';
+    const msg = !p.totals.sms ? `No SMS – everyone on ${p.places.join(', ')} uses Android.${channel}`
+      : p.mode === 'live'
+        ? `This sends ${p.totals.sms} SMS from the gateway phone to ${p.totals.smsPeople} keypad user(s) on ${p.places.join(', ')}. It cannot be taken back once the phone sends them.${channel}`
+        : `Test mode: the SMS go only to ${p.testTo} (at most 3). Nobody else gets an SMS.${channel}`;
     if (!await confirmDialog(p.mode === 'live' ? 'Send breakdown SMS?' : 'Send test messages?', msg, p.mode === 'live' ? `Send ${p.totals.sms} SMS` : 'Send test')) return;
     try {
       const r = await api.post('/api/v1/sms/breakdown/send', body());
       toast(`${r.queued} SMS queued${r.duplicates ? ` · ${r.duplicates} duplicates skipped` : ''}${r.testSkipped ? ` · ${r.testSkipped} not sent (test mode)` : ''}`);
-      mount(resultBox, h('div', { class: 'status good' }, `Saved as ${r.event}. ${r.queued} SMS are going out now (about one a second). `,
-        h('a', { href: `#/planning/sms-history?event=${encodeURIComponent(r.event)}` }, 'Watch them in SMS history')));
+      mount(resultBox, h('div', { class: 'status good' }, `Saved as ${r.event}. ${r.queued ? `${r.queued} SMS are going out now (about one a second). ` : 'No SMS to send. '}`,
+        r.queued ? h('a', { href: `#/planning/sms-history?event=${encodeURIComponent(r.event)}` }, 'Watch them in SMS history') : null),
+        r.channel && r.channel.people ? channelBox(r.channel, r.event) : null);
       mount(previewBox);
       loadEvents();
     } catch (err) { toast(err.message, 'bad'); }
+  }
+
+  /** The WhatsApp channel post for the Android users: copy, open the channel, mark as posted. */
+  function channelBox(ch, eventId) {
+    const posted = h('span', { class: 's' });
+    return h('div', { class: 'card channel-box' },
+      h('h2', {}, `WhatsApp channel post – ${formatNumber(ch.people)} Android user(s)`),
+      h('div', { class: 'sms-bubble' }, ch.text),
+      h('div', { class: 'tbl-tools' },
+        h('button', { class: 'btn', type: 'button', onclick: async () => {
+          try { await navigator.clipboard.writeText(ch.text); toast('Message copied – paste it in the channel'); } catch { toast('Copy failed – select the text and copy it', 'bad'); }
+        } }, 'Copy message'),
+        ch.link ? h('a', { class: 'btn', href: ch.link, target: '_blank', rel: 'noopener' }, 'Open WhatsApp channel') : h('span', { class: 's' }, 'Add the channel link in Admin › SMS setup to open it from here.'),
+        eventId ? h('button', { class: 'btn primary', type: 'button', onclick: async (e) => {
+          try { await api.post(`/api/v1/sms/breakdown/${encodeURIComponent(eventId)}/channel-posted`, {}); e.target.disabled = true; posted.textContent = ' Recorded as posted.'; loadEvents(); } catch (err) { toast(err.message, 'bad'); }
+        } }, 'Mark as posted') : h('span', { class: 's' }, 'After sending, post this on the channel.'),
+        posted));
   }
 
   const eventsBox = h('div', {});
   async function loadEvents() {
     try {
       const r = await api.get('/api/v1/sms/breakdown/events?pageSize=10');
-      mount(eventsBox, r.data.length ? table(['Date', 'Time', 'Bus', 'Places', 'Alternate bus', 'Expected', 'People', 'SMS', 'Status', ''],
+      mount(eventsBox, r.data.length ? table(['Date', 'Time', 'Bus', 'Places', 'Alternate bus', 'Expected', 'People', 'SMS', 'Status', 'WhatsApp / notes', ''],
         r.data.map((e) => [formatDate(e.Event_Date), e.Event_Time, h('b', {}, e.Vehicle_No), e.Route_Places, e.Alt_Vehicle_No || '—', e.Expected_Time || '—', formatNumber(Number(e.Recipients) || 0), formatNumber(Number(e.SMS_Queued) || 0), e.Status,
+          h('span', { class: /to post/.test(e.Notes || '') ? 'warn-text' : 's' }, e.Notes || '—'),
           h('a', { href: `#/planning/sms-history?event=${encodeURIComponent(e.Event_ID)}` }, 'Messages')]))
         : h('p', { class: 'empty' }, 'No breakdowns sent yet.'));
     } catch (err) { mount(eventsBox, h('p', { class: 'empty' }, err.message)); }
@@ -184,6 +208,7 @@ export async function renderBreakdown(outlet) {
       placeBox, addPlace,
       h('h3', {}, 'Message'), tplBox,
       h('label', { class: 'tick-label' }, execChk, ' Also send to the transport executives (Admin › SMS setup)'),
+      h('label', { class: 'tick-label' }, androidChk, ' Also SMS the Android users (normally they get the WhatsApp channel post – tick only for those not on the channel yet)'),
       h('div', { class: 'tbl-tools' }, h('span', { class: 'grow' }), h('button', { class: 'btn', type: 'button', onclick: preview }, 'Preview'))),
     resultBox, previewBox,
     h('h2', { class: 'sec-title' }, 'Recent breakdowns'), eventsBox);
@@ -294,9 +319,10 @@ export async function renderSmsSetup(outlet) {
     const testIn = h('input', { type: 'tel', value: st.testTo ? st.testTo.replace(/\s/g, '') : '', placeholder: '10-digit mobile', maxlength: 14 });
     const limitIn = h('input', { type: 'number', min: 1, max: 2000, step: 1, value: st.dailyLimit });
     const execIn = h('textarea', { rows: 2, placeholder: 'Name:mobile; Name:mobile' }, st.executives.map((x) => `${x.name}:${x.phone.replace(/\s/g, '')}`).join('; '));
+    const channelIn = h('input', { type: 'url', value: st.channelLink || '', placeholder: 'https://whatsapp.com/channel/…' });
     const save = async () => {
       if (modeSel.value === 'live' && st.mode !== 'live' && !await confirmDialog('Switch SMS to live?', 'From now on breakdown messages go to the employees’ mobiles from the gateway phone.', 'Go live')) return;
-      try { await api.put('/api/v1/sms/settings', { mode: modeSel.value, testTo: testIn.value.trim(), dailyLimit: Number(limitIn.value), executives: execIn.value }); toast('SMS settings saved'); drawStatus(); } catch (err) { toast(err.message, 'bad'); }
+      try { await api.put('/api/v1/sms/settings', { mode: modeSel.value, testTo: testIn.value.trim(), dailyLimit: Number(limitIn.value), executives: execIn.value, channelLink: channelIn.value.trim() }); toast('SMS settings saved'); drawStatus(); } catch (err) { toast(err.message, 'bad'); }
     };
     mount(settingsBox, h('div', { class: 'card' },
       h('h2', {}, 'Gateway and mode'),
@@ -308,7 +334,8 @@ export async function renderSmsSetup(outlet) {
         h('label', { class: 'field' }, h('b', {}, 'Mode'), modeSel, h('span', { class: 's' }, superAdmin ? 'Test: everything goes only to the test number.' : 'Only the Super Admin can switch to live.')),
         h('label', { class: 'field' }, h('b', {}, 'Test number'), testIn),
         h('label', { class: 'field' }, h('b', {}, 'SMS per day (SIM limit)'), limitIn, h('span', { class: 's' }, 'Check your SIM plan – many plans allow 100 a day.')),
-        h('label', { class: 'field wide' }, h('b', {}, 'Transport executives'), execIn, h('span', { class: 's' }, 'Told about every breakdown when the box is ticked.'))),
+        h('label', { class: 'field wide' }, h('b', {}, 'Transport executives'), execIn, h('span', { class: 's' }, 'Told about every breakdown when the box is ticked.')),
+        h('label', { class: 'field wide' }, h('b', {}, 'WhatsApp channel link'), channelIn, h('span', { class: 's' }, 'Android users follow this channel and get the breakdown post there instead of an SMS. Keypad users get the SMS.'))),
       h('div', { class: 'tbl-tools' }, h('span', { class: 'grow' }), h('button', { class: 'btn primary', type: 'button', onclick: save }, 'Save')),
       h('p', { class: 's' }, `Limits: ${st.limits.perSecond} SMS a second, ${st.limits.perMinute} requests a minute, ${st.limits.pendingPerKey} waiting at the phone, unsent messages expire after ${st.limits.pendingHours} hours; the same message to the same number within ${st.limits.dedupeMinutes} minutes is not sent again.`),
       st.lastError ? h('p', { class: 's' }, `Last gateway problem: ${st.lastError.code} – ${st.lastError.message} (${formatDateTime(st.lastError.at)})`) : null));

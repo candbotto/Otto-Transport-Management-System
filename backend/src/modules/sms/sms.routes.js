@@ -15,6 +15,7 @@ const { authorize } = require('../../middleware/authenticate');
  *   GET  /breakdown/suggest ?vehicle&date    places the bus runs that day (sms:create)
  *   POST /breakdown/preview · POST /breakdown/send   (sms:create)
  *   GET  /breakdown/events                                 (sms:read)
+ *   POST /breakdown/:id/channel-posted                     the WhatsApp channel post was made (sms:create)
  * Sending endpoints are limited to 6 requests a minute per person on top of the global API limit.
  */
 function smsRoutes({ service }) {
@@ -48,6 +49,7 @@ function smsRoutes({ service }) {
   r.post('/breakdown/preview', authorize('sms:create'), async (req, res) => { res.json({ data: await service.preview(req.body || {}) }); });
   r.post('/breakdown/send', authorize('sms:create'), limit, async (req, res) => { res.json({ data: await service.sendBreakdown(req.body || {}, ctx(req)) }); });
   r.get('/breakdown/events', authorize('sms:read'), async (req, res) => { res.json({ data: await service.events(req.query) }); });
+  r.post('/breakdown/:id/channel-posted', authorize('sms:create'), async (req, res) => { res.json({ data: await service.channelPosted(req.params.id, ctx(req)) }); });
   return r;
 }
 
