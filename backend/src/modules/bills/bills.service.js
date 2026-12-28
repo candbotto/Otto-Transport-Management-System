@@ -1,6 +1,6 @@
 'use strict';
 
-const { ValidationError, NotFoundError } = require('../../utils/errors');
+const { ValidationError, NotFoundError, AppError } = require('../../utils/errors');
 const { collapse, toNum, anyDate } = require('../expenses/expense.common');
 const { toIstIso, toIstDate } = require('../../utils/dates');
 const { hasPermission, normalizeRole } = require('../../config/roles');
@@ -40,18 +40,6 @@ const byKey = (rows, key, amount) => {
 const daysIn = (ym) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate();
 
 /** Odometer readings that go backwards for the same vehicle (date order). */
-function odometerBackwards(rows, { date, vehicle, km }) {
-  const out = [];
-  const last = new Map();
-  for (const r of [...rows].sort((a, b) => String(date(a)).localeCompare(String(date(b))))) {
-    const v = collapse(vehicle(r)); const k = toNum(km(r));
-    if (!v || !k) continue;
-    const prev = last.get(v);
-    if (prev && k < prev.km) out.push(`${v}: ${k} KM on ${dm(date(r))} is below ${prev.km} KM on ${dm(prev.date)}`);
-    last.set(v, { km: k, date: date(r) });
-  }
-  return out;
-}
 /** Same vehicle, same date and same amount entered twice. */
 function duplicates(rows, key) {
   const seen = new Map(); const out = [];
@@ -68,53 +56,10 @@ const listText = (items, n = 5) => `${items.slice(0, n).join('; ')}${items.lengt
  * check(rows, ctx) → [{ level: 'block' | 'warn', text }]  (block = cannot be sent yet)
  */
 const MODULES = {
-  trips: {
-    label: 'Trips', repo: 'trips', date: (r) => r.Trip_Date, amount: null, group: (r) => r.Vehicle_No,
-    figures: (rows) => ({ km: sum(rows, (r) => r.Total_KM), passengers: sum(rows, (r) => r.Employees_Travelled) }),
-    check(rows, { month }) {
-      const out = [];
-      // KM gap: a trip that does not start where the vehicle's last trip ended.
-      const gaps = [];
-      const last = new Map();
-      for (const r of [...rows].sort((a, b) => String(anyDate(a.Trip_Date)).localeCompare(String(anyDate(b.Trip_Date))) || (toNum(a.Start_KM) || 0) - (toNum(b.Start_KM) || 0))) {
-        const v = collapse(r.Vehicle_No); const s = toNum(r.Start_KM); const c = toNum(r.Closing_KM);
-        if (!v || s === null || c === null) continue;
-        const p = last.get(v);
-        if (p !== undefined && Math.abs(s - p) > 5) gaps.push(`${v} ${dm(anyDate(r.Trip_Date))}: starts at ${s}, last trip ended at ${p}`);
-        last.set(v, c);
-      }
-      if (gaps.length) out.push({ level: 'warn', text: `${gaps.length} KM gap${gaps.length === 1 ? '' : 's'} between trips – ${listText(gaps)}` });
-      // Days with no trip at all for a vehicle that ran in the month (Sundays / holidays are fine – check them).
-      const days = new Map();
-      for (const r of rows) { const v = collapse(r.Vehicle_No); if (!v) continue; if (!days.has(v)) days.set(v, new Set()); days.get(v).add(anyDate(r.Trip_Date)); }
-      const thin = [...days].filter(([, d]) => d.size < Math.min(15, daysIn(month) / 2)).map(([v, d]) => `${v} (${d.size} days)`);
-      if (thin.length) out.push({ level: 'warn', text: `Few trip days entered for ${listText(thin)} – check nothing is missing` });
-      return out;
-    },
-  },
-  fuel: {
-    label: 'Fuel', repo: 'fuel', date: (r) => r.Transaction_Date, amount: (r) => r.Total_Amount, group: (r) => r.Vehicle_No,
-    figures: (rows) => ({ litres: sum(rows, (r) => r.Quantity) }),
-    check(rows) {
-      const out = [];
-      const back = odometerBackwards(rows, { date: (r) => anyDate(r.Transaction_Date), vehicle: (r) => r.Vehicle_No, km: (r) => r.Odometer_KM });
-      if (back.length) out.push({ level: 'warn', text: `Odometer goes backwards – ${listText(back)}` });
-      const dup = duplicates(rows, (r) => (collapse(r.Vehicle_No) && toNum(r.Total_Amount) ? `${collapse(r.Vehicle_No)} ${dm(anyDate(r.Transaction_Date))} ₹${toNum(r.Total_Amount)}` : ''));
-      if (dup.length) out.push({ level: 'warn', text: `Possible double entries – ${listText(dup)}` });
-      const noKm = rows.filter((r) => !toNum(r.Odometer_KM)).length;
-      if (noKm) out.push({ level: 'warn', text: `${noKm} fill${noKm === 1 ? '' : 's'} without an odometer reading – mileage cannot be checked` });
-      return out;
-    },
-  },
-  fastag: {
-    label: 'FASTag', repo: 'fastag', date: (r) => r.Transaction_Date, amount: (r) => r.Toll_Amount, group: (r) => r.Vehicle_No_Snapshot,
-    check(rows) {
-      const dup = duplicates(rows, (r) => collapse(r.Transaction_Reference));
-      return dup.length ? [{ level: 'warn', text: `Same toll reference entered twice – ${listText(dup)}` }] : [];
-    },
-  },
+  // 28 Dec 2026 (owner): Trips, Fuel and FASTag are no longer sent for approval.
   maintenance: {
     label: 'Maintenance', repo: 'maintenance', date: (r) => r.Maintenance_Date, group: (r) => r.Vehicle_No,
+    docs: [{ type: 'bill', label: 'Maintenance bill copy', required: true }],
     amount: (r) => (toNum(r.Total_Amount) ?? ((toNum(r.Spare_Amount) || 0) + (toNum(r.Labour_Amount) || 0) + (toNum(r.Other_Amount) || 0))),
     check(rows, { jobStatus }) {
       const out = [];
@@ -129,6 +74,7 @@ const MODULES = {
   },
   food: {
     label: 'Food allowance', repo: 'food', date: (r) => r.Allowance_Date, amount: (r) => r.Allowance_Amount, group: (r) => r.Driver_Name,
+    docs: [{ type: 'gate-register', label: 'Gate entry register', required: true }, { type: 'gps', label: 'Bus GPS data', required: false }],
     check(rows) {
       const dup = duplicates(rows, (r) => (collapse(r.Driver_Name) ? `${collapse(r.Driver_Name)} ${dm(anyDate(r.Allowance_Date))} ${collapse(r.Purpose_Of_Work)}` : ''));
       return dup.length ? [{ level: 'warn', text: `Same driver, date and purpose twice – ${listText(dup)}` }] : [];
@@ -136,6 +82,7 @@ const MODULES = {
   },
   cleaning: {
     label: 'Cleaning', repo: 'cleaning', date: (r) => r.Cleaning_Date, amount: null, group: (r) => r.Driver_Name,
+    docs: [{ type: 'gate-register', label: 'Gate entry register', required: true }, { type: 'alcohol-report', label: 'Alcohol check report', required: true }],
     check(rows, { cleaning }) {
       const out = [];
       if (cleaning && !cleaning.workingDays) out.push({ level: 'block', text: 'Working days for this month are not set (Monthly Bills › Cleaning amount)' });
@@ -155,6 +102,7 @@ const MODULES = {
   },
   overtime: {
     label: 'Overtime', repo: 'overtime', date: (r) => r.OT_Date, group: (r) => r.Driver_Name,
+    docs: [{ type: 'entry-pass', label: 'Vehicle entry pass', required: true }, { type: 'gate-register', label: 'Gate entry register', required: true }, { type: 'gps', label: 'GPS data', required: false }],
     amount: (r) => (collapse(r.Approval_Status) === 'Approved' ? r.Calculated_OT_Amount : 0),
     check(rows) {
       const out = [];
@@ -187,10 +135,37 @@ function stageText(stage, names) {
   return 'Not sent';
 }
 
-function createBillsService({ db, cleaning = null, clock = () => new Date(), logger }) {
+function createBillsService({ db, cleaning = null, clock = () => new Date(), logger, drive = null }) {
   const bills = db.repo('bills');
   const history = db.repo('approvals');
   const today = () => toIstDate(clock());
+
+  // ---------------------------------------------------------------- bill documents (28 Dec 2026)
+  const MAX_DOC_BYTES = 10 * 1024 * 1024;
+  const DOC_MIME = /^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/i;
+  const GPS_MIME = /^(text\/csv|application\/vnd\.(ms-excel|openxmlformats-officedocument\.spreadsheetml\.sheet)|application\/(vnd\.google-earth\.kml\+xml|gpx\+xml|xml)|text\/xml)$/i;
+  let noDocsTabUntil = 0;
+  async function docRows(key, month) {
+    if (Date.now() < noDocsTabUntil) return [];
+    try {
+      return (await db.repo('billDocs').findAll()).filter((d) => !['true', 'TRUE'].includes(String(d.Is_Deleted)) && d.Module === key && d.Month === month);
+    } catch (err) {
+      if (/missing from the spreadsheet/i.test(err.message || '')) { noDocsTabUntil = Date.now() + 600000; return []; }
+      throw err;
+    }
+  }
+  /** Each document type of the module with the files attached and whether it is still missing. */
+  async function docsOf(key, month) {
+    const spec = MODULES[key].docs || [];
+    if (!spec.length) return [];
+    const rows = await docRows(key, month);
+    return spec.map((t) => {
+      const files = rows.filter((r) => r.Doc_Type === t.type).map((r) => ({
+        id: r.Doc_ID, name: r.File_Name, mimeType: r.Mime_Type, sizeKb: toNum(r.Size_KB), at: r.Created_At, by: r.Created_By,
+      }));
+      return { ...t, files, missing: t.required && !files.length };
+    });
+  }
 
   async function approvers() {
     const [settings, users] = await Promise.all([db.repo('settings').findAll().catch(() => []), db.repo('users').findAll().catch(() => [])]);
@@ -383,7 +358,57 @@ function createBillsService({ db, cleaning = null, clock = () => new Date(), log
         figures: live.figures, checks: live.checks, blocked: live.checks.some((c) => c.level === 'block'),
         breakdown: live.breakdown.map((g) => ({ name: g.name, entries: g.entries, ...(showMoney && (MODULES[key].amount || key === 'cleaning') ? { amount: g.amount } : {}) })),
         changedSinceSent: Boolean(b && LOCKING.has(p.stage) && (toNum(b.Entries) !== live.entries || (showMoney && live.amount !== null && Math.abs((toNum(b.Amount) || 0) - live.amount) > 0.5))),
+        docs: await docsOf(key, month),
+        canAttach: hasPermission(ctx.role, 'bills:create') && (!p.stage || p.stage === 'None' || p.stage === 'Rejected' || OVERRIDE_ROLES.has(normalizeRole(ctx.role))),
+        canRemoveDocs: OVERRIDE_ROLES.has(normalizeRole(ctx.role)),
       };
+    },
+
+    /** body = { type, fileName, mimeType, data (base64) } – attach one file to a bill (before it is sent, or by an Admin). */
+    async attach(key, month, body = {}, ctx = {}) {
+      moduleOf(key); checkMonth(month, key);
+      if (!hasPermission(ctx.role, 'bills:create')) throw new ValidationError('Your role cannot attach documents');
+      const t = (MODULES[key].docs || []).find((d) => d.type === body.type);
+      if (!t) throw new ValidationError(`${MODULES[key].label} bills take: ${(MODULES[key].docs || []).map((d) => d.label).join(', ') || 'no documents'}`, { fields: { type: 'unknown document type' } });
+      const b = billOf(await bills.findAll(), key, month);
+      const stage = b ? collapse(b.Stage) : '';
+      if (stage && stage !== 'Rejected' && !OVERRIDE_ROLES.has(normalizeRole(ctx.role))) throw new ValidationError('This bill is already sent – documents can be added only before sending or after it is sent back');
+      const mime = String(body.mimeType || '').toLowerCase();
+      if (!(DOC_MIME.test(mime) || (t.type === 'gps' && GPS_MIME.test(mime)))) throw new ValidationError(`Attach a photo or PDF${t.type === 'gps' ? ', or a GPS file (CSV, Excel, KML, GPX)' : ''}`, { fields: { file: 'type not allowed' } });
+      const data = String(body.data || '').replace(/^data:[^,]*,/, '');
+      if (!data) throw new ValidationError('Choose a file', { fields: { file: 'required' } });
+      const bin = atob(data);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      if (bytes.length > MAX_DOC_BYTES) throw new ValidationError('The file is larger than 10 MB – take the photo again at a lower size or save the PDF smaller', { fields: { file: 'too large' } });
+      if (!drive || !drive.enabled) throw new AppError('Google Drive for documents is not set up yet', { status: 424, code: 'NOT_SET_UP' });
+      const ext = (String(body.fileName || '').match(/\.[a-z0-9]{2,5}$/i) || [''])[0];
+      const name = `${MODULES[key].label} ${month} – ${t.label} – ${toIstIso(clock()).slice(0, 16).replace('T', ' ').replace(':', '')}${ext}`.replace(/[\\/:*?"<>|]+/g, ' ');
+      const file = await drive.upload({ path: [month, MODULES[key].label], name, mimeType: mime, bytes });
+      const row = await db.repo('billDocs').insert({
+        Module: key, Month: month, Doc_Type: t.type, File_Name: collapse(body.fileName || name).slice(0, 150) || name,
+        Drive_File_ID: file.id, Mime_Type: mime, Size_KB: Math.max(1, Math.round(bytes.length / 1024)), Notes: '',
+      }, ctx);
+      return { id: row.Doc_ID, docs: await docsOf(key, month) };
+    },
+
+    /** The file of one document (for viewing / downloading by anyone who can see bills). */
+    async docFile(id) {
+      const row = (await db.repo('billDocs').findAll()).find((d) => d.Doc_ID === id && !['true', 'TRUE'].includes(String(d.Is_Deleted)));
+      if (!row) throw new NotFoundError('Document not found');
+      if (!drive || !drive.enabled) throw new AppError('Google Drive for documents is not set up yet', { status: 424, code: 'NOT_SET_UP' });
+      const f = await drive.download(row.Drive_File_ID);
+      return { bytes: f.bytes, mimeType: row.Mime_Type || f.mimeType, name: row.File_Name };
+    },
+
+    /** Admins only: take a wrong document off the bill (the file stays in Drive). */
+    async removeDoc(id, ctx = {}) {
+      if (!OVERRIDE_ROLES.has(normalizeRole(ctx.role))) throw new ValidationError('Only an Admin can remove a document');
+      const repo = db.repo('billDocs');
+      const row = (await repo.findAll()).find((d) => d.Doc_ID === id);
+      if (!row) throw new NotFoundError('Document not found');
+      await repo.softDelete(id, { ...ctx, expectedVersion: Number(row.Version) });
+      return { docs: await docsOf(row.Module, row.Month) };
     },
 
     /** Send (or send again after it was sent back): goes to level 1. */
@@ -394,6 +419,8 @@ function createBillsService({ db, cleaning = null, clock = () => new Date(), log
       const live = await compute(key, month);
       const block = live.checks.filter((c) => c.level === 'block');
       if (block.length) throw new ValidationError(`Cannot send yet: ${block.map((c) => c.text).join(' · ')}`);
+      const missingDocs = (await docsOf(key, month)).filter((d) => d.missing);
+      if (missingDocs.length) throw new ValidationError(`Attach first: ${missingDocs.map((d) => d.label).join(', ')}`, { fields: { docs: 'required documents missing' } });
       const now = toIstIso(clock());
       const fresh = {
         Stage: 'L1', Entries: live.entries, Amount: live.amount ?? '', Submitted_By: ctx.userId || '', Submitted_At: now,

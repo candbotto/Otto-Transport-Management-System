@@ -45,6 +45,7 @@ const { billsRoutes } = require('./modules/bills/bills.routes');
 const { createCleanupService } = require('./modules/cleanup/cleanup.service');
 const { createDigestService } = require('./modules/digest/digest.service');
 const { createMailer } = require('./services/mail.service');
+const { createDrive } = require('./services/drive.service');
 const { cleanupRoutes } = require('./modules/cleanup/cleanup.routes');
 const { createAuditViewer } = require('./modules/audit/audit.viewer');
 const { overtimeRoutes, approvalsRoutes, auditRoutes } = require('./modules/overtime/overtime.routes');
@@ -67,7 +68,7 @@ const { anyDate } = require('./modules/expenses/expense.common');
  * `db` is passed in (not created here) so tests can supply a fake.
  */
 function createApp({
-  config, db, logger = defaultLogger, googleVerify, passwordParams, clock, reminderClient = null, archiveClient = null, store = null, health = null,
+  config, db, logger = defaultLogger, googleVerify, passwordParams, clock, reminderClient = null, archiveClient = null, store = null, health = null, drive: driveOverride = null,
 }) {
   const verify = googleVerify !== undefined ? googleVerify : createGoogleVerifier({
     clientId: config.auth.googleClientId, allowedDomains: config.auth.googleAllowedDomains,
@@ -113,6 +114,7 @@ function createApp({
 
   // Imports send whole statement files as rows; everything else stays small.
   app.use(['/api/v1/fastag/import', '/api/v1/food/import'], express.json({ limit: '12mb' }));
+  app.use('/api/v1/bills', express.json({ limit: '15mb' })); // bill documents (photos / PDFs up to 10 MB, sent as base64)
   app.use(express.json({ limit: '100kb' }));
 
   app.use('/api/v1/health', healthRoutes());
@@ -160,11 +162,20 @@ function createApp({
   app.locals.overtimeService = overtimeService;
   app.use('/api/v1/overtime', requireUser, overtimeRoutes({ service: overtimeService }));
   app.use('/api/v1/approvals', requireUser, approvalsRoutes({ service: createApprovalsService({ db, clock, logger }) }));
-  const billsService = createBillsService({ db, cleaning: cleaningService, clock, logger });
+  const sheetsCfg = config.sheets || {};
+  // Sender of OTMS mails and owner of saved documents: MAIL_FROM, else App_Settings "mailFrom" (28 Dec 2026).
+  const sender = async () => {
+    if (config.mail && config.mail.from) return config.mail.from;
+    const rows = await db.repo('settings').findAll().catch(() => []);
+    const r = rows.find((x) => String(x.Setting_Key).trim() === 'mailFrom' && !['true', 'TRUE'].includes(String(x.Is_Deleted)));
+    return r ? String(r.Setting_Value || '').trim() || null : null;
+  };
+  const drive = driveOverride || createDrive({ clientEmail: sheetsCfg.clientEmail, privateKey: sheetsCfg.privateKey, subject: sender,
+    rootFolderId: (config.mail && config.mail.docsFolderId) || '1BBS5EE0U7Rjty2SVE8s-ZR4VF780b7NS' }); // "OTMS Bill Documents"
+  const billsService = createBillsService({ db, cleaning: cleaningService, clock, logger, drive });
   app.use('/api/v1/bills', requireUser, billsRoutes({ service: billsService }));
   // Pending-work mail at 10:00 IST (27 Dec 2026), sent as MAIL_FROM through Gmail.
-  const sheetsCfg = config.sheets || {};
-  const mailer = createMailer({ clientEmail: sheetsCfg.clientEmail, privateKey: sheetsCfg.privateKey, from: (config.mail && config.mail.from) || 'candbotto@propotentia.com' });
+  const mailer = createMailer({ clientEmail: sheetsCfg.clientEmail, privateKey: sheetsCfg.privateKey, from: sender });
   app.locals.digest = createDigestService({ db, bills: billsService, mailer, clock: clock || (() => new Date()), logger });
   app.use('/api/v1/audit', requireUser, auditRoutes({ service: createAuditViewer({ db }) }));
   // Speed: lists, the dashboard and reports reuse their last answer until the data changes (same answer, no

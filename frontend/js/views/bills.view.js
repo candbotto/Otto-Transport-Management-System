@@ -118,7 +118,7 @@ export async function render(outlet) {
     const buttons = [
       h('button', { class: 'btn', onclick: () => load() }, '← All bills'),
       h('button', { class: 'btn', onclick: () => printBill(b) }, 'Print bill'),
-      b.canSend ? h('button', { class: 'btn primary', disabled: b.blocked, title: b.blocked ? 'Fix the “Must fix” items first' : '', onclick: () => send(b) }, b.stage === 'Rejected' ? 'Send again for approval' : 'Send for approval') : null,
+      b.canSend ? h('button', { class: 'btn primary', disabled: b.blocked || (b.docs || []).some((d) => d.missing), title: b.blocked ? 'Fix the “Must fix” items first' : (b.docs || []).some((d) => d.missing) ? 'Attach the required documents first' : '', onclick: () => send(b) }, b.stage === 'Rejected' ? 'Send again for approval' : 'Send for approval') : null,
       b.canDecide ? h('button', { class: 'btn', onclick: () => decide(b, 'reject') }, 'Send back') : null,
       b.canDecide ? h('button', { class: 'btn primary', disabled: b.blocked, onclick: () => decide(b, 'approve') }, b.override ? `Approve for level ${b.waitingLevel} (override)` : b.waitingLevel === 3 ? 'Final approval' : 'Approve') : null,
       b.canReopen ? h('button', { class: 'btn', onclick: () => decide(b, 'reopen') }, 'Reopen (Admin)') : null,
@@ -129,9 +129,76 @@ export async function render(outlet) {
       b.changedSinceSent ? h('div', { class: 'status warn', role: 'alert' }, 'The entries changed after this bill was sent – check the figures before approving.') : null,
       timeline(b),
       figTiles,
+      b.docs && b.docs.length ? docsSection(b) : null,
       h('h2', { class: 'sec-title' }, 'Checks before approval'), checks,
       h('h2', { class: 'sec-title' }, `By ${groupLabel.toLowerCase()}`), breakdown,
       h('p', { class: 'note' }, 'While a bill is with the approvers, and after it is approved, that module’s entries for the month cannot be changed. An approver can send it back with a reason; an Admin can reopen an approved bill.')));
+  }
+
+  // ---------------------------------------------------------------- attached documents (28 Dec 2026)
+  function docsSection(b) {
+    const fmtSize = (kb) => (kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb || 0} KB`);
+    const rows = b.docs.map((d) => {
+      const input = h('input', { type: 'file', hidden: true, accept: d.type === 'gps' ? 'image/*,application/pdf,.csv,.xls,.xlsx,.kml,.gpx' : 'image/*,application/pdf', multiple: true,
+        onchange: async (e) => { const files = [...e.target.files]; e.target.value = ''; for (const f of files) await upload(b, d, f, addBtn); } });
+      const addBtn = h('button', { class: `btn small${d.missing ? ' primary' : ''}`, type: 'button', onclick: () => input.click() }, d.files.length ? '+ Add another' : '+ Attach');
+      return h('tr', {},
+        h('td', {}, h('b', {}, d.label), ' ', d.required ? (d.missing ? h('span', { class: 'pill bad' }, 'Required – missing') : h('span', { class: 'pill good' }, 'Attached')) : h('span', { class: 'pill muted' }, 'If available')),
+        h('td', {}, d.files.length ? d.files.map((f) => h('div', { class: 'doc-file' },
+          h('span', { class: 'doc-name' }, f.name), h('small', { class: 's' }, ` · ${fmtSize(f.sizeKb)} · ${formatDateTime(f.at)}`), ' ',
+          h('button', { class: 'btn small', type: 'button', onclick: (e) => viewDoc(f, false, e.currentTarget) }, 'View'),
+          h('button', { class: 'btn small', type: 'button', onclick: (e) => viewDoc(f, true, e.currentTarget) }, 'Download'),
+          b.canRemoveDocs ? h('button', { class: 'btn small', type: 'button', onclick: () => removeDoc(b, f) }, 'Remove') : null))
+          : h('span', { class: 's' }, 'Nothing attached')),
+        h('td', { class: 'lc-actions' }, b.canAttach ? [input, addBtn] : null));
+    });
+    return h('div', {},
+      h('h2', { class: 'sec-title' }, 'Attached documents', h('small', {}, b.canAttach ? 'Photo or PDF, up to 10 MB each' : 'View or download the copies sent with this bill')),
+      h('div', { class: 'tbl-wrap' }, h('table', { class: 'list-cards docs-table' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Document'), h('th', {}, 'Files'), h('th', {}, ''))), h('tbody', {}, rows))));
+  }
+
+  /** Photos are made smaller in the browser (longest side 2000 px) so they upload fast and stay readable. */
+  async function shrink(file) {
+    if (!/^image\/(jpeg|png|webp)$/i.test(file.type) || file.size < 1.5 * 1024 * 1024) return file;
+    try {
+      const bmp = await createImageBitmap(file);
+      const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.82));
+      return blob && blob.size < file.size ? new File([blob], file.name.replace(/\.\w+$/, '.jpg'), { type: 'image/jpeg' }) : file;
+    } catch { return file; }
+  }
+  const asBase64 = (file) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).replace(/^data:[^,]*,/, '')); fr.onerror = () => rej(new Error('Could not read the file')); fr.readAsDataURL(file); });
+  const guessMime = (f) => f.type || ({ csv: 'text/csv', kml: 'application/vnd.google-earth.kml+xml', gpx: 'application/gpx+xml', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xls: 'application/vnd.ms-excel', pdf: 'application/pdf' }[(f.name.split('.').pop() || '').toLowerCase()] || '');
+
+  async function upload(b, d, file, btn) {
+    const label = btn.textContent; btn.disabled = true; btn.textContent = 'Uploading…';
+    try {
+      const small = await shrink(file);
+      if (small.size > 10 * 1024 * 1024) throw new Error(`${file.name} is larger than 10 MB`);
+      await api.post(`/api/v1/bills/${b.module}/${b.month}/docs`, { type: d.type, fileName: small.name, mimeType: guessMime(small), data: await asBase64(small) });
+      toast(`${d.label} attached`);
+      drawDetail(await api.get(`/api/v1/bills/${b.module}/${b.month}`));
+    } catch (err) { toast(err.message, 'bad'); btn.disabled = false; btn.textContent = label; }
+  }
+
+  async function viewDoc(f, download, btn) {
+    const label = btn.textContent; btn.disabled = true; btn.textContent = 'Opening…';
+    const win = download ? null : window.open('', '_blank');
+    try {
+      const blob = await api.blob(`/api/v1/bills/docs/${encodeURIComponent(f.id)}/file`);
+      const url = URL.createObjectURL(blob);
+      if (download || !win) { const a = h('a', { href: url, download: f.name }); document.body.appendChild(a); a.click(); a.remove(); } else win.location.href = url;
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) { if (win) win.close(); toast(err.message, 'bad'); } finally { btn.disabled = false; btn.textContent = label; }
+  }
+
+  function removeDoc(b, f) {
+    dialog('Remove this document?', [h('p', {}, `${f.name} will be taken off the bill. The file stays in the OTMS Bill Documents folder in Google Drive.`)], async (setError) => {
+      try { await api.del(`/api/v1/bills/docs/${encodeURIComponent(f.id)}`); drawDetail(await api.get(`/api/v1/bills/${b.module}/${b.month}`)); return true; } catch (err) { setError(err.message); return false; }
+    }, 'Remove');
   }
 
   async function send(b) {

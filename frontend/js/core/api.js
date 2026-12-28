@@ -131,10 +131,22 @@ export async function request(path, { method = 'GET', body, auth = true, retry =
   return json ? json.data : null;
 }
 
+/** A file (e.g. an attached bill copy) as a Blob, with the same sign-in handling as request(). */
+export async function requestBlob(path, retry = true) {
+  const res = await rawFetch(path, { token: accessToken });
+  if (res.status === 401 && retry) {
+    if (await refreshSession()) return requestBlob(path, false);
+    listeners.expired();
+  }
+  if (!res.ok) { const json = await readJson(res); throw new ApiError(res.status, (json && json.error) || {}); }
+  return res.blob();
+}
+
 export const api = {
   get: (p, o) => request(p, { ...o, method: 'GET' }),
   post: (p, body, o) => request(p, { ...o, method: 'POST', body }),
   put: (p, body, o) => request(p, { ...o, method: 'PUT', body }),
   patch: (p, body, o) => request(p, { ...o, method: 'PATCH', body }),
   del: (p, o) => request(p, { ...o, method: 'DELETE' }),
+  blob: (p) => requestBlob(p),
 };

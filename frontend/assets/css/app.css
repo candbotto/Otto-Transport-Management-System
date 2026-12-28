@@ -780,3 +780,9 @@ select.dp-bus-sel { min-width: 140px; padding: 4px 6px; font: inherit; font-size
 .guide-part ol, .guide-part ul { margin: 0; padding-left: 22px; line-height: 1.6; }
 .guide-part li + li { margin-top: 6px; }
 @media print { .guide .card { break-inside: avoid; border: 1px solid #c6cad0; box-shadow: none; } .no-print { display: none !important; } }
+
+/* Bill documents (28 Dec 2026) */
+.docs-table td:first-child { min-width: 200px; }
+.doc-file { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 0; }
+.doc-file + .doc-file { border-top: 1px dashed var(--line); }
+.doc-name { font-weight: 600; word-break: break-all; }

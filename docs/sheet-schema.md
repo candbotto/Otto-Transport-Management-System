@@ -610,11 +610,24 @@ sheets (cleaning, food) list the month's bill approvals under the table. Prints 
   the Cloudflare and Pages deploys check the live site afterwards.
 
 ### 28 Dec 2026 – pending-work mail at 10:00 IST (no sheet changes)
-- Sent as MAIL_FROM (default candbotto@propotentia.com) through the Gmail API with the sheet's service account and
+- Sent as the OTMS sender (App_Settings "mailFrom", or MAIL_FROM) through the Gmail API with the sheet's service account and
   Workspace domain-wide delegation (scope https://www.googleapis.com/auth/gmail.send). No password stored.
 - Only to people with pending work. Data entry (one mail per address): yesterday's missing trips, bills / duty plans
   sent back, last month's bills not sent (from the 3rd), this week's duty plan not sent. Approvers: bills / duty plans
   waiting at their level.
-- Test mode by default: all mails to candbotto@propotentia.com. Optional App_Settings keys (only with approval):
+- Test mode by default: all mails to the sender address ("mailFrom"). Optional App_Settings keys (only with approval):
   digestMode = live, digestTestTo = another test address.
 - Storage page: preview of today's mails and "Send now". API: GET /api/v1/system/digest, POST /system/digest/send.
+
+### 28 Dec 2026 – bills for 4 modules, bill documents, mail as a table (approved by the owner)
+- Monthly bills now only for Cleaning, Maintenance, Food allowance and Overtime (plus the weekly duty plan).
+  Trips, Fuel and FASTag are not sent for approval and are no longer locked by a bill (Month lock still works).
+- New tab **Bill_Documents** (Doc_ID, Module, Month, Doc_Type, File_Name, Drive_File_ID, Mime_Type, Size_KB, Notes
+  + system columns). Files are in Drive folder "OTMS Bill Documents" › <month> › <module>, saved as the "mailFrom" user
+  (domain-wide delegation, scope https://www.googleapis.com/auth/drive). Required before sending:
+  Maintenance – bill copy; Overtime – vehicle entry pass + gate entry register (GPS optional);
+  Cleaning – gate entry register + alcohol check report; Food allowance – gate entry register (bus GPS optional).
+  Data entry attach (before sending / after sent back); everyone who sees bills can view / download; Admins remove.
+- App_Settings row SET-904 `mailFrom` = the OTMS sender address (kept out of the code).
+- 10 am mail: S.No / Pending item / Details table in Cambria, the same list attached as Excel; no missing-trip lines
+  for a Sunday.

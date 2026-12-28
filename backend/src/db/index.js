@@ -1,6 +1,7 @@
 'use strict';
 
-const BILL_MODULES = new Set(['trips', 'fuel', 'fastag', 'maintenance', 'food', 'cleaning', 'overtime', 'duties']);
+// 28 Dec 2026: Trips, Fuel and FASTag are no longer in bills, so a bill never locks them (Month lock still does).
+const BILL_MODULES = new Set(['maintenance', 'food', 'cleaning', 'overtime', 'duties']);
 const BILL_LOCKING = new Set(['L1', 'L2', 'L3', 'Approved']);
 
 const { Repository } = require('./repository');

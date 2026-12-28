@@ -1,12 +1,14 @@
 'use strict';
 
 const { toIstDate } = require('../../utils/dates');
+const { buildXlsx } = require('../../utils/xlsx');
 
 /**
  * Pending-work mail (27 Dec 2026, approved by the owner): every day at 10:00 IST, one mail to each person who has
  * work pending. Nobody with nothing pending gets a mail.
  *   Data entry (Operator / Supervisor), one mail per address:
- *     - yesterday's missing trip entries (vehicles that ran in the 7 days before but have no trip yesterday)
+ *     - yesterday's missing trip entries (vehicles that ran in the 7 days before but have no trip yesterday);
+ *       not when yesterday was a Sunday (28 Dec 2026: buses often do not run on Sunday)
  *     - bills / duty plans sent back and not yet resent
  *     - last month's bills not yet sent for approval (from the 3rd)
  *     - this week's duty plan not sent to approve
@@ -30,7 +32,7 @@ const anyDate = (v) => {
 const ENTRY_ROLES = new Set(['OPERATOR', 'SUPERVISOR']);
 const SITE = 'https://candbotto.github.io/Otto-Transport-Management-System/index.html';
 
-function createDigestService({ db, bills, mailer, clock = () => new Date(), testTo = 'candbotto@propotentia.com', logger = null }) {
+function createDigestService({ db, bills, mailer, clock = () => new Date(), testTo = null, logger = null }) {
   async function setting(key) {
     const rows = await db.repo('settings').findAll().catch(() => []);
     const r = rows.find((x) => !isDeleted(x) && String(x.Setting_Key).trim() === key);
@@ -50,46 +52,66 @@ function createDigestService({ db, bills, mailer, clock = () => new Date(), test
       if (d === yesterday) done.add(k);
       else if (d >= addDays(yesterday, -7) && d < yesterday) ran.set(k, String(t.Vehicle_No).trim());
     }
-    const missing = [...ran].filter(([k]) => !done.has(k)).map(([, v]) => v).sort();
-    if (missing.length) items.push({ group: `Trips not entered for ${dmy(yesterday)}`, link: 'daily/trips', lines: missing.map((v) => `${v} – ran in the last 7 days, no trip entered`) });
+    const sunday = new Date(`${yesterday}T00:00:00Z`).getUTCDay() === 0;
+    const missing = sunday ? [] : [...ran].filter(([k]) => !done.has(k)).map(([, v]) => v).sort();
+    if (missing.length) items.push({ group: `Trips not entered for ${dmy(yesterday)}`, link: 'daily/trips', lines: missing.map((v) => ({ item: v, detail: 'Ran in the last 7 days – no trip entered' })) });
 
     // 2–4 from the bills
     const lastMonth = addDays(`${today.slice(0, 7)}-01`, -1).slice(0, 7);
     const from = addDays(`${lastMonth}-01`, -62).slice(0, 7);
     const list = (await bills.list({ from, to: today.slice(0, 7) }, { role: 'OPERATOR', userId: 'DIGEST' })).data;
     const back = list.filter((b) => b.stage === 'Rejected');
-    if (back.length) items.push({ group: 'Sent back – fix and send again', link: 'bills/status', lines: back.map((b) => `${b.label} ${b.week ? `week of ${dmy(b.month)}` : monthName(b.month)}${b.rejected && b.rejected.reason ? ` – ${b.rejected.by}: ${b.rejected.reason}` : ''}`) });
+    if (back.length) items.push({ group: 'Sent back – fix and send again', link: 'bills/status', lines: back.map((b) => ({ item: `${b.label} – ${b.week ? `week of ${dmy(b.month)}` : monthName(b.month)}`, detail: b.rejected && b.rejected.reason ? `Sent back by ${b.rejected.by}: ${b.rejected.reason}` : 'Sent back' })) });
     if (Number(today.slice(8, 10)) >= 3) {
       const notSent = list.filter((b) => !b.week && b.month === lastMonth && (b.stage === 'None' || !b.stage) && b.entries > 0);
-      if (notSent.length) items.push({ group: `${monthName(lastMonth)} bills not sent for approval`, link: 'bills/status', lines: notSent.map((b) => `${b.label} – ${b.entries} entries`) });
+      if (notSent.length) items.push({ group: `${monthName(lastMonth)} bills not sent for approval`, link: 'bills/status', lines: notSent.map((b) => ({ item: `${b.label} – ${monthName(lastMonth)}`, detail: `${b.entries} entries – attach the documents and send for approval` })) });
     }
     const dow = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7;
     const monday = addDays(today, -dow);
     const plan = list.find((b) => b.week && b.module === 'duties' && b.month === monday);
-    if (!plan || plan.stage === 'None' || !plan.stage) items.push({ group: 'Duty plan', link: 'planning/duty-plan', lines: [`Week of ${dmy(monday)} – not sent to approve yet`] });
+    if (!plan || plan.stage === 'None' || !plan.stage) items.push({ group: 'Duty plan', link: 'planning/duty-plan', lines: [{ item: `Week of ${dmy(monday)}`, detail: 'Not sent to approve yet' }] });
     return items;
   }
 
   async function approverWork(userId, role) {
     const n = (await bills.notifications({ userId, role })).data.filter((x) => x.kind === 'waiting');
-    return n.length ? [{ group: 'Waiting for your approval', link: 'approvals/bills', lines: n.map((x) => `${x.title.replace(/ is waiting for your approval$/, '')} – ${x.text}`) }] : [];
+    return n.length ? [{ group: 'Waiting for your approval', link: 'approvals/bills', lines: n.map((x) => ({ item: x.title.replace(/ is waiting for your approval$/, ''), detail: x.text })) }] : [];
   }
 
-  function html(name, items, forWhom) {
-    const rows = items.map((it) => `
-      <tr><td style="padding:10px 0 4px;border-bottom:2px solid #f8a51a;font:bold 15px Cambria,Georgia,serif;color:#0b2014">${esc(it.group)}</td></tr>
-      <tr><td style="padding:6px 0 2px"><ul style="margin:0;padding-left:20px;font:14px/1.6 Calibri,Arial,sans-serif;color:#0b2014">${it.lines.slice(0, 40).map((l) => `<li>${esc(l)}</li>`).join('')}${it.lines.length > 40 ? `<li>… and ${it.lines.length - 40} more</li>` : ''}</ul>
-        <a href="${SITE}#/${it.link}" style="display:inline-block;margin:6px 0 8px;font:13px Calibri,Arial,sans-serif;color:#b07d18">Open in OTMS ›</a></td></tr>`).join('');
-    return `<div style="background:#fafafa;padding:16px"><table role="presentation" style="max-width:620px;margin:auto;background:#fff;border:1px solid #dce2ea;border-radius:10px;padding:18px 22px;border-collapse:separate">
-      ${forWhom ? `<tr><td style="background:#fff3dc;padding:8px 10px;border-radius:6px;font:13px Calibri,Arial,sans-serif;color:#b07d18"><b>Test mail</b> – in normal use this goes to ${esc(forWhom)}</td></tr>` : ''}
-      <tr><td style="font:bold 20px Cambria,Georgia,serif;color:#0b2014;text-align:center;padding-top:6px">Otto Clothing Pvt Ltd</td></tr>
-      <tr><td style="font:14px Cambria,Georgia,serif;color:#5f6b7a;text-align:center;padding-bottom:8px;border-bottom:3px solid #f8a51a">OTMS – pending work</td></tr>
-      <tr><td style="padding-top:12px;font:14px Calibri,Arial,sans-serif;color:#0b2014">Dear ${esc(name)},<br>these items are pending in OTMS:</td></tr>
-      ${rows}
-      <tr><td style="padding-top:14px;font:12px Calibri,Arial,sans-serif;color:#5f6b7a">Sent every day at 10:00 only when something is pending. – OTMS, prepared by C&amp;B Consulting &amp; Beyond</td></tr>
-    </table></div>`;
+  // 28 Dec 2026: the mail is a table in Cambria (C&B theme), with the same list attached as an Excel file.
+  const F = 'font-family:Cambria,Georgia,serif';
+  function html(name, items, forWhom, date) {
+    let n = 0;
+    const body = items.map((it) => `
+      <tr><td colspan="4" style="${F};background:#0b2014;color:#fff;font-weight:bold;font-size:14px;padding:7px 10px">${esc(it.group)} (${it.lines.length})
+        <a href="${SITE}#/${it.link}" style="${F};color:#f8a51a;font-weight:normal;font-size:12px;float:right">Open in OTMS ›</a></td></tr>
+      ${it.lines.slice(0, 60).map((l, i) => `<tr style="background:${i % 2 ? '#fafafa' : '#fff'}">
+        <td style="${F};font-size:13px;padding:6px 10px;border-bottom:1px solid #eceeef;text-align:right;color:#5f6b7a">${n += 1}</td>
+        <td style="${F};font-size:13px;padding:6px 10px;border-bottom:1px solid #eceeef;font-weight:bold">${esc(l.item)}</td>
+        <td style="${F};font-size:13px;padding:6px 10px;border-bottom:1px solid #eceeef" colspan="2">${esc(l.detail)}</td></tr>`).join('')}
+      ${it.lines.length > 60 ? `<tr><td colspan="4" style="${F};font-size:12px;color:#5f6b7a;padding:6px 10px">… and ${it.lines.length - 60} more – see the attached Excel file</td></tr>` : ''}`).join('');
+    return `<div style="background:#fafafa;padding:16px">
+<table role="presentation" cellspacing="0" cellpadding="0" style="max-width:700px;width:100%;margin:auto;background:#fff;border:1px solid #dce2ea;border-radius:10px;padding:18px 22px">
+  ${forWhom ? `<tr><td style="${F};background:#fff3dc;padding:8px 10px;border-radius:6px;font-size:13px;color:#b07d18"><b>Test mail</b> – in normal use this goes to ${esc(forWhom)}</td></tr>` : ''}
+  <tr><td style="${F};font-weight:bold;font-size:22px;color:#0b2014;text-align:center;padding-top:8px">Otto Clothing Pvt Ltd</td></tr>
+  <tr><td style="${F};font-weight:bold;font-size:16px;color:#0b2014;text-align:center;padding:2px 0 8px;border-bottom:3px solid #f8a51a">Pending Work Report – ${esc(dmy(date))}</td></tr>
+  <tr><td style="${F};font-size:14px;color:#0b2014;padding:12px 0">Dear ${esc(name)},<br>the following ${n || items.reduce((s, it) => s + it.lines.length, 0)} item(s) are pending in OTMS. The same list is attached as an Excel file.</td></tr>
+  <tr><td><table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;border:1px solid #dce2ea">
+    <tr><th style="${F};background:#f8a51a;color:#0b2014;font-size:13px;padding:7px 10px;text-align:right;width:44px">S.No</th>
+        <th style="${F};background:#f8a51a;color:#0b2014;font-size:13px;padding:7px 10px;text-align:left">Pending item</th>
+        <th style="${F};background:#f8a51a;color:#0b2014;font-size:13px;padding:7px 10px;text-align:left" colspan="2">Details</th></tr>
+    ${body}
+  </table></td></tr>
+  <tr><td style="${F};font-size:12px;color:#5f6b7a;padding-top:14px">Sent every day at 10:00 only when something is pending. – OTMS, prepared by C&amp;B Consulting &amp; Beyond</td></tr>
+</table></div>`;
   }
-  const text = (name, items) => `Dear ${name},\nthese items are pending in OTMS:\n\n${items.map((it) => `${it.group}\n${it.lines.map((l) => ` - ${l}`).join('\n')}\n${SITE}#/${it.link}`).join('\n\n')}\n`;
+  const text = (name, items) => `Dear ${name},\nthese items are pending in OTMS:\n\n${items.map((it) => `${it.group}\n${it.lines.map((l) => ` - ${l.item}: ${l.detail}`).join('\n')}\n${SITE}#/${it.link}`).join('\n\n')}\n`;
+  function excel(name, items, date) {
+    let n = 0;
+    const rows = items.flatMap((it) => it.lines.map((l) => [String(n += 1), it.group, l.item, l.detail]));
+    return buildXlsx([{ name: 'Pending work', title: `OTMS – Pending work for ${name}`, meta: [`Otto Clothing Pvt Ltd · ${dmy(date)}`],
+      head: ['S.No', 'Pending', 'Item', 'Details'], rows, types: ['int', 'text', 'text', 'text'] }], { title: `OTMS pending work ${date}` });
+  }
 
   return {
     /** Who gets what today. Nothing is sent. */
@@ -111,7 +133,8 @@ function createDigestService({ db, bills, mailer, clock = () => new Date(), test
         if (items.length) out.push({ to: u.Email.trim(), name: u.Display_Name || u.Username, role: 'Approver', items });
       }
       const live = (await setting('digestMode')).toLowerCase() === 'live';
-      return { date: today, mode: live ? 'live' : 'test', testTo: (await setting('digestTestTo')) || testTo, mails: out };
+      // Test address: App_Settings "digestTestTo", else the sender itself ("mailFrom").
+      return { date: today, mode: live ? 'live' : 'test', testTo: (await setting('digestTestTo')) || testTo || (await setting('mailFrom')), mails: out };
     },
 
     /** Sends today's mails (test mode: all to the test address). */
@@ -122,7 +145,8 @@ function createDigestService({ db, bills, mailer, clock = () => new Date(), test
         const to = p.mode === 'live' ? m.to : p.testTo;
         const subject = `OTMS – ${m.items.reduce((s, it) => s + it.lines.length, 0)} pending item(s) – ${dmy(p.date)}${p.mode === 'live' ? '' : ` [test: for ${m.name}]`}`;
         try {
-          await mailer.send({ to, subject, html: html(m.name, m.items, p.mode === 'live' ? null : `${m.name} <${m.to}>`), text: text(m.name, m.items) });
+          await mailer.send({ to, subject, html: html(m.name, m.items, p.mode === 'live' ? null : `${m.name} <${m.to}>`, p.date), text: text(m.name, m.items),
+            attachments: [{ name: `OTMS pending work ${p.date}.xlsx`, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', bytes: excel(m.name, m.items, p.date) }] });
           sent.push({ for: m.to, to, ok: true });
         } catch (err) {
           sent.push({ for: m.to, to, ok: false, error: err.message });

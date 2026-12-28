@@ -79,11 +79,21 @@ async function visit(page, errors, who, route) {
     await ctx.close();
   }
 
-  console.log('approval flow: data entry sends the fuel bill, the three approvers approve it in turn:');
+  console.log('approval flow: data entry attaches the gate register, sends the food bill, the three approvers approve it:');
   {
     const month = (() => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); })();
     const { ctx, page } = await signIn(browser, 'op');
-    const sent = await page.evaluate(async (m) => { const { api } = await import('./js/core/api.js'); return api.post('/api/v1/bills/send', { module: 'fuel', month: m }).then((x) => x.stage, (e) => `ERR ${e.message}`); }, month);
+    // The bill screen: Send is blocked until the gate register is attached; attach a (fake) PDF through the file box.
+    await page.goto(`${SITE}#/bills/status?module=food&month=${month}`);
+    await page.waitForSelector('.docs-table', { timeout: 15000 });
+    const sendBtn = page.locator('.bill-actions button:has-text("Send for approval")');
+    if (!(await sendBtn.isDisabled())) fail('op', 'bill documents', 'Send was allowed without the gate register');
+    await page.locator('.docs-table tr:has-text("Gate entry register") input[type=file]').setInputFiles({ name: 'gate-register.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 fake test copy') });
+    await page.waitForSelector('.docs-table tr:has-text("Gate entry register") .doc-file', { timeout: 15000 });
+    console.log('  ✓ gate register attached');
+    await sendBtn.click();
+    await page.waitForFunction(() => /Waiting|with /i.test((document.querySelector('.bill-card .pill') || {}).textContent || ''), null, { timeout: 15000 }).catch(() => {});
+    const sent = await page.evaluate(async (m) => { const { api } = await import('./js/core/api.js'); return (await api.get(`/api/v1/bills/food/${m}`)).stage; }, month);
     if (sent !== 'L1') fail('op', 'send bill', `expected L1, got ${sent}`); else console.log('  ✓ sent');
     await ctx.close();
     for (const who of ['l1', 'l2', 'l3']) {
@@ -94,6 +104,10 @@ async function visit(page, errors, who, route) {
       await s.page.click('#bell-btn');
       await s.page.click('.bell-list li a');
       await s.page.waitForSelector('.bill-card', { timeout: 15000 });
+      if (who === 'l1') {
+        const dl = await Promise.all([s.page.waitForEvent('download', { timeout: 15000 }), s.page.locator('.doc-file button:has-text("Download")').first().click()]).then(([d]) => d).catch(() => null);
+        if (!dl) fail(who, 'bill documents', 'approver could not download the attached copy'); else console.log(`  ✓ approver downloaded ${dl.suggestedFilename()}`);
+      }
       await s.page.locator('.bill-actions button.primary').click();
       await s.page.locator('dialog[open] button[type=submit]').click();
       await s.page.waitForTimeout(1500);
@@ -101,8 +115,8 @@ async function visit(page, errors, who, route) {
       await s.ctx.close();
     }
     const s = await signIn(browser, 'op');
-    const stage = await s.page.evaluate(async (m) => { const { api } = await import('./js/core/api.js'); return (await api.get(`/api/v1/bills/fuel/${m}`)).stage; }, month);
-    if (stage !== 'Approved') fail('op', 'approval flow', `expected Approved, got ${stage}`); else console.log('  ✓ fully approved, fuel month locked');
+    const stage = await s.page.evaluate(async (m) => { const { api } = await import('./js/core/api.js'); return (await api.get(`/api/v1/bills/food/${m}`)).stage; }, month);
+    if (stage !== 'Approved') fail('op', 'approval flow', `expected Approved, got ${stage}`); else console.log('  ✓ fully approved, food month locked');
     await s.ctx.close();
   }
 

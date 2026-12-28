@@ -40,6 +40,7 @@ async function main() {
   for (let d = 1; d <= 10; d += 1) {
     const v = vehicles[d % 3]; const dr = drivers[d % 3]; const day = `${last}-${String(d).padStart(2, '0')}`;
     await db.repo('trips').insert({ Trip_Date: day, Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Driver_ID: dr.Driver_ID, Driver_Name: dr.Driver_Name, Start_KM: 1000 + d * 50, Closing_KM: 1040 + d * 50, Total_KM: 40, Trip_Type: 'Pickup', Employees_Travelled: 30, Seating_Capacity: 40 }, ctx);
+    if (d <= 3) await db.repo('food').insert({ Allowance_Date: day, Driver_ID: dr.Driver_ID, Driver_Name: dr.Driver_Name, Vehicle_No: v.Vehicle_No, Purpose_Of_Work: 'Night duty', Allowance_Amount: 150 }, ctx);
     await db.repo('fuel').insert({ Transaction_Date: day, Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Driver_ID: dr.Driver_ID, Driver_Name: dr.Driver_Name, Quantity: 20, Rate_Per_Unit: 90, Total_Amount: 1800, Odometer_KM: 5000 + d * 100 }, ctx);
   }
 
@@ -56,7 +57,11 @@ async function main() {
     jwt: { accessSecret: 'e2e-only-access-secret-0123456789abcdef', refreshSecret: 'e2e-only-refresh-secret-0123456789abcdef' },
     auth: { accessTtlSeconds: 3600, refreshTtlDays: 1, cookieSameSite: null, googleClientId: null, googleAllowedDomains: [] } };
   const quiet = { debug() {}, info() {}, warn() {}, error(m, x) { console.error('backend error:', m, x && x.error ? x.error.message : ''); } };
-  const app = createApp({ store: memoryStore(), config, db, logger: quiet, googleVerify: null, passwordParams: FAST });
+  // A fake Google Drive in memory for bill documents (nothing leaves this machine).
+  const files = new Map();
+  const drive = { enabled: true, async upload({ name, mimeType, bytes }) { const id = `FAKE-${files.size + 1}`; files.set(id, { name, mimeType, bytes }); return { id }; },
+    async download(id) { const f = files.get(id); return { bytes: f.bytes, mimeType: f.mimeType }; } };
+  const app = createApp({ store: memoryStore(), config, db, logger: quiet, googleVerify: null, passwordParams: FAST, drive });
   await new Promise((r) => app.listen(3000, r));
   const root = path.join(__dirname, '..', 'frontend');
   const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };

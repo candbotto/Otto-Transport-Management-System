@@ -12,17 +12,18 @@ const { createDigestService } = require('../src/modules/digest/digest.service');
 const W = (e) => [...getTab(e).columns, ...SYSTEM_COLUMNS];
 const row = (entity, vals) => { const h = W(entity); const o = Array(h.length).fill(''); Object.entries(vals).forEach(([k, v]) => { o[h.indexOf(k)] = v; }); o[h.indexOf('Is_Deleted')] = 'FALSE'; o[h.indexOf('Version')] = 1; return o; };
 
-function setup({ trips = [], users = [] } = {}) {
+function setup({ trips = [], users = [], food = [], now = '2026-12-16T04:35:00Z' } = {}) {
   const sheets = createFakeSheets({
     Counters: [getTab('counters').columns], Audit_Log: [getTab('auditLog').columns], Month_Locks: [W('monthLocks')], Monthly_Bills: [W('bills')],
     App_Settings: [W('settings'), row('settings', { Setting_ID: 'SET-1', Setting_Key: 'approvalLevel1User', Setting_Value: 'USR-L1' }), row('settings', { Setting_ID: 'SET-2', Setting_Key: 'approvalLevel2User', Setting_Value: 'USR-L2' }), row('settings', { Setting_ID: 'SET-3', Setting_Key: 'approvalLevel3User', Setting_Value: 'USR-L3' })],
     User_Master: [W('users'), ...users.map((u) => row('users', u))],
     Trip_Transactions: [W('trips'), ...trips.map((t, i) => row('trips', { Trip_ID: `TRP-${i}`, Total_KM: 10, ...t }))],
-    Fuel_Transactions: [W('fuel')], FASTag_Transactions: [W('fastag')], Maintenance_Transactions: [W('maintenance')], Food_Allowance: [W('food')], Cleaning_Transactions: [W('cleaning')], OT_Transactions: [W('overtime')], Duty_Allocations: [W('duties')],
+    Fuel_Transactions: [W('fuel')], FASTag_Transactions: [W('fastag')], Maintenance_Transactions: [W('maintenance')], Food_Allowance: [W('food'), ...food.map((f, i) => row('food', { Food_ID: `FD-${i}`, Allowance_Amount: 100, ...f }))], Bill_Documents: [W('billDocs')], Cleaning_Transactions: [W('cleaning')], OT_Transactions: [W('overtime')], Duty_Allocations: [W('duties')],
   });
-  const clock = () => new Date('2026-12-16T04:35:00Z');
+  const clock = () => new Date(now);
   const db = createDb({ client: sheets, clock });
-  const bills = createBillsService({ db, clock });
+  const drive = { enabled: true, upload: async () => ({ id: 'FILE-1' }), download: async () => ({}) };
+  const bills = createBillsService({ db, clock, drive });
   const sent = [];
   const mailer = { send: async (m) => { sent.push(m); return { id: 'x' }; } };
   return { db, bills, sent, digest: createDigestService({ db, bills, mailer, clock, testTo: 'test@example.com' }) };
@@ -39,21 +40,22 @@ test('pending mail: one mail per address, only for people with pending work, all
   const { digest, bills, sent } = setup({ users: USERS, trips: [
     { Trip_Date: '2026-12-12', Vehicle_No: 'TN 99 Z 0001' }, { Trip_Date: '2026-12-13', Vehicle_No: 'TN 99 Z 0002' },
     { Trip_Date: '2026-12-15', Vehicle_No: 'TN 99 Z 0002' }, // 0002 entered yesterday, 0001 missing
-    { Trip_Date: '2026-11-10', Vehicle_No: 'TN 99 Z 0001' }, // November has trips but no bill sent
-  ] });
-  await bills.send({ module: 'fuel', month: '2026-12' }, { userId: 'USR-OP1', role: 'OPERATOR' }).catch(() => null);
+  ], food: [{ Allowance_Date: '2026-11-10', Driver_Name: 'TESTDRIVER ONE' }] }); // November food has entries but no bill sent
   const p = await digest.preview();
   assert.equal(p.mode, 'test');
   const entry = p.mails.filter((m) => m.role === 'Data entry');
   assert.equal(entry.length, 1, 'two users with the same address get one mail');
   const groups = entry[0].items.map((i) => i.group);
   assert.ok(groups.includes('Trips not entered for 15 Dec 2026'));
-  assert.deepEqual(entry[0].items.find((i) => i.group.startsWith('Trips')).lines, ['TN 99 Z 0001 – ran in the last 7 days, no trip entered']);
+  assert.deepEqual(entry[0].items.find((i) => i.group.startsWith('Trips')).lines, [{ item: 'TN 99 Z 0001', detail: 'Ran in the last 7 days – no trip entered' }]);
+  assert.deepEqual(entry[0].items.find((i) => i.group.startsWith('Nov')).lines.map((l) => l.item), ['Food allowance – Nov 2026'], 'trips, fuel and FASTag are not bills');
   assert.ok(groups.includes('Nov 2026 bills not sent for approval'));
   assert.ok(groups.includes('Duty plan'));
   assert.deepEqual(p.mails.filter((m) => m.role === 'Approver').map((m) => m.to), [], 'nothing waits for approvers yet');
 
-  await bills.send({ module: 'trips', month: '2026-11' }, { userId: 'USR-OP1', role: 'OPERATOR' });
+  const opCtx = { userId: 'USR-OP1', role: 'OPERATOR' };
+  await bills.attach('food', '2026-11', { type: 'gate-register', mimeType: 'application/pdf', fileName: 'g.pdf', data: Buffer.from('%PDF fake').toString('base64') }, opCtx);
+  await bills.send({ module: 'food', month: '2026-11' }, opCtx);
   const p2 = await digest.preview();
   assert.deepEqual(p2.mails.filter((m) => m.role === 'Approver').map((m) => m.to), ['l1@example.com'], 'only level 1 has work');
 
@@ -62,6 +64,16 @@ test('pending mail: one mail per address, only for people with pending work, all
   assert.equal(sent.length, 2);
   assert.match(sent[0].subject, /\[test: for /);
   assert.match(sent[0].html, /Test mail/);
+  assert.match(sent[0].html, /font-family:Cambria/);
+  assert.match(sent[0].html, /<th[^>]*>S\.No<\/th>/);
+  assert.equal(sent[0].attachments[0].name, 'OTMS pending work 2026-12-16.xlsx');
+  assert.equal(String.fromCharCode(sent[0].attachments[0].bytes[0], sent[0].attachments[0].bytes[1]), 'PK', 'a real xlsx (zip) file');
+});
+
+test('pending mail: on Monday, Sunday trips are not asked for', async () => {
+  const { digest } = setup({ users: USERS, now: '2026-12-28T04:35:00Z', trips: [{ Trip_Date: '2026-12-26', Vehicle_No: 'TN 99 Z 0001' }] });
+  const entry = (await digest.preview()).mails.find((m) => m.role === 'Data entry');
+  assert.ok(!entry.items.some((i) => i.group.startsWith('Trips')), 'no missing-trip line for Sunday 27 Dec');
 });
 
 test('pending mail: nobody is mailed when nothing is pending', async () => {
