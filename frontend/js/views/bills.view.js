@@ -196,7 +196,7 @@ export async function render(outlet) {
   }
 
   function removeDoc(b, f) {
-    dialog('Remove this document?', [h('p', {}, `${f.name} will be taken off the bill. The file stays in the OTMS Bill Documents folder in Google Drive.`)], async (setError) => {
+    dialog('Remove this document?', [h('p', {}, `${f.name} will be taken off the bill (the file itself is kept in OTMS storage).`)], async (setError) => {
       try { await api.del(`/api/v1/bills/docs/${encodeURIComponent(f.id)}`); drawDetail(await api.get(`/api/v1/bills/${b.module}/${b.month}`)); return true; } catch (err) { setError(err.message); return false; }
     }, 'Remove');
   }

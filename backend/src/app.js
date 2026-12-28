@@ -45,7 +45,7 @@ const { billsRoutes } = require('./modules/bills/bills.routes');
 const { createCleanupService } = require('./modules/cleanup/cleanup.service');
 const { createDigestService } = require('./modules/digest/digest.service');
 const { createMailer } = require('./services/mail.service');
-const { createDrive } = require('./services/drive.service');
+const { createDocStore } = require('./services/docstore.service');
 const { cleanupRoutes } = require('./modules/cleanup/cleanup.routes');
 const { createAuditViewer } = require('./modules/audit/audit.viewer');
 const { overtimeRoutes, approvalsRoutes, auditRoutes } = require('./modules/overtime/overtime.routes');
@@ -170,8 +170,9 @@ function createApp({
     const r = rows.find((x) => String(x.Setting_Key).trim() === 'mailFrom' && !['true', 'TRUE'].includes(String(x.Is_Deleted)));
     return r ? String(r.Setting_Value || '').trim() || null : null;
   };
-  const drive = driveOverride || createDrive({ clientEmail: sheetsCfg.clientEmail, privateKey: sheetsCfg.privateKey, subject: sender,
-    rootFolderId: (config.mail && config.mail.docsFolderId) || '1BBS5EE0U7Rjty2SVE8s-ZR4VF780b7NS' }); // "OTMS Bill Documents"
+  // Bill documents are kept inside OTMS (Cloudflare storage) – 28 Dec 2026, the Google Drive permission is not available.
+  const drive = driveOverride || createDocStore({ store, clock: clock || (() => new Date()) });
+  app.locals.docs = drive;
   const billsService = createBillsService({ db, cleaning: cleaningService, clock, logger, drive });
   app.use('/api/v1/bills', requireUser, billsRoutes({ service: billsService }));
   // Pending-work mail at 10:00 IST (27 Dec 2026), sent as MAIL_FROM through Gmail.
@@ -256,7 +257,8 @@ function createApp({
   app.get('/api/v1/system/health', requireUser, authorize('storage:read'), async (req, res) => {
     const base = health ? await health.summary() : { since: null, last24: null, recent: [], daily: null };
     const backups = app.locals.backup && app.locals.backup.enabled ? await app.locals.backup.list() : [];
-    res.json({ data: { ...base, enabled: Boolean(health), backup: backups[0] || null, archive: archive.status().lastRun || null } });
+    const docs = app.locals.docs && app.locals.docs.usage ? await app.locals.docs.usage().catch(() => null) : null;
+    res.json({ data: { ...base, enabled: Boolean(health), backup: backups[0] || null, archive: archive.status().lastRun || null, docs } });
   });
 
   // Pending-work mail – C&B only: preview who gets what today; send now (test mode: all to the test address).

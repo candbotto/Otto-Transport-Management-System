@@ -631,3 +631,10 @@ sheets (cleaning, food) list the month's bill approvals under the table. Prints 
 - App_Settings row SET-904 `mailFrom` = the OTMS sender address (kept out of the code).
 - 10 am mail: S.No / Pending item / Details table in Cambria, the same list attached as Excel; no missing-trip lines
   for a Sunday.
+
+### 28 Dec 2026 (later) – bill documents kept inside OTMS, not in Google Drive
+- HO cannot give the Google admin (domain-wide delegation) permission, so the photocopies are stored in the OTMS
+  server's own storage on Cloudflare (Durable Object, SQLite), in 500 KB pieces; about 5 GB free.
+- Bill_Documents.Drive_File_ID now holds the OTMS storage file ID. View / download only through OTMS.
+- Storage › System health shows the number of document files and the space used.
+- The Drive folder "OTMS Bill Documents" is not used (it can be deleted).

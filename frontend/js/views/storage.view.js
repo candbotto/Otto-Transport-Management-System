@@ -201,6 +201,7 @@ async function healthSection() {
     ['Requests (24 h)', formatNumber(l.requests || 0), `${formatNumber(l.slow || 0)} slower than 1.5 s`],
     ['Google limit hits', formatNumber(l.limits || 0), 'Sheets read/write limit per minute'],
     ['Last backup', d.backup ? formatDateTime(d.backup.at) : 'None yet', backupAge !== null && backupAge > 26 ? 'More than a day old!' : d.backup ? `${formatNumber(d.backup.rows)} rows` : 'First one tonight at 23:00'],
+    ...(d.docs ? [['Bill documents', `${formatNumber(d.docs.files)} files`, `${(d.docs.bytes / 1048576).toFixed(1)} MB of about 5,000 MB`]] : []),
   ]);
   const daily = d.daily ? h('p', { class: `status${d.daily.ok ? '' : ' error'}` }, h('b', {}, `Daily check ${formatDate(d.daily.date)}: `), d.daily.ok ? 'all OK.' : d.daily.issues.join(' · ')) : null;
   const list = d.recent.length

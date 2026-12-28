@@ -213,3 +213,18 @@ test('bill documents: types per bill, photo or PDF only, saved in Drive by month
   await assert.rejects(() => bills.attach('food', '2026-11', { ...PDF, type: 'gps' }, op), /already sent/);
   await bills.attach('food', '2026-11', { ...PDF, type: 'gps' }, admin);
 });
+
+test('bill documents inside OTMS: a 1.2 MB file is kept in pieces and comes back the same', async () => {
+  const { createDocStore } = require('../src/services/docstore.service');
+  const { memoryStore } = require('../src/modules/storage/backup.service');
+  const store = memoryStore();
+  const docs = createDocStore({ store });
+  const bytes = new Uint8Array(1_200_000).map((_, i) => i % 251);
+  const { id } = await docs.upload({ path: ['2026-11', 'Overtime'], name: 'x.pdf', mimeType: 'application/pdf', bytes });
+  assert.equal((await store.list({ prefix: `docfile-data:${id}:` })).size, 3, '500 KB pieces');
+  const back = await docs.download(id);
+  assert.equal(back.mimeType, 'application/pdf');
+  assert.deepEqual(Buffer.from(back.bytes), Buffer.from(bytes));
+  assert.deepEqual(await docs.usage(), { files: 1, bytes: 1_200_000 });
+  await assert.rejects(() => docs.download('NOPE'), /not in OTMS storage/);
+});
