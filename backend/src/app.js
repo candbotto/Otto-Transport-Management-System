@@ -43,6 +43,8 @@ const { createApprovalsService } = require('./modules/approvals/approvals.servic
 const { createBillsService } = require('./modules/bills/bills.service');
 const { billsRoutes } = require('./modules/bills/bills.routes');
 const { createCleanupService } = require('./modules/cleanup/cleanup.service');
+const { createDigestService } = require('./modules/digest/digest.service');
+const { createMailer } = require('./services/mail.service');
 const { cleanupRoutes } = require('./modules/cleanup/cleanup.routes');
 const { createAuditViewer } = require('./modules/audit/audit.viewer');
 const { overtimeRoutes, approvalsRoutes, auditRoutes } = require('./modules/overtime/overtime.routes');
@@ -158,7 +160,12 @@ function createApp({
   app.locals.overtimeService = overtimeService;
   app.use('/api/v1/overtime', requireUser, overtimeRoutes({ service: overtimeService }));
   app.use('/api/v1/approvals', requireUser, approvalsRoutes({ service: createApprovalsService({ db, clock, logger }) }));
-  app.use('/api/v1/bills', requireUser, billsRoutes({ service: createBillsService({ db, cleaning: cleaningService, clock, logger }) }));
+  const billsService = createBillsService({ db, cleaning: cleaningService, clock, logger });
+  app.use('/api/v1/bills', requireUser, billsRoutes({ service: billsService }));
+  // Pending-work mail at 10:00 IST (27 Dec 2026), sent as MAIL_FROM through Gmail.
+  const sheetsCfg = config.sheets || {};
+  const mailer = createMailer({ clientEmail: sheetsCfg.clientEmail, privateKey: sheetsCfg.privateKey, from: (config.mail && config.mail.from) || 'candbotto@propotentia.com' });
+  app.locals.digest = createDigestService({ db, bills: billsService, mailer, clock: clock || (() => new Date()), logger });
   app.use('/api/v1/audit', requireUser, auditRoutes({ service: createAuditViewer({ db }) }));
   // Speed: lists, the dashboard and reports reuse their last answer until the data changes (same answer, no
   // recalculation over every row). Same figures as before – only kept, never altered.
@@ -240,6 +247,10 @@ function createApp({
     const backups = app.locals.backup && app.locals.backup.enabled ? await app.locals.backup.list() : [];
     res.json({ data: { ...base, enabled: Boolean(health), backup: backups[0] || null, archive: archive.status().lastRun || null } });
   });
+
+  // Pending-work mail – C&B only: preview who gets what today; send now (test mode: all to the test address).
+  app.get('/api/v1/system/digest', requireUser, authorize('storage:read'), async (req, res) => { res.json({ data: await app.locals.digest.preview() }); });
+  app.post('/api/v1/system/digest/send', requireUser, authorize('storage:manage'), async (req, res) => { res.json({ data: await app.locals.digest.run({ trigger: 'manual' }) }); });
 
   app.use(notFound());
   app.use(errorHandler({ logger }));

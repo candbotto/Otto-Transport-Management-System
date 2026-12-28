@@ -96,7 +96,7 @@ export async function render(outlet) {
     });
   }
 
-  const [healthCard, backups] = await Promise.all([healthSection(), backupsCard()]);
+  const [healthCard, backups, mailCard] = await Promise.all([healthSection(), backupsCard(), digestCard()]);
   mount(outlet,
     healthCard,
     backups,
@@ -117,6 +117,38 @@ export async function render(outlet) {
  * Daily backups (27 Dec 2026): every tab of the main sheet each night at 23:00 IST, kept 30 days in the server's own
  * storage (apart from Google). Download a day as Excel – one sheet per tab, values exactly as stored.
  */
+/** Pending-work mail (27 Dec 2026): who gets a mail at 10:00 today, and a button to send it now. */
+async function digestCard() {
+  const box = h('section', { class: 'card' }, h('h2', {}, 'Pending-work mail (10:00 daily)'));
+  const body = h('div');
+  box.appendChild(body);
+  async function draw() {
+    let p;
+    try { p = await api.get('/api/v1/system/digest'); } catch (err) { mount(body, h('p', { class: 'note' }, err.message)); return; }
+    const sendBtn = auth.can('storage:manage') ? h('button', { class: 'btn primary', type: 'button', disabled: !p.mails.length, onclick: async () => {
+      sendBtn.disabled = true; sendBtn.textContent = 'Sending…';
+      try {
+        const r = await api.post('/api/v1/system/digest/send', {});
+        const bad = r.sent.filter((x) => !x.ok);
+        if (bad.length) toast(bad[0].error, 'bad'); else toast(`${r.sent.length} mail(s) sent${r.mode === 'test' ? ` to ${p.testTo}` : ''}`);
+      } catch (err) { toast(err.message, 'bad'); } finally { sendBtn.disabled = false; sendBtn.textContent = 'Send now'; }
+    } }, 'Send now') : null;
+    mount(body,
+      h('p', { class: 'note' }, p.mode === 'test'
+        ? `Test mode: every mail goes to ${p.testTo}, marked with whom it is for. Only people with pending work get a mail.`
+        : 'Live: each person gets their own mail. Only people with pending work get a mail.'),
+      p.mails.length
+        ? h('div', { class: 'tbl-wrap' }, h('table', { class: 'list-cards' },
+          h('thead', {}, h('tr', {}, h('th', {}, 'For'), h('th', {}, 'Address'), h('th', {}, 'Pending'))),
+          h('tbody', {}, p.mails.map((m) => h('tr', {}, h('td', {}, h('b', {}, m.name), h('div', { class: 's' }, m.role)), h('td', {}, m.to),
+            h('td', {}, m.items.map((it) => h('div', {}, `${it.group}: ${it.lines.length}`))))))))
+        : h('p', {}, 'Nothing pending today – no mail will be sent.'),
+      sendBtn);
+  }
+  await draw();
+  return box;
+}
+
 async function backupsCard() {
   const r = await api.get('/api/v1/storage/backups').catch(() => ({ enabled: false, list: [] }));
   const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);

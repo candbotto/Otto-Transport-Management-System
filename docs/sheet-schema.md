@@ -608,3 +608,13 @@ sheets (cleaning, food) list the month's bill approvals under the table. Prints 
 - User menu › User guide: guides for data entry, managers, Factory Head and admins, in English and Tamil, printable.
 - CI runs screen tests (e2e/) on fake in-memory data for every role, a phone, downloads and the bill approval flow;
   the Cloudflare and Pages deploys check the live site afterwards.
+
+### 28 Dec 2026 – pending-work mail at 10:00 IST (no sheet changes)
+- Sent as MAIL_FROM (default candbotto@propotentia.com) through the Gmail API with the sheet's service account and
+  Workspace domain-wide delegation (scope https://www.googleapis.com/auth/gmail.send). No password stored.
+- Only to people with pending work. Data entry (one mail per address): yesterday's missing trips, bills / duty plans
+  sent back, last month's bills not sent (from the 3rd), this week's duty plan not sent. Approvers: bills / duty plans
+  waiting at their level.
+- Test mode by default: all mails to candbotto@propotentia.com. Optional App_Settings keys (only with approval):
+  digestMode = live, digestTestTo = another test address.
+- Storage page: preview of today's mails and "Send now". API: GET /api/v1/system/digest, POST /system/digest/send.

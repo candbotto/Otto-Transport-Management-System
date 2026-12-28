@@ -37,7 +37,8 @@ function httpError(status, message, body) {
 }
 
 class JWT {
-  constructor({ email, key, scopes = [] }) {
+  constructor({ email, key, scopes = [], subject = null }) {
+    this.subject = subject; // send as this Workspace user (domain-wide delegation), e.g. for Gmail
     this.email = email;
     this.key = key;
     this.scopes = scopes;
@@ -53,7 +54,7 @@ class JWT {
     }
     const now = Math.floor(Date.now() / 1000);
     const head = b64urlText(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-    const claims = b64urlText(JSON.stringify({ iss: this.email, scope: this.scopes.join(' '), aud: TOKEN_URL, iat: now, exp: now + 3600 }));
+    const claims = b64urlText(JSON.stringify({ iss: this.email, ...(this.subject ? { sub: this.subject } : {}), scope: this.scopes.join(' '), aud: TOKEN_URL, iat: now, exp: now + 3600 }));
     const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', this.cryptoKey, new TextEncoder().encode(`${head}.${claims}`));
     const res = await fetch(TOKEN_URL, {
       method: 'POST',

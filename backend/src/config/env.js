@@ -138,6 +138,8 @@ function loadEnv(source = process.env) {
 
   return Object.freeze({
     nodeEnv, isProd, port, corsOrigins, cacheTtlMs, archiveCacheTtlMs: Number.isInteger(archiveCacheTtlMs) && archiveCacheTtlMs >= 0 ? archiveCacheTtlMs : cacheTtlMs, logLevel,
+    // Sender of OTMS mails (27 Dec 2026); not a secret.
+    mail: Object.freeze({ from: String(source.MAIL_FROM || 'candbotto@propotentia.com').trim() }),
     sheets: Object.freeze({ spreadsheetId, authSpreadsheetId, reminderSheetId: reminderSheetId || null, archiveSheetId: archiveSheetId || null, clientEmail, privateKey }),
     jwt: Object.freeze({ accessSecret: get('JWT_ACCESS_SECRET'), refreshSecret: get('JWT_REFRESH_SECRET') }),
     auth: Object.freeze({
