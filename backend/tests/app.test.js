@@ -406,3 +406,22 @@ test('fast writes (Cloudflare): sign in, refresh twice, log out – sessions wri
     assert.equal((await call('/api/v1/auth/refresh', { method: 'POST', cookie: c3, headers: h })).status, 401);
   }, { fastWrites: true });
 });
+
+test('10 am mail outbox: only the Apps Script with the private key can read it', { skip }, async () => {
+  const f = createAuthFixture();
+  const KEY = 'test-only-key-0123456789abcdef';
+  const app = createApp({ config: { ...f.config, mail: { scriptKey: KEY } }, db: f.db, logger: silent, googleVerify: null, passwordParams: f.passwordParams, clock: f.clock });
+  const server = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    assert.equal((await fetch(`${base}/api/v1/system/digest/outbox`)).status, 401);
+    assert.equal((await fetch(`${base}/api/v1/system/digest/outbox`, { headers: { 'X-OTMS-Key': 'wrong-key-0123456789abcdefgh' } })).status, 401);
+    const ok = await fetch(`${base}/api/v1/system/digest/outbox`, { headers: { 'X-OTMS-Key': KEY } });
+    assert.equal(ok.status, 200);
+    const box = (await ok.json()).data;
+    assert.equal(box.mode, 'test');
+    assert.ok(Array.isArray(box.mails));
+    const rep = await fetch(`${base}/api/v1/system/digest/outbox/sent`, { method: 'POST', headers: { 'X-OTMS-Key': KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ test: true, sent: [] }) });
+    assert.equal(rep.status, 200);
+  } finally { server.close(); }
+});

@@ -125,14 +125,10 @@ async function digestCard() {
   async function draw() {
     let p;
     try { p = await api.get('/api/v1/system/digest'); } catch (err) { mount(body, h('p', { class: 'note' }, err.message)); return; }
-    const sendBtn = auth.can('storage:manage') ? h('button', { class: 'btn primary', type: 'button', disabled: !p.mails.length, onclick: async () => {
-      sendBtn.disabled = true; sendBtn.textContent = 'Sending…';
-      try {
-        const r = await api.post('/api/v1/system/digest/send', {});
-        const bad = r.sent.filter((x) => !x.ok);
-        if (bad.length) toast(bad[0].error, 'bad'); else toast(`${r.sent.length} mail(s) sent${r.mode === 'test' ? ` to ${p.testTo}` : ''}`);
-      } catch (err) { toast(err.message, 'bad'); } finally { sendBtn.disabled = false; sendBtn.textContent = 'Send now'; }
-    } }, 'Send now') : null;
+    const last = await api.get('/api/v1/system/digest/last').catch(() => null);
+    const lastLine = last
+      ? h('p', { class: `status${last.sent.some((x) => !x.ok) ? ' warn' : ''}` }, `Last sent by the Apps Script${last.test ? ' (test run)' : ''}: ${formatDateTime(last.at)} – ${last.sent.filter((x) => x.ok).length} mail(s) sent${last.sent.some((x) => !x.ok) ? `, ${last.sent.filter((x) => !x.ok).length} failed: ${last.sent.find((x) => !x.ok).error || ''}` : ''}.`)
+      : h('p', { class: 'status warn' }, 'Not sent yet – the Google Apps Script in the sender\'s account sends these mails at 10:00 once it is set up.');
     mount(body,
       h('p', { class: 'note' }, p.mode === 'test'
         ? `Test mode: every mail goes to ${p.testTo}, marked with whom it is for. Only people with pending work get a mail.`
@@ -143,7 +139,7 @@ async function digestCard() {
           h('tbody', {}, p.mails.map((m) => h('tr', {}, h('td', {}, h('b', {}, m.name), h('div', { class: 's' }, m.role)), h('td', {}, m.to),
             h('td', {}, m.items.map((it) => h('div', {}, `${it.group}: ${it.lines.length}`))))))))
         : h('p', {}, 'Nothing pending today – no mail will be sent.'),
-      sendBtn);
+      lastLine);
   }
   await draw();
   return box;

@@ -44,7 +44,6 @@ const { createBillsService } = require('./modules/bills/bills.service');
 const { billsRoutes } = require('./modules/bills/bills.routes');
 const { createCleanupService } = require('./modules/cleanup/cleanup.service');
 const { createDigestService } = require('./modules/digest/digest.service');
-const { createMailer } = require('./services/mail.service');
 const { createDocStore } = require('./services/docstore.service');
 const { cleanupRoutes } = require('./modules/cleanup/cleanup.routes');
 const { createAuditViewer } = require('./modules/audit/audit.viewer');
@@ -176,8 +175,7 @@ function createApp({
   const billsService = createBillsService({ db, cleaning: cleaningService, clock, logger, drive });
   app.use('/api/v1/bills', requireUser, billsRoutes({ service: billsService }));
   // Pending-work mail at 10:00 IST (27 Dec 2026), sent as MAIL_FROM through Gmail.
-  const mailer = createMailer({ clientEmail: sheetsCfg.clientEmail, privateKey: sheetsCfg.privateKey, from: sender });
-  app.locals.digest = createDigestService({ db, bills: billsService, mailer, clock: clock || (() => new Date()), logger });
+  app.locals.digest = createDigestService({ db, bills: billsService, store, clock: clock || (() => new Date()), logger });
   app.use('/api/v1/audit', requireUser, auditRoutes({ service: createAuditViewer({ db }) }));
   // Speed: lists, the dashboard and reports reuse their last answer until the data changes (same answer, no
   // recalculation over every row). Same figures as before – only kept, never altered.
@@ -263,7 +261,26 @@ function createApp({
 
   // Pending-work mail – C&B only: preview who gets what today; send now (test mode: all to the test address).
   app.get('/api/v1/system/digest', requireUser, authorize('storage:read'), async (req, res) => { res.json({ data: await app.locals.digest.preview() }); });
-  app.post('/api/v1/system/digest/send', requireUser, authorize('storage:manage'), async (req, res) => { res.json({ data: await app.locals.digest.run({ trigger: 'manual' }) }); });
+  app.get('/api/v1/system/digest/last', requireUser, authorize('storage:read'), async (req, res) => { res.json({ data: await app.locals.digest.lastSent() }); });
+
+  // The 10 am mail is sent by a Google Apps Script in the sender's account (28 Dec 2026). It reads today's mails here
+  // and reports back. Protected by the private key DIGEST_KEY (a Cloudflare secret the owner sets; header X-OTMS-Key).
+  const scriptKeyOk = (req) => {
+    const want = String((config.mail && config.mail.scriptKey) || '');
+    const got = String(req.headers['x-otms-key'] || '');
+    if (want.length < 16 || got.length !== want.length) return false;
+    let diff = 0;
+    for (let i = 0; i < want.length; i += 1) diff |= want.charCodeAt(i) ^ got.charCodeAt(i);
+    return diff === 0;
+  };
+  app.get('/api/v1/system/digest/outbox', async (req, res) => {
+    if (!scriptKeyOk(req)) { res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Wrong or missing key' } }); return; }
+    res.json({ data: await app.locals.digest.outbox() });
+  });
+  app.post('/api/v1/system/digest/outbox/sent', async (req, res) => {
+    if (!scriptKeyOk(req)) { res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Wrong or missing key' } }); return; }
+    res.json({ data: await app.locals.digest.reportSent(req.body || {}) });
+  });
 
   app.use(notFound());
   app.use(errorHandler({ logger }));

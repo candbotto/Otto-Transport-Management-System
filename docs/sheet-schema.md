@@ -638,3 +638,11 @@ sheets (cleaning, food) list the month's bill approvals under the table. Prints 
 - Bill_Documents.Drive_File_ID now holds the OTMS storage file ID. View / download only through OTMS.
 - Storage › System health shows the number of document files and the space used.
 - The Drive folder "OTMS Bill Documents" is not used (it can be deleted).
+
+### 28 Dec 2026 (later) – the 10 am mail is sent by a Google Apps Script (owner's decision, this job only)
+- HO cannot allow Gmail for OTMS, so the owner lifted the "no Apps Script" rule for the 10 am mail only.
+- tools/apps-script/: Code.gs + appsscript.json + README. The script runs in the sender's account, fetches
+  GET /api/v1/system/digest/outbox (header X-OTMS-Key = Cloudflare secret DIGEST_KEY, set by the owner), sends with
+  MailApp (send-only permission) and reports to POST /api/v1/system/digest/outbox/sent. Once a day; test runs
+  (testToMe) go only to the owner's own mailbox and do not count.
+- OTMS no longer tries to send through the Gmail API itself. The Storage page shows the last run of the script.

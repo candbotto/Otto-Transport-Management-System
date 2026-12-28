@@ -24,9 +24,8 @@ function setup({ trips = [], users = [], food = [], now = '2026-12-16T04:35:00Z'
   const db = createDb({ client: sheets, clock });
   const drive = { enabled: true, upload: async () => ({ id: 'FILE-1' }), download: async () => ({}) };
   const bills = createBillsService({ db, clock, drive });
-  const sent = [];
-  const mailer = { send: async (m) => { sent.push(m); return { id: 'x' }; } };
-  return { db, bills, sent, digest: createDigestService({ db, bills, mailer, clock, testTo: 'test@example.com' }) };
+  const { memoryStore } = require('../src/modules/storage/backup.service');
+  return { db, bills, digest: createDigestService({ db, bills, store: memoryStore(), clock, testTo: 'test@example.com' }) };
 }
 const USERS = [
   { User_ID: 'USR-OP1', Username: 'op1', Display_Name: 'TEST ENTRY ONE', Role: 'OPERATOR', Status: 'Active', Email: 'entry@example.com' },
@@ -37,7 +36,7 @@ const USERS = [
 ];
 
 test('pending mail: one mail per address, only for people with pending work, all to the test address in test mode', async () => {
-  const { digest, bills, sent } = setup({ users: USERS, trips: [
+  const { digest, bills } = setup({ users: USERS, trips: [
     { Trip_Date: '2026-12-12', Vehicle_No: 'TN 99 Z 0001' }, { Trip_Date: '2026-12-13', Vehicle_No: 'TN 99 Z 0002' },
     { Trip_Date: '2026-12-15', Vehicle_No: 'TN 99 Z 0002' }, // 0002 entered yesterday, 0001 missing
   ], food: [{ Allowance_Date: '2026-11-10', Driver_Name: 'TESTDRIVER ONE' }] }); // November food has entries but no bill sent
@@ -59,15 +58,24 @@ test('pending mail: one mail per address, only for people with pending work, all
   const p2 = await digest.preview();
   assert.deepEqual(p2.mails.filter((m) => m.role === 'Approver').map((m) => m.to), ['l1@example.com'], 'only level 1 has work');
 
-  const r = await digest.run();
-  assert.ok(r.sent.every((s) => s.ok && s.to === 'test@example.com'));
-  assert.equal(sent.length, 2);
+  // The Apps Script reads the outbox: in test mode every mail is addressed to the test address.
+  const box = await digest.outbox();
+  assert.equal(box.mails.length, 2);
+  assert.ok(box.mails.every((m) => m.to === 'test@example.com'));
+  assert.deepEqual(box.mails.map((m) => m.for).sort(), ['entry@example.com', 'l1@example.com']);
+  const sent = box.mails;
   assert.match(sent[0].subject, /\[test: for /);
   assert.match(sent[0].html, /Test mail/);
   assert.match(sent[0].html, /font-family:Cambria/);
   assert.match(sent[0].html, /<th[^>]*>S\.No<\/th>/);
-  assert.equal(sent[0].attachments[0].name, 'OTMS pending work 2026-12-16.xlsx');
-  assert.equal(String.fromCharCode(sent[0].attachments[0].bytes[0], sent[0].attachments[0].bytes[1]), 'PK', 'a real xlsx (zip) file');
+  assert.equal(sent[0].attachment.name, 'OTMS pending work 2026-12-16.xlsx');
+  assert.equal(Buffer.from(sent[0].attachment.base64, 'base64').subarray(0, 2).toString(), 'PK', 'a real xlsx (zip) file');
+  // The script reports back; a second run the same day sees alreadySent. A test send does not count.
+  assert.equal(box.alreadySent, false);
+  await digest.reportSent({ test: true, sent: [{ to: 'test@example.com', ok: true }] });
+  assert.equal((await digest.outbox()).alreadySent, false);
+  await digest.reportSent({ sent: [{ to: 'test@example.com', ok: true }] });
+  assert.equal((await digest.outbox()).alreadySent, true);
 });
 
 test('pending mail: on Monday, Sunday trips are not asked for', async () => {

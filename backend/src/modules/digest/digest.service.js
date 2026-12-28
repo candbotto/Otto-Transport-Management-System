@@ -14,6 +14,8 @@ const { buildXlsx } = require('../../utils/xlsx');
  *     - this week's duty plan not sent to approve
  *   Approvers (Level 1, 2, 3): bills and duty plans waiting at their level.
  * Test mode (the default): every mail goes to the test address, marked with whom it was for.
+ * Sending (28 Dec 2026): a Google Apps Script in the sender's own account fetches outbox() at 10:00 and sends the
+ * mails with MailApp (owner lifted the "no Apps Script" rule for this mail only; HO cannot allow Gmail for OTMS).
  */
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const dmy = (iso) => `${Number(iso.slice(8, 10))} ${MON[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
@@ -30,9 +32,10 @@ const anyDate = (v) => {
 };
 
 const ENTRY_ROLES = new Set(['OPERATOR', 'SUPERVISOR']);
+const toB64 = (bytes) => { let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(bin); };
 const SITE = 'https://candbotto.github.io/Otto-Transport-Management-System/index.html';
 
-function createDigestService({ db, bills, mailer, clock = () => new Date(), testTo = null, logger = null }) {
+function createDigestService({ db, bills, mailer = null, store = null, clock = () => new Date(), testTo = null, logger = null }) {
   async function setting(key) {
     const rows = await db.repo('settings').findAll().catch(() => []);
     const r = rows.find((x) => !isDeleted(x) && String(x.Setting_Key).trim() === key);
@@ -137,25 +140,38 @@ function createDigestService({ db, bills, mailer, clock = () => new Date(), test
       return { date: today, mode: live ? 'live' : 'test', testTo: (await setting('digestTestTo')) || testTo || (await setting('mailFrom')), mails: out };
     },
 
-    /** Sends today's mails (test mode: all to the test address). */
-    async run({ trigger = 'manual' } = {}) {
+    /**
+     * Today's mails, ready to send (28 Dec 2026): the Google Apps Script in the sender's account fetches these at
+     * 10:00 and sends them with MailApp. Test mode: every mail goes to the test address.
+     */
+    async outbox() {
       const p = await this.preview();
-      const sent = [];
-      for (const m of p.mails) {
-        const to = p.mode === 'live' ? m.to : p.testTo;
-        const subject = `OTMS – ${m.items.reduce((s, it) => s + it.lines.length, 0)} pending item(s) – ${dmy(p.date)}${p.mode === 'live' ? '' : ` [test: for ${m.name}]`}`;
-        try {
-          await mailer.send({ to, subject, html: html(m.name, m.items, p.mode === 'live' ? null : `${m.name} <${m.to}>`, p.date), text: text(m.name, m.items),
-            attachments: [{ name: `OTMS pending work ${p.date}.xlsx`, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', bytes: excel(m.name, m.items, p.date) }] });
-          sent.push({ for: m.to, to, ok: true });
-        } catch (err) {
-          sent.push({ for: m.to, to, ok: false, error: err.message });
-          if (logger) logger.error('digest.send_failed', { error: err, for: m.to });
-        }
-      }
-      if (logger) logger.info('digest.done', { trigger, mode: p.mode, mails: sent.length, failed: sent.filter((s) => !s.ok).length });
-      return { date: p.date, mode: p.mode, sent };
+      const done = store ? await store.get('digest-sent').catch(() => null) : null;
+      const mails = p.mails.map((m) => ({
+        to: p.mode === 'live' ? m.to : p.testTo,
+        for: m.to,
+        name: m.name,
+        subject: `OTMS – ${m.items.reduce((s, it) => s + it.lines.length, 0)} pending item(s) – ${dmy(p.date)}${p.mode === 'live' ? '' : ` [test: for ${m.name}]`}`,
+        html: html(m.name, m.items, p.mode === 'live' ? null : `${m.name} <${m.to}>`, p.date),
+        text: text(m.name, m.items),
+        attachment: { name: `OTMS pending work ${p.date}.xlsx`, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', base64: toB64(excel(m.name, m.items, p.date)) },
+      }));
+      return { date: p.date, mode: p.mode, testTo: p.testTo, alreadySent: Boolean(done && done.date === p.date), mails };
     },
+
+    /** The script reports what it sent; kept for the Storage page and so a second run the same day sends nothing. */
+    async reportSent(body = {}) {
+      const today = toIstDate(clock());
+      const sent = (Array.isArray(body.sent) ? body.sent : []).slice(0, 50).map((x) => ({ to: String(x.to || '').slice(0, 120), ok: Boolean(x.ok), error: x.error ? String(x.error).slice(0, 200) : undefined }));
+      const rec = { date: today, at: clock().toISOString(), test: Boolean(body.test), sent };
+      if (store && !body.test) await store.put('digest-sent', rec);
+      if (store) await store.put('digest-last', rec);
+      if (logger) logger.info('digest.sent_by_script', { test: rec.test, mails: sent.length, failed: sent.filter((x) => !x.ok).length });
+      return rec;
+    },
+
+    async lastSent() { return store ? store.get('digest-last').catch(() => null) : null; },
+
   };
 }
 

@@ -92,11 +92,7 @@ function createWorkerServer(envSource, { makeClient, store = null } = {}) {
       out.health = await health.check({ lastBackupAt: last ? last.at : null }).then((d) => (d.ok ? 'all OK' : d.issues.join('; '))).catch((err) => err.message);
       next.healthDate = today;
     }
-    // Pending-work mail from 10:00 IST (27 Dec 2026), once a day – only to people with something pending.
-    if (app.locals.digest && hour >= 10 && next.digestDate !== today) {
-      out.digest = await app.locals.digest.run({ trigger: 'schedule' }).then((r) => `${r.mode}: ${r.sent.filter((x) => x.ok).length} sent, ${r.sent.filter((x) => !x.ok).length} failed`).catch((err) => { logger.error('digest.failed', { error: err }); return `failed: ${err.message}`; });
-      next.digestDate = today; // once a day, even if Gmail refused (the error shows on the Storage page)
-    }
+    // The 10 am pending-work mail is sent by the owner's Google Apps Script (28 Dec 2026), not by this job.
     // Daily backup from 23:00 IST (27 Dec 2026), once a day.
     if (app.locals.backup && app.locals.backup.enabled && hour >= 23 && next.backupDate !== today) {
       out.backup = await app.locals.backup.run({ trigger: 'schedule' }).then((m) => `${m.tabs} tabs, ${m.rows} rows`).catch((err) => { logger.error('backup.failed', { error: err }); return `failed: ${err.message}`; });
