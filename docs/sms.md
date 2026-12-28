@@ -1,0 +1,42 @@
+# SMS module – OpenSMS Android gateway (29 Dec 2026)
+
+Bus breakdown and alternate bus messages to the employees of the affected route, sent from the SIM of an Android
+phone through OpenSMS (https://opensms.dev/docs). Free plan, no per-message fee; the carrier plan of the phone's SIM applies.
+
+## Screens
+- **Fleet Planning › Breakdown SMS** (Admin, C&B Admin, Super Admin): bus that broke down, alternate bus, places
+  (suggested from Bus allocation / that day's trips), message templates, Preview (people, SMS count, call list), Send.
+- **Fleet Planning › SMS history**: every message, status at the phone, Retry / Cancel, Export.
+- **Admin › SMS setup**: test SMS, test / live mode (live: Super Admin only), test number, SMS per day, transport
+  executives, templates, employees (import from Excel with the columns of the "Bus Breakdown SMS" sheet).
+- Data entry, approvers and viewers do not see the SMS screens.
+
+## OpenSMS endpoints used (only these, as documented)
+| Use | Request |
+|---|---|
+| Send one SMS | `POST https://opensms.dev/api/v1/messages` body `{ "to": "+91…", "message": "…" }`, headers `Authorization: Bearer <key>`, `Idempotency-Key: <SMS_ID>` → `202 { id, status }` |
+| Status | `GET https://opensms.dev/api/v1/messages/:id` → `status` (scheduled, pending, sent, failed, unconfirmed), parts, failureCode, errorLabel, retryable, deliveryStatus |
+| Cancel (not yet claimed) | `DELETE https://opensms.dev/api/v1/messages/:id` |
+
+Not used (fields not documented): broadcasts, OpenSMS templates. OTMS keeps its own templates and sends one message per person.
+
+## Safety and limits
+- Key: Cloudflare secret `OPENSMS_API_KEY` – server only, never in the browser, never logged.
+- Test mode (default): every message goes to the test number, at most 3 per send; the rest are logged "test-skipped".
+- Queue in OTMS: 1 SMS a second, ≤ 110 requests a minute (OpenSMS 120), ≤ 150 waiting at the phone; daily SIM limit
+  (default 100); unsent messages expire after 4 hours.
+- Duplicate guard: same text to the same number within 30 minutes is not sent again; Idempotency-Key per attempt.
+- Failed + retryable at the phone: one automatic retry; otherwise Retry on SMS history. Status is asked every 20 s
+  until final (OpenSMS has no webhooks yet). Send endpoints: 6 requests a minute per person.
+
+## Sheet tabs (new; existing tabs unchanged)
+`SMS_Log`, `SMS_Templates`, `Transport_Employees`, `Breakdown_Events` – columns in `backend/src/config/sheets.map.js`.
+App_Settings keys: `smsMode` (test / live), `smsTestTo`, `smsDailyLimit`, `smsExecutives` ("Name:mobile; …").
+
+## Owner steps (only these need the owner)
+1. Install the OpenSMS app on the gateway phone, sign in, allow SMS permission; keep it on, charged and online.
+2. In the OpenSMS dashboard create an API key for that phone.
+3. Cloudflare › Workers › otms-backend › Settings › Variables and secrets › Add **secret** `OPENSMS_API_KEY` = the key.
+   (Do not paste the key in chat.)
+4. Admin › SMS setup: set the test number, send one Tamil test SMS, check it on your phone.
+5. Super Admin switches Mode to **Live**.

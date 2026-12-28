@@ -142,6 +142,8 @@ function loadEnv(source = process.env) {
     mail: Object.freeze({ from: String(source.MAIL_FROM || '').trim() || null, docsFolderId: String(source.DOCS_FOLDER_ID || '').trim() || null,
       // Private key shared with the 10 am mail Apps Script (Cloudflare secret DIGEST_KEY, set by the owner).
       scriptKey: String(source.DIGEST_KEY || '').trim() || null }),
+    // OpenSMS Android gateway (29 Dec 2026): Cloudflare secret OPENSMS_API_KEY, set by the owner; never sent to the browser.
+    sms: Object.freeze({ apiKey: String(source.OPENSMS_API_KEY || '').trim() || null }),
     sheets: Object.freeze({ spreadsheetId, authSpreadsheetId, reminderSheetId: reminderSheetId || null, archiveSheetId: archiveSheetId || null, clientEmail, privateKey }),
     jwt: Object.freeze({ accessSecret: get('JWT_ACCESS_SECRET'), refreshSecret: get('JWT_REFRESH_SECRET') }),
     auth: Object.freeze({

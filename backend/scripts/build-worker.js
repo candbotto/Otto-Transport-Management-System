@@ -139,7 +139,8 @@ export class OtmsServer extends DurableObject {
       const server = await this.boot();
       if (server.tick) server.tick();
     } finally {
-      if (OtmsServer.awake()) await this.ctx.storage.setAlarm(Date.now() + 5000);
+      // Night (00:30–05:30 IST) too while SMS are still going out (29 Dec 2026).
+      if (OtmsServer.awake() || (this.server && this.server.busy && this.server.busy())) await this.ctx.storage.setAlarm(Date.now() + 5000);
     }
   }
 
@@ -156,7 +157,10 @@ export class OtmsServer extends DurableObject {
       await this.ctx.storage.put('jobs', result.state);
       return new Response(JSON.stringify(result), { headers: { 'content-type': 'application/json' } });
     }
-    return server.fetch(request);
+    const res = await server.fetch(request);
+    // A send at night starts the timer that hands the SMS to the phone (29 Dec 2026).
+    if (server.busy && server.busy() && !(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + 2000);
+    return res;
   }
 }
 

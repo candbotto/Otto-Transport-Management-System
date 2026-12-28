@@ -443,3 +443,27 @@ test('10 am mail outbox: only the Apps Script with the private key can read it',
     assert.equal(rep.status, 200);
   } finally { server.close(); }
 });
+
+test('sms API: data entry is refused; admins see the status; the OpenSMS key is never returned (29 Dec 2026)', { skip }, async () => {
+  await withServer(async ({ call, login, f }) => {
+    await f.addUser({ username: 'sms.op', password: PW });
+    await f.addUser({ username: 'sms.admin', role: 'ADMIN', password: PW });
+    const op = await login('sms.op');
+    assert.equal((await call('/api/v1/sms/status', { token: op.token })).status, 403);
+    assert.equal((await call('/api/v1/sms/breakdown/send', { method: 'POST', token: op.token, body: {} })).status, 403);
+    const ad = await login('sms.admin');
+    const st = await call('/api/v1/sms/status', { token: ad.token });
+    assert.equal(st.status, 200);
+    const text = await st.text();
+    const data = JSON.parse(text).data;
+    assert.equal(data.mode, 'test');
+    assert.equal(typeof data.configured, 'boolean');
+    assert.ok(!/opensms_|apiKey|OPENSMS_API_KEY/.test(text), 'no key in the answer');
+    // Going live is for the Super Admin only.
+    const live = await call('/api/v1/sms/settings', { method: 'PUT', token: ad.token, body: { mode: 'live' } });
+    assert.equal(live.status, 403);
+    // Built-in Tamil templates are there from the start.
+    const t = await (await call('/api/v1/sms/templates', { token: ad.token })).json();
+    assert.ok(t.data.some((x) => x.Template_ID === 'BUILTIN-BRK-TA' && x.parts === 1));
+  });
+});

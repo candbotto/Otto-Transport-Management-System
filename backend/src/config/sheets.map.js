@@ -185,6 +185,29 @@ const TABS = Object.freeze({
       'L1_By', 'L1_At', 'L1_Comment', 'L2_By', 'L2_At', 'L2_Comment', 'L3_By', 'L3_At', 'L3_Comment',
       'Rejected_By', 'Rejected_At', 'Rejected_Level', 'Reject_Reason', 'Notes'],
   },
+  // ---------- SMS (29 Dec 2026): OpenSMS gateway – bus breakdown and alternate bus messages ----------
+  smsLog: {
+    tab: 'SMS_Log', kind: 'master', idColumn: 'SMS_ID', idPrefix: 'SMS', idPad: 6,
+    // One row per message to one person. Status: queued (in OTMS) → pending / scheduled (at the phone) → sent / failed /
+    // unconfirmed / cancelled; or expired / duplicate / test-skipped (never sent). Job_ID = the OpenSMS id.
+    columns: ['SMS_ID', 'Event_ID', 'Kind', 'Template_ID', 'Recipient_Name', 'Recipient_No', 'Sent_To', 'Message', 'Parts', 'Mode',
+      'Status', 'Job_ID', 'Attempts', 'Error_Code', 'Error_Label', 'Retryable', 'Delivery_Status', 'Queued_At', 'Submitted_At',
+      'Status_At', 'Last_Checked', 'Retry_Of', 'Dedupe_Key', 'Requested_By'],
+  },
+  smsTemplates: {
+    tab: 'SMS_Templates', kind: 'master', idColumn: 'Template_ID', idPrefix: 'SMT', idPad: 3,
+    columns: ['Template_ID', 'Template_Name', 'Event_Type', 'Body', 'Status', 'Notes'],
+  },
+  transportEmployees: {
+    tab: 'Transport_Employees', kind: 'master', idColumn: 'Staff_ID', idPrefix: 'TEM', idPad: 5,
+    // Employees who use the company bus: their mobile and the place (route) they board – who to tell when a bus breaks down.
+    columns: ['Staff_ID', 'Employee_No', 'Employee_Name', 'Mobile', 'Route_Place', 'Phone_Call_Needed', 'User_Type', 'Status', 'Notes'],
+  },
+  breakdowns: {
+    tab: 'Breakdown_Events', kind: 'master', idColumn: 'Event_ID', idPrefix: 'BRK', idPad: 5,
+    columns: ['Event_ID', 'Event_Date', 'Event_Time', 'Shift', 'Vehicle_ID', 'Vehicle_No', 'Route_Places', 'Reason', 'Location',
+      'Alt_Vehicle_ID', 'Alt_Vehicle_No', 'Expected_Time', 'Status', 'Recipients', 'SMS_Queued', 'Notes'],
+  },
   entryDocs: {
     tab: 'Entry_Documents', kind: 'master', idColumn: 'Doc_ID', idPrefix: 'DOC', idPad: 5,
     // 28 Dec 2026: photocopies attached to each Maintenance / Overtime / Cleaning / Food entry (required from the form).

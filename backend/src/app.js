@@ -26,6 +26,9 @@ const { createFastagService } = require('./modules/fastag/fastag.service');
 const { createFoodService } = require('./modules/food/food.service');
 const { paymentsRoutes, signatoriesHandler } = require('./modules/payments/payments.routes');
 const { createDutyService } = require('./modules/duties/duty.service');
+const { createSmsService } = require('./modules/sms/sms.service');
+const { smsRoutes } = require('./modules/sms/sms.routes');
+const { createOpenSmsClient } = require('./services/opensms.client');
 const { dutyRoutes } = require('./modules/duties/duty.routes');
 const { createCleaningService } = require('./modules/cleaning/cleaning.service');
 const { cleaningRoutes } = require('./modules/cleaning/cleaning.routes');
@@ -72,6 +75,7 @@ const { anyDate } = require('./modules/expenses/expense.common');
  */
 function createApp({
   config, db, logger = defaultLogger, googleVerify, passwordParams, clock, reminderClient = null, archiveClient = null, store = null, health = null, drive: driveOverride = null,
+  smsClient = null,
 }) {
   const verify = googleVerify !== undefined ? googleVerify : createGoogleVerifier({
     clientId: config.auth.googleClientId, allowedDomains: config.auth.googleAllowedDomains,
@@ -118,6 +122,7 @@ function createApp({
   // Imports send whole statement files as rows; everything else stays small.
   app.use(['/api/v1/fastag/import', '/api/v1/food/import'], express.json({ limit: '12mb' }));
   app.use('/api/v1/bills', express.json({ limit: '15mb' }));
+  app.use('/api/v1/sms/employees/import', express.json({ limit: '3mb' })); // employee list file (up to 5,000 rows)
   app.use('/api/v1/entry-docs', express.json({ limit: '15mb' })); // entry documents (photos / PDFs up to 10 MB, base64) // bill documents (photos / PDFs up to 10 MB, sent as base64)
   app.use(express.json({ limit: '100kb' }));
 
@@ -181,6 +186,10 @@ function createApp({
   app.get('/api/v1/signatories', requireUser, signatoriesHandler({ db }));
   app.get('/api/v1/vehicle-driver', requireUser, vehicleDriverHandler({ db, clock }));
   app.use('/api/v1/duty-plan', requireUser, dutyRoutes({ service: createDutyService({ db, clock }) }));
+  // SMS (29 Dec 2026): bus breakdown / alternate bus messages through the OpenSMS gateway (key: Cloudflare secret OPENSMS_API_KEY).
+  const sms = createSmsService({ db, client: smsClient || createOpenSmsClient({ apiKey: config.sms && config.sms.apiKey }), clock: clock || (() => new Date()), logger });
+  app.locals.sms = sms;
+  app.use('/api/v1/sms', requireUser, smsRoutes({ service: sms }));
   app.use('/api/v1/food', requireUser, foodRoutes({ service: foodService }));
   app.use('/api/v1/cleaning', requireUser, cleaningRoutes({ service: cleaningService }));
   // Refresh button (every screen): drop the server's short-lived copies of the sheet tabs so the next reads

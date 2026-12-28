@@ -697,3 +697,7 @@ sheets (cleaning, food) list the month's bill approvals under the table. Prints 
 - Bus, Gv and Tanker fuel fills count as full tank unless Fuel_Transactions › Full_Tank = "No"; other vehicles only when "Yes".
 - Full-to-full KM per litre counts only stretches ending in the chosen period; a backwards odometer, a jump above 1,500 KM
   or a full fill without an odometer starts a new stretch. Fleet MIS lists these fills under "Odometer to check".
+
+## 29 Dec 2026 – SMS module (OpenSMS) – new tabs only
+- `SMS_Log`, `SMS_Templates`, `Transport_Employees`, `Breakdown_Events` (plain lists: no month locks, not archived).
+- App_Settings: `smsMode`, `smsTestTo`, `smsDailyLimit`, `smsExecutives`. Details: docs/sms.md.

@@ -22,6 +22,7 @@ const MODULES = Object.freeze([
   'approvals', 'reports', 'users', 'audit', 'storage',
   'otherExpenses', 'tyres', 'accidents', 'budgets', 'savings', 'monthLocks', 'settings',
   'busAllocations', 'duties', 'bills', 'cleanup',
+  'sms', // 29 Dec 2026: bus breakdown / alternate bus SMS (OpenSMS)
 ]);
 const ACTIONS = Object.freeze(['read', 'create', 'update', 'delete', 'approve', 'export', 'manage']);
 
@@ -55,6 +56,7 @@ const ROLES = Object.freeze({
       ...each(APPROVABLE, ['approve']),
       'approvals:read', 'approvals:approve', 'reports:read', 'reports:export',
       'cleanup:read', 'cleanup:manage', // data clean-up: link names to the masters (27 Dec 2026)
+      'sms:read', 'sms:create', 'sms:manage', // SMS (29 Dec 2026): send, history, templates, employees; live switch = Super Admin
       ...each(COST_ADMIN, ['read', 'create', 'update', 'delete', 'manage']),
     ],
   },
@@ -68,6 +70,7 @@ const ROLES = Object.freeze({
       ...each(APPROVABLE, ['approve']),
       'approvals:read', 'approvals:approve', 'reports:read', 'reports:export',
       'storage:read', 'storage:manage', 'cleanup:read', 'cleanup:manage',
+      'sms:read', 'sms:create', 'sms:manage',
       ...each(COST_ADMIN, ['read', 'create', 'update', 'delete', 'manage']),
     ],
   },

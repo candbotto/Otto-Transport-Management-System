@@ -60,7 +60,17 @@ function createWorkerServer(envSource, { makeClient, store = null } = {}) {
    */
   let refreshing = null;
   const KEEP = [...SMALL, ...BIG, 'sessions', 'credentials'];
+  // SMS queue (29 Dec 2026): hand queued messages to the phone and check their status – every tick while busy, else
+  // once a minute (so rows left after a restart are picked up).
+  let smsAt = 0;
+  function smsTick() {
+    const sms = app.locals.sms;
+    if (!sms || (!sms.busy() && Date.now() - smsAt < 60000)) return;
+    smsAt = Date.now();
+    sms.pump().catch((err) => logger.warn('sms.pump_failed', { message: err.message }));
+  }
   function tick() {
+    smsTick();
     const every = Math.max(60000, (config.cacheTtlMs || 1800000) - 5 * 60000);
     if (refreshing || Date.now() - freshAt < every) return refreshing;
     refreshing = (async () => {
@@ -107,6 +117,7 @@ function createWorkerServer(envSource, { makeClient, store = null } = {}) {
 
   return {
     app, config, db, warm, jobs, tick,
+    busy: () => Boolean(app.locals.sms && app.locals.sms.busy()), // keeps the timer running at night while SMS are going out
     fetch: (request) => handleFetch(app, request, { ip: request.headers.get('cf-connecting-ip') || '' }),
   };
 }

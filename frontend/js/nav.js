@@ -54,6 +54,9 @@ export const GROUPS = {
     tabs: [
       { key: 'duty-plan', label: 'Duty plan', perm: 'duties:read', load: view('duty.view.js') },
       { key: 'bus-allocation', label: 'Bus allocation', perm: 'busAllocations:read', load: view('registers.view.js', 'renderBusAllocations') },
+      // 29 Dec 2026: bus breakdown / alternate bus SMS (OpenSMS gateway)
+      { key: 'breakdown-sms', label: 'Breakdown SMS', perm: 'sms:create', load: view('sms.view.js', 'renderBreakdown') },
+      { key: 'sms-history', label: 'SMS history', perm: 'sms:read', load: view('sms.view.js', 'renderSmsHistory') },
     ],
   },
   reports: {
@@ -93,6 +96,7 @@ export const GROUPS = {
       { key: 'locks', label: 'Month lock', perm: 'monthLocks:read', load: view('registers.view.js', 'renderMonthLocks') },
       { key: 'alert-settings', label: 'Alert settings', perm: 'settings:read', load: view('registers.view.js', 'renderSettings') },
       { key: 'cleanup', label: 'Data clean-up', perm: 'cleanup:read', load: view('cleanup.view.js') },
+      { key: 'sms-setup', label: 'SMS setup', perm: 'sms:manage', load: view('sms.view.js', 'renderSmsSetup') },
     ],
   },
 };
