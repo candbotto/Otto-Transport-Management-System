@@ -10,6 +10,20 @@ const { ConfigError } = require('../utils/errors');
  * On Render, set these under Service → Environment. Locally, copy
  * .env.example to .env (which is git-ignored) and fill it in.
  */
+/**
+ * OpenSMS key as pasted (29 Dec 2026): spaces / line breaks, quotes around it and a "Bearer " in front are removed –
+ * the usual paste mistakes. Only the shape is kept for the setup screen (starts with opensms_, length), never the key.
+ */
+function smsKey(raw) {
+  const original = String(raw ?? '');
+  let k = original.trim().replace(/^["'`]+|["'`]+$/g, '').trim().replace(/^bearer\s+/i, '').replace(/\s+/g, '');
+  k = k.replace(/^["'`]+|["'`]+$/g, '');
+  return {
+    apiKey: k || null,
+    keyShape: k ? { startsWithOpensms: k.startsWith('opensms_'), length: k.length, cleaned: k !== original } : null,
+  };
+}
+
 function loadEnv(source = process.env) {
   const problems = [];
   // Values copied from a JSON key file often keep their quotes or a trailing
@@ -143,7 +157,7 @@ function loadEnv(source = process.env) {
       // Private key shared with the 10 am mail Apps Script (Cloudflare secret DIGEST_KEY, set by the owner).
       scriptKey: String(source.DIGEST_KEY || '').trim() || null }),
     // OpenSMS Android gateway (29 Dec 2026): Cloudflare secret OPENSMS_API_KEY, set by the owner; never sent to the browser.
-    sms: Object.freeze({ apiKey: String(source.OPENSMS_API_KEY || '').trim() || null }),
+    sms: Object.freeze(smsKey(source.OPENSMS_API_KEY)),
     sheets: Object.freeze({ spreadsheetId, authSpreadsheetId, reminderSheetId: reminderSheetId || null, archiveSheetId: archiveSheetId || null, clientEmail, privateKey }),
     jwt: Object.freeze({ accessSecret: get('JWT_ACCESS_SECRET'), refreshSecret: get('JWT_REFRESH_SECRET') }),
     auth: Object.freeze({
@@ -156,4 +170,4 @@ function loadEnv(source = process.env) {
   });
 }
 
-module.exports = { loadEnv };
+module.exports = { loadEnv, smsKey };

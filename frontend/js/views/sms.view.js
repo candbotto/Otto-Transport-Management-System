@@ -301,7 +301,10 @@ export async function renderSmsSetup(outlet) {
     mount(settingsBox, h('div', { class: 'card' },
       h('h2', {}, 'Gateway and mode'),
       h('div', { class: 'form-grid' },
-        h('label', { class: 'field' }, h('b', {}, 'OpenSMS key'), h('div', {}, st.configured ? h('span', { class: 'pill good' }, 'Set on the server') : h('span', { class: 'pill bad' }, 'Not set')), h('span', { class: 's' }, 'Cloudflare secret OPENSMS_API_KEY – added by the owner, never shown here.')),
+        h('label', { class: 'field' }, h('b', {}, 'OpenSMS key'), h('div', {}, st.configured ? h('span', { class: 'pill good' }, 'Set on the server') : h('span', { class: 'pill bad' }, 'Not set')), h('span', { class: 's' }, 'Cloudflare secret OPENSMS_API_KEY – added by the owner, never shown here.'),
+          st.keyShape ? h('span', { class: `s ${st.keyShape.startsWithOpensms ? '' : 'warn-text'}` }, st.keyShape.startsWithOpensms
+            ? `Key check: starts with “opensms_”, ${st.keyShape.length} characters${st.keyShape.cleaned ? ' (spaces / quotes / “Bearer” removed)' : ''}.`
+            : `Key check: does NOT start with “opensms_” (${st.keyShape.length} characters) – copy the API key again from the OpenSMS dashboard.`) : null),
         h('label', { class: 'field' }, h('b', {}, 'Mode'), modeSel, h('span', { class: 's' }, superAdmin ? 'Test: everything goes only to the test number.' : 'Only the Super Admin can switch to live.')),
         h('label', { class: 'field' }, h('b', {}, 'Test number'), testIn),
         h('label', { class: 'field' }, h('b', {}, 'SMS per day (SIM limit)'), limitIn, h('span', { class: 's' }, 'Check your SIM plan – many plans allow 100 a day.')),

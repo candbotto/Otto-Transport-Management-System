@@ -231,3 +231,11 @@ test('sms: employees import, breakdown places from the trips, preview and send',
   const hist = await service.history({ event: sent.event });
   assert.equal(hist.total, 6);
 });
+
+test('sms key: paste mistakes are cleaned; only the shape is shown', () => {
+  const { smsKey } = require('../src/config/env');
+  assert.equal(smsKey(' "Bearer opensms_abc 123"\n').apiKey, 'opensms_abc123');
+  assert.deepEqual(smsKey('opensms_abc123').keyShape, { startsWithOpensms: true, length: 14, cleaned: false });
+  assert.equal(smsKey('xyz').keyShape.startsWithOpensms, false);
+  assert.equal(smsKey('').apiKey, null);
+});

@@ -46,7 +46,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fold = (v) => upper(v).replace(/[^A-Z]/g, '').replace(/TH/g, 'T').replace(/DH/g, 'T').replace(/G/g, 'K').replace(/D/g, 'T').replace(/B/g, 'P')
   .replace(/W/g, 'V').replace(/Z/g, 'L').replace(/EE/g, 'I').replace(/OO/g, 'U').replace(/(.)\1+/g, '$1');
 
-function createSmsService({ db, client, clock = () => new Date(), logger = null, sleepFn = sleep }) {
+function createSmsService({ db, client, clock = () => new Date(), logger = null, sleepFn = sleep, keyShape = null }) {
   const log = (level, msg, meta) => { if (logger && logger[level]) logger[level](msg, meta); };
   const calls = [];            // times of OpenSMS requests in the last minute
   let pausedUntil = 0; let pausedWhy = '';
@@ -125,7 +125,7 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
     const t = today();
     const count = (f) => book.filter(f).length;
     return {
-      configured: client.configured, ready, mode: s.mode, testTo: s.testTo ? showPhone(s.testTo) : null, dailyLimit: s.dailyLimit,
+      configured: client.configured, keyShape, ready, mode: s.mode, testTo: s.testTo ? showPhone(s.testTo) : null, dailyLimit: s.dailyLimit,
       executives: s.executives.map((x) => ({ name: x.name, phone: showPhone(x.phone) })),
       sentToday: count((r) => String(r.Submitted_At || '').slice(0, 10) === t),
       queued: count((r) => r.Status === 'queued'), atPhone: count((r) => AT_PHONE.has(r.Status)),

@@ -187,7 +187,7 @@ function createApp({
   app.get('/api/v1/vehicle-driver', requireUser, vehicleDriverHandler({ db, clock }));
   app.use('/api/v1/duty-plan', requireUser, dutyRoutes({ service: createDutyService({ db, clock }) }));
   // SMS (29 Dec 2026): bus breakdown / alternate bus messages through the OpenSMS gateway (key: Cloudflare secret OPENSMS_API_KEY).
-  const sms = createSmsService({ db, client: smsClient || createOpenSmsClient({ apiKey: config.sms && config.sms.apiKey }), clock: clock || (() => new Date()), logger });
+  const sms = createSmsService({ db, client: smsClient || createOpenSmsClient({ apiKey: config.sms && config.sms.apiKey }), clock: clock || (() => new Date()), logger, keyShape: (config.sms && config.sms.keyShape) || null });
   app.locals.sms = sms;
   app.use('/api/v1/sms', requireUser, smsRoutes({ service: sms }));
   app.use('/api/v1/food', requireUser, foodRoutes({ service: foodService }));
