@@ -676,3 +676,11 @@ sheets (cleaning, food) list the month's bill approvals under the table. Prints 
   Nothing ticked; the Admin picks / ticks and presses "Fill ticked" (names & IDs only).
 - 28 Dec 2026: Trip_Transactions › Trip_Date column display format set to dd-mm-yyyy (43 old trips showed d/m/yy,
   which OTMS could not read; the dates themselves were not changed).
+
+## 28 Dec 2026 – Vehicle_Master › Include_In_MIS
+- New column AI `Include_In_MIS` (Yes / No). Filled: Yes for 47 Bus, 20 Gv, 2 Tanker (69); No for 9 Car, 6 Bike, 1 Tractor, 1 Auto, 1 Ambulance (18).
+- Reports (Fleet MIS, Alerts, Budget, Cost summary, Fuel / Maintenance / FASTag / Overtime reports, Tyres, Driver scorecard,
+  Compliance, MIS PDF/PPT) count only Yes vehicles; an empty cell falls back to the type (Bus, Gv, Tanker = Yes). Rows with no
+  vehicle or a deleted vehicle are left out of those reports. Daily entry lists, payment sheets and monthly bills keep every vehicle.
+- Printed sign-off (payment sheets, PDFs, Excel sign-off lines) shows designations only: Fleet Manager, Senior Admin Manager,
+  Head – Factory & WH.

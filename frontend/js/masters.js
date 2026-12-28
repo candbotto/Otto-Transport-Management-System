@@ -27,6 +27,7 @@ export const MASTER_SCREENS = {
       { key: 'Permit_Expiry', label: 'Permit', date: true, expiry: true },
       { key: 'PUC_Expiry', label: 'PUC', date: true, expiry: true },
       { key: 'Road_Tax_Expiry', label: 'Road tax', date: true, expiry: true },
+      { key: 'Include_In_MIS', label: 'In MIS' },
       { key: 'Status', label: 'Status', status: true },
     ],
     fields: [
@@ -54,6 +55,7 @@ export const MASTER_SCREENS = {
       { key: 'Permit_Annual_Cost', label: 'Permit per year (₹)', type: 'number', min: 0, step: 1, hint: 'Spread evenly over 12 months.' },
       { key: 'Service_Interval_KM', label: 'Service every (KM)', type: 'number', min: 0, max: 200000, step: 1, hint: 'Preventive service due alert.' },
       { key: 'Service_Interval_Days', label: 'Service every (days)', type: 'number', min: 0, max: 1000, step: 1 },
+      { key: 'Include_In_MIS', label: 'Count in Reports (MIS)', type: 'choice', values: ['Yes', 'No'], hint: 'Reports count only Yes vehicles. Not set = decided by type (Bus, Gv, Tanker count; others do not).' },
       { key: 'Status', label: 'Status', type: 'status' },
       { key: 'Notes', label: 'Notes', type: 'textarea', max: 500 },
     ],

@@ -84,7 +84,7 @@ test('bill goes Manager – Fleet → Sr. Manager – Admin → Factory Head, th
 
   // Signoff for prints, and Admin reopen.
   const so = await bills.signoff('food', '2026-11');
-  assert.equal(so.steps[2].name, 'Test Head');
+  assert.equal(so.steps[2].name, 'Head – Factory & WH'); // prints show the designation, not the name (28 Dec 2026)
   await assert.rejects(() => bills.decide({ module: 'food', month: '2026-11', version: b.version, action: 'reopen', comment: 'fix' }, l1), /Only an Admin/);
   b = await bills.decide({ module: 'food', month: '2026-11', version: b.version, action: 'reopen', comment: 'wrong rate' }, admin);
   assert.equal(b.stage, 'Rejected');

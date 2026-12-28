@@ -2,6 +2,7 @@
 
 const { toIstDate } = require('../../utils/dates');
 const { toNum, round2, anyDate } = require('../expenses/expense.common');
+const { inMis, scopeLabel } = require('../../config/mis-scope');
 
 /**
  * Cost reports (Super Admin / Admin only – see roles.js, reports:read).
@@ -33,7 +34,8 @@ function createReportsService({ db, services, clock = () => new Date() }) {
     const [vehicles, trips, fuel, maint, tags, food] = await Promise.all(
       ['vehicles', 'trips', 'fuel', 'maintenance', 'fastag', 'food'].map((e) => db.repo(e).findAll()),
     );
-    const rows = new Map(vehicles.map((v) => [v.Vehicle_ID, {
+    // 28 Dec 2026: only vehicles counted in Reports (Vehicle_Master › Include_In_MIS).
+    const rows = new Map(vehicles.filter(inMis).map((v) => [v.Vehicle_ID, {
       Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Vehicle_Type: v.Vehicle_Type || '', tank: toNum(v.Tank_Capacity),
       trips: 0, km: 0, passengers: 0, fuel: 0, fuelLitres: 0, maintenance: 0, fastag: 0, food: 0,
       tripDays: new Set(), tollDays: new Set(), overFill: 0,
@@ -122,15 +124,17 @@ function createReportsService({ db, services, clock = () => new Date() }) {
     totals.lowMileage = list.filter((v) => v.lowMileage).length;
     totals.tollNoTrip = sum('tollNoTrip');
     totals.overFill = sum('overFill');
-    return { from, to, rows: list, totals, latestDate };
+    return { from, to, rows: list, totals, latestDate, scope: scopeLabel(vehicles) };
   }
 
   /** The cost tables of one module (the same figures its list gives, without the entries). */
   async function moduleTotals(module, query = {}) {
     const svc = services[module];
-    const out = await svc.list({ ...query, page: 1, pageSize: 1 });
+    // Cost reports count MIS vehicles only; the food allowance report is a payment sheet, so it keeps every vehicle.
+    const out = await svc.list({ ...query, ...(module === 'food' ? {} : { misOnly: '1' }), page: 1, pageSize: 1 });
+    const scope = scopeLabel(await db.repo('vehicles').findAll());
     const { data, page, pageSize, pages, ...rest } = out;
-    return rest;
+    return module === 'food' ? rest : { ...rest, scope };
   }
 
   return { vehicleCosts, moduleTotals };

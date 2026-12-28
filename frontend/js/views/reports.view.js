@@ -52,10 +52,12 @@ export function periodScreen(outlet, opts) {
     const mine = ++seq;
     busy.hidden = false;
     try {
-      const out = await draw(state, { latest });
+      const ctx = { latest, scope: null };
+      const out = await draw(state, ctx);
       first = false;
       if (out === null) return;
-      if (mine === seq) mount(body, out);
+      // 28 Dec 2026: which vehicles the report counts (Masters › Vehicles › Count in Reports).
+      if (mine === seq) mount(body, ctx.scope ? [scopeNote(ctx.scope), ...[].concat(out)] : out);
     } catch (err) { if (mine === seq) { mount(body, h('div', { class: 'status error' }, err.message)); toast(err.message, 'bad'); } } finally { if (mine === seq) busy.hidden = true; }
   }
   // PDF and one-file download of every table, on every report tab.
@@ -77,6 +79,9 @@ export function periodScreen(outlet, opts) {
 export const qs = (state, extra = {}) => new URLSearchParams(Object.entries({ ...state, ...extra }).filter(([, v]) => v !== '' && v !== undefined)).toString();
 
 // ---------------------------------------------------------------- Cost summary
+/** "Counted: Bus, Gv & Tanker – 69 vehicles" line above a report (28 Dec 2026). */
+const scopeNote = (sc) => h('p', { class: 'note scope-note' }, h('b', {}, 'Counted: '), `${sc.label} of ${sc.of}. Change a vehicle in Masters › Vehicles › Count in Reports.`);
+
 export async function renderCosts(outlet) {
   await periodScreen(outlet, {
     name: 'Vehicle Cost Summary',
@@ -84,6 +89,7 @@ export async function renderCosts(outlet) {
     draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/vehicle-costs?${qs(state)}`);
       if (ctx.latest(r.latestDate)) return null;
+      ctx.scope = r.scope;
       const t = r.totals;
       const tileBox = h('div', { class: 'tiles' });
       tiles(tileBox, [
@@ -126,6 +132,7 @@ export async function renderFuel(outlet) {
     draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/fuel?${qs(state)}`);
       if (ctx.latest(r.latestDate)) return null;
+      ctx.scope = r.scope;
       const typeSel = outlet.querySelector('select[aria-label="Vehicle type"]');
       if (typeSel && typeSel.options.length === 1) (r.summary.vehicleTypes || []).forEach((t) => typeSel.appendChild(h('option', { value: t }, t)));
       const P = r.byProduct;
@@ -172,6 +179,7 @@ export async function renderMaintenance(outlet) {
     draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/maintenance?${qs(state)}`);
       if (ctx.latest(r.latestDate)) return null;
+      ctx.scope = r.scope;
       const s = r.summary;
       const tileBox = h('div', { class: 'tiles' });
       tiles(tileBox, [['Maintenance expense', money(s.total), `${formatNumber(s.entries)} bills`], ['Spares', money(s.spares)], ['Labour', money(s.labour)], ['Vehicles', formatNumber(s.vehicles)]]);
@@ -201,6 +209,7 @@ export async function renderFastag(outlet) {
     draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/fastag?${qs(state)}`);
       if (ctx.latest(r.latestDate)) return null;
+      ctx.scope = r.scope;
       const s = r.summary;
       const tileBox = h('div', { class: 'tiles' });
       tiles(tileBox, [['FASTag expense', money(s.expense), 'Tolls + corrections + tag fees'], ['Toll crossings', formatNumber(s.crossings), `Tolls ${money(s.tolls)}`], ['Vehicles', formatNumber(s.vehicles)], ['Recharged', money(s.recharged), 'Not an expense']]);
@@ -289,7 +298,8 @@ export async function renderOvertime(outlet) {
     name: 'Overtime Report',
     note: 'Approved overtime only. Daily cap: on each day, a driver\'s OT under the capped rules (S.No 1–7 of the OT sheet) is limited to the cap in OT_Slab_Master or the day salary typed on that day\'s entries, whichever is higher. Outstation night OT, tea and food are paid in full. Pending entries are shown separately and are not in the payable.',
     draw: async (state, ctx) => {
-      const r = await api.get(`/api/v1/overtime/report?${qs(state)}`);
+      const r = await api.get(`/api/v1/overtime/report?${qs(state)}&misOnly=1`);
+      ctx.scope = r.scope;
       if (ctx.latest(r.latestDate)) return null;
       const t = r.totals;
       const tileBox = h('div', { class: 'tiles' });

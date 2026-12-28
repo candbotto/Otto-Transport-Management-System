@@ -64,12 +64,7 @@ export async function signoffNotes(bill) {
 
 // ---------------------------------------------------------------- acknowledgement (every printout)
 // Checked & Prepared by the signed-in user · Approved by Manager – Fleet · Approved by Sr. Manager – Admin ·
-// Final Authorization by Head – Factory & WH (names from User_Master notes, GET /api/v1/signatories).
-let signers = null;
-function getSigners() {
-  if (!signers) signers = api.get('/api/v1/signatories').catch(() => { signers = null; return {}; });
-  return signers;
-}
+// Final Authorization by Head – Factory & WH (28 Dec 2026: designations only, no names).
 /** { module, month } when from–to lies within one calendar month, starting on the 1st (so the sheet can carry that month's bill approvals). */
 export function wholeMonth(from, to, module) {
   // From the 1st to any day of the same month (the rest of the month may not have happened yet).
@@ -81,8 +76,8 @@ export function wholeMonth(from, to, module) {
  * The four sign-off boxes. With `bill` ({ module, month }) and a monthly bill in approval, the boxes carry the
  * real approvers and the date each one approved (27 Dec 2026); otherwise names only, for signing by hand.
  */
+const PRINT_DESIG = { 1: 'Fleet Manager', 2: 'Senior Admin Manager', 3: 'Head – Factory & WH' };
 export async function ackBlock(bill = null) {
-  const s = (await getSigners()) || {};
   const user = auth.user || {};
   let so = null;
   if (bill && bill.module && /^\d{4}-\d{2}(-\d{2})?$/.test(bill.month || '')) so = await api.get(`/api/v1/bills/${bill.module}/${bill.month}/signoff`).catch(() => null);
@@ -94,9 +89,10 @@ export async function ackBlock(bill = null) {
     so && so.preparedBy
       ? box('Checked & Prepared by', '', so.preparedBy, so.preparedAt ? `Sent ${formatDate(String(so.preparedAt).slice(0, 10))}` : '')
       : box('Checked & Prepared by', user.role ? roleName(user.role) : '', user.displayName || user.username || ''),
-    box('Approved by', (s.managerFleet || {}).title || 'FLEET MANAGER', step(1).name || (s.managerFleet || {}).name, when(step(1).at) || pending(1)),
-    box('Approved by', (s.managerAdmin || {}).title || 'Sr. MANAGER - ADMIN', step(2).name || (s.managerAdmin || {}).name, when(step(2).at) || pending(2)),
-    box('Final Authorization by', (s.headFactory || {}).title || 'HEAD - FACTORY & WH', step(3).name || (s.headFactory || {}).name, when(step(3).at) || pending(3)));
+    // 28 Dec 2026: designations only, never the approvers' names (people change; the post stays).
+    box('Approved by', '', PRINT_DESIG[1], when(step(1).at) || pending(1)),
+    box('Approved by', '', PRINT_DESIG[2], when(step(2).at) || pending(2)),
+    box('Final Authorization by', '', PRINT_DESIG[3], when(step(3).at) || pending(3)));
 }
 const roleName = (r) => ({ OPERATOR: 'Data entry', SUPERVISOR: 'Supervisor', MANAGER: 'Manager', ADMIN: 'Admin', SUPER_ADMIN: 'Super Admin', CB_ADMIN: 'C&B Admin', APPROVER: 'Approver', VIEWER: 'Viewer' }[r] || r);
 

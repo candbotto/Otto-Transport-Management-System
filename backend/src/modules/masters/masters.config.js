@@ -63,6 +63,8 @@ const MASTERS = Object.freeze({
       // Preventive service due: every N KM or N days after the last Preventive maintenance bill.
       Service_Interval_KM: { type: 'number', min: 0, max: 200000 },
       Service_Interval_Days: { type: 'int', min: 0, max: 1000 },
+      // 28 Dec 2026: Yes = counted in Reports; No = left out. Empty = worked out from the type (Bus, Gv, Tanker = Yes).
+      Include_In_MIS: { type: 'enum', values: ['Yes', 'No'] },
     },
     // Age in years, worked out from Registration_Date on every save and read.
     computed: { Vehicle_Ageing: (r, today) => yearsBetween(r.Registration_Date, today) },

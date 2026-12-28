@@ -1,5 +1,7 @@
 'use strict';
 
+const { limitRows } = require('../../config/mis-scope');
+
 const { createHash } = require('node:crypto');
 const { ValidationError, NotFoundError } = require('../../utils/errors');
 const {
@@ -156,7 +158,7 @@ function createFastagService({ db, clock = () => new Date() }) {
       const to = String(query.to || '');
       const scope = query.scope || 'master';
       const text = collapse(query.q).toUpperCase();
-      const all = await keepRows(db, 'fastag', async () => (await repo.findAll()).map(present));
+      const all = await limitRows(db, query, await keepRows(db, 'fastag', async () => (await repo.findAll()).map(present))); // Reports: MIS vehicles only
       const latestDate = all.reduce((m, r) => (r.Date > m ? r.Date : m), '');
       const rows = all.filter((r) => {
         if (from && r.Date < from) return false;

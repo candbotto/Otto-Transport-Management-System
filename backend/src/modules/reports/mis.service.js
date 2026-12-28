@@ -1,5 +1,7 @@
 'use strict';
 
+const { inMis, misVehicleIds, scopeLabel } = require('../../config/mis-scope');
+
 const { toIstDate } = require('../../utils/dates');
 const { anyDate } = require('../expenses/expense.common');
 const { FIXED_CATEGORIES } = require('../masters/masters.config');
@@ -74,7 +76,11 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
   /** Reads every tab once and turns rows into plain records with ISO dates and numbers. */
   async function load() {
     const names = ['vehicles', 'drivers', 'trips', 'fuel', 'maintenance', 'fastag', 'food', 'otherExpenses', 'tyres', 'accidents', 'budgets', 'settings', 'cleaning', 'cleaningMonths'];
-    const [vehicles, drivers, trips, fuel, maint, tags, food, other, tyres, accidents, budgets, settings, cleaning, cleaningMonths] = await Promise.all(names.map(rowsOf));
+    const [allVehicles, drivers, trips, fuel, maint, tags, food, other, tyres, accidents, budgets, settings, cleaning, cleaningMonths] = await Promise.all(names.map(rowsOf));
+    // 28 Dec 2026: Reports count only vehicles with Include_In_MIS = Yes (Bus, Gv, Tanker by default) – see config/mis-scope.js.
+    const vehicles = allVehicles.filter(inMis);
+    const misIds = misVehicleIds(allVehicles);
+    const mine = (keepBlank) => (r) => (r.v ? misIds.has(r.v) : keepBlank);
     const T = trips.map((t) => {
       const km = F.num(t.Total_KM) ?? ((F.num(t.Closing_KM) ?? 0) - (F.num(t.Start_KM) ?? 0));
       return {
@@ -110,12 +116,16 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     const working = new Map(cleaningMonths.map((m) => [monthKey(m.Month), F.num(m.Working_Days)]));
     const limits = {};
     for (const s of settings) { const n = F.num(s.Setting_Value); if (s.Setting_Key && n !== null) limits[s.Setting_Key] = n; }
-    return { vehicles, drivers, T, Fu, M, G, Fo, O, Ty, A, C, budgets, working, limits };
+    return {
+      vehicles, drivers, T: T.filter(mine(false)), Fu: Fu.filter(mine(false)), M: M.filter(mine(false)), G: G.filter(mine(false)),
+      Fo: Fo.filter(mine(true)), O: O.filter(mine(true)), Ty: Ty.filter(mine(false)), A: A.filter(mine(false)), C, budgets, working, limits,
+      misIds, scope: scopeLabel(allVehicles),
+    };
   }
 
   /** Overtime payable (approved, after the daily cap) for a period, the approved amounts by vehicle and by driver. */
-  async function overtimeFor(from, to) {
-    const rows = await rowsOf('overtime');
+  async function overtimeFor(from, to, misIds = null) {
+    const rows = (await rowsOf('overtime')).filter((r) => !misIds || !key(r.Vehicle_ID) || misIds.has(key(r.Vehicle_ID)));
     const byVehicle = new Map(); const byDriver = new Map(); let gross = 0;
     for (const r of rows) {
       const d = anyDate(r.OT_Date);
@@ -125,7 +135,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       const dr = key(r.Driver_ID) || nameKey(r.Driver_Name); if (dr) byDriver.set(dr, (byDriver.get(dr) || 0) + a);
     }
     let payable = gross;
-    if (overtime && gross > 0) { try { payable = (await overtime.report({ from, to })).totals.payable; } catch { payable = gross; } }
+    if (overtime && gross > 0) { try { payable = (await overtime.report({ from, to, ...(misIds ? { misOnly: '1' } : {}) })).totals.payable; } catch { payable = gross; } }
     const factor = gross > 0 ? payable / gross : 1; // spread the daily-cap cut over vehicles and drivers
     for (const m of [byVehicle, byDriver]) for (const [k, a] of m) m.set(k, a * factor);
     return { payable, byVehicle, byDriver };
@@ -141,7 +151,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     const inP = (d) => d >= from && d <= to;
     const days = F.daysBetween(from, to);
     const months = F.monthsCovered(from, to);
-    const ot = await overtimeFor(from, to);
+    const ot = await overtimeFor(from, to, data.misIds);
     const rows = new Map();
     for (const v of vehicles) {
       if (!matches(v, filters)) continue;
@@ -410,7 +420,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       options: { branches: uniq((v) => v.Branch), types: uniq((v) => v.Vehicle_Type), ownerships: ['Own', 'Leased', 'Hired', 'Not set'],
         vehicles: data.vehicles.filter((v) => v.Status !== 'Inactive').map((v) => ({ id: v.Vehicle_ID, no: v.Vehicle_No })) },
       kpis, targets, categories: cur.categories, vehicles: cur.vehicles, top10, kmplVsBenchmark, trend, ownership, budget,
-      daily: dailyStatus(data, from, to, filters), inputs: inputs(data), minKmForRank: MIN_KM_FOR_RANK, latestDate,
+      daily: dailyStatus(data, from, to, filters), inputs: inputs(data), minKmForRank: MIN_KM_FOR_RANK, latestDate, scope: data.scope,
     };
   }
 
@@ -440,7 +450,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
   async function drivers(query = {}) {
     const { from, to } = periodOf(query);
     const data = await load();
-    const ot = await overtimeFor(from, to);
+    const ot = await overtimeFor(from, to, data.misIds);
     const inP = (d) => d >= from && d <= to;
     // Rostered days: the month's working days set on the Cleaning screen, else every day except Sundays.
     let rostered = 0;
@@ -847,7 +857,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     const deckLeakTotal = r2(deckLeaks.reduce((t, x) => t + (x.amount || 0), 0));
 
     return {
-      period: { from: mFrom, to: mTo, days: periodDays }, deckLeaks, deckLeakTotal, deckLeakAnnual: yearOf(deckLeakTotal),
+      period: { from: mFrom, to: mTo, days: periodDays }, scope: data.scope, deckLeaks, deckLeakTotal, deckLeakAnnual: yearOf(deckLeakTotal),
       month, from: mFrom, to: mTo, current: { ...pickKpis(cur), top: cur.vehicles.filter((v) => v.km >= MIN_KM_FOR_RANK && v.costPerKm !== null).sort((a, b) => b.costPerKm - a.costPerKm).slice(0, 8).map((v) => ({ Vehicle_No: v.Vehicle_No, km: v.km, overall: v.overall, costPerKm: v.costPerKm, kmpl: v.kmpl })) },
       months: months.map((m) => ({ month: m.month, ...pickKpis(m) })),
       quarter: { current: { name: quarter.current.name, from: quarter.current.from, to: quarter.current.to, ...pickKpis(quarter.current) }, previous: { name: quarter.previous.name, from: quarter.previous.from, to: quarter.previous.to, ...pickKpis(quarter.previous) } },

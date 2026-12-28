@@ -167,7 +167,7 @@ export async function renderMis(outlet) {
         } catch (err) { toast(err.message, 'bad'); } finally { packBtn.disabled = false; packBtn.textContent = label; }
       });
       return [
-        h('div', { class: 'tbl-tools' }, h('p', { class: 's grow' }, `Compared with ${formatDate(r.previous.from)} – ${formatDate(r.previous.to)}.`), packBtn),
+        h('div', { class: 'tbl-tools' }, h('p', { class: 's grow' }, `Compared with ${formatDate(r.previous.from)} – ${formatDate(r.previous.to)}.`, r.scope ? h('span', { class: 'scope-note' }, ` Counted: ${r.scope.label} of ${r.scope.of}.`) : null), packBtn),
         r.filtered ? h('p', { class: 'status filtered-note' }, 'Filtered: costs not linked to a vehicle (driver salaries, food / overtime / expenses without a vehicle) are left out.') : null,
         hero, changes(k), gauges, small, monthTable(r.trend, r.to),
         h('div', { class: 'chart-grid' }, trendChart, catChart, budgetChart, topChart, kmplChart, dailyChart),

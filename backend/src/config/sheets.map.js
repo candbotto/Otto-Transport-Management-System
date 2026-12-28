@@ -38,7 +38,9 @@ const TABS = Object.freeze({
       // Added 24 Dec 2026 (Fleet MIS, empty until filled): ownership, targets and fixed costs.
       'Ownership', 'Branch', 'Benchmark_KMPL', 'Monthly_Target_KM', 'Purchase_Date', 'Purchase_Cost',
       'EMI_Lease_Monthly', 'Insurance_Annual_Cost', 'Road_Tax_Annual_Cost', 'Permit_Annual_Cost',
-      'Service_Interval_KM', 'Service_Interval_Days'], // preventive service due alert
+      'Service_Interval_KM', 'Service_Interval_Days', // preventive service due alert
+      // Added 28 Dec 2026: Yes = counted in Reports (MIS, alerts, cost reports); No = left out (cars, bikes …).
+      'Include_In_MIS'],
   },
   drivers: {
     tab: 'Driver_Master', kind: 'master', idColumn: 'Driver_ID', idPrefix: 'DRV', idPad: 4,

@@ -1,5 +1,7 @@
 'use strict';
 
+const { limitRows } = require('../../config/mis-scope');
+
 const { toIstDate } = require('../../utils/dates');
 const { quoteTab } = require('../../db/a1');
 const { sanitizeCell } = require('../../db/sanitize');
@@ -152,7 +154,7 @@ function createFoodService({ db, clock = () => new Date() }) {
       const to = String(query.to || '');
       const scope = query.scope || 'all';
       const text = collapse(query.q).toUpperCase();
-      const all = await keepRows(db, 'food', async () => (await repo.findAll()).map(present));
+      const all = await limitRows(db, query, await keepRows(db, 'food', async () => (await repo.findAll()).map(present)), { keepBlank: true }); // Reports: MIS vehicles only
       const latestDate = all.reduce((m, r) => (r.Allowance_Date > m ? r.Allowance_Date : m), '');
       const rows = all.filter((r) => {
         if (from && r.Allowance_Date < from) return false;

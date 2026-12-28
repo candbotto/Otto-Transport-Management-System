@@ -25,6 +25,8 @@ const LEVEL_TITLE = { 1: 'Manager – Fleet', 2: 'Sr. Manager – Admin', 3: 'He
 // 28 Dec 2026 (owner): screens, the bell and the mail name approvers by designation only, so nothing changes when a
 // person leaves – the Admin just sets the new user in App_Settings. Prints still carry the name of who approved.
 const DESIG = { 1: 'Manager – Fleet', 2: 'Sr. Manager – Admin', 3: 'Head – Factory & WH' };
+// 28 Dec 2026: printed sheets / PDF / Excel sign-off show these designations, never the approvers' names.
+const PRINT_DESIG = { 1: 'Fleet Manager', 2: 'Senior Admin Manager', 3: 'Head – Factory & WH' };
 const LOCKING = new Set(['L1', 'L2', 'L3', 'Approved']);
 const OVERRIDE_ROLES = new Set(['SUPER_ADMIN', 'CB_ADMIN', 'ADMIN']);
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -415,9 +417,9 @@ function createBillsService({ db, cleaning = null, clock = () => new Date(), log
       if (!b) return null;
       const nm = (id) => appr.names.get(id) || id || '';
       return {
-        stage: b.Stage, stageText: stageText(b.Stage, { 1: appr.levels[1].name, 2: appr.levels[2].name, 3: appr.levels[3].name }),
+        stage: b.Stage, stageText: stageText(b.Stage, PRINT_DESIG),
         preparedBy: nm(b.Submitted_By), preparedAt: b.Submitted_At,
-        steps: LEVELS.map((n) => ({ level: n, title: LEVEL_TITLE[n], name: nm(b[`L${n}_By`]) || appr.levels[n].name, at: b[`L${n}_At`] || '' })),
+        steps: LEVELS.map((n) => ({ level: n, title: LEVEL_TITLE[n], name: PRINT_DESIG[n], at: b[`L${n}_At`] || '' })),
       };
     },
   };

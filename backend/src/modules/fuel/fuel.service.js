@@ -1,5 +1,7 @@
 'use strict';
 
+const { limitRows } = require('../../config/mis-scope');
+
 const { toIstDate, toIstIso } = require('../../utils/dates');
 const { ConfigError, NotFoundError } = require('../../utils/errors');
 const { quoteTab } = require('../../db/a1');
@@ -212,7 +214,7 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
       const typeOf = new Map(masterVehicles.map((v) => [v.Vehicle_ID, collapse(v.Vehicle_Type)]));
       const vehicleTypes = [...new Set(masterVehicles.map((v) => collapse(v.Vehicle_Type)).filter(Boolean))].sort();
       const vtype = collapse(query.vtype);
-      const all = await keepRows(db, 'fuel', async () => (await repo.findAll()).map(present).map((r) => (r.Vehicle_ID && typeOf.get(r.Vehicle_ID) ? { ...r, Vehicle_Type: typeOf.get(r.Vehicle_ID) } : r)));
+      const all = await limitRows(db, query, await keepRows(db, 'fuel', async () => (await repo.findAll()).map(present).map((r) => (r.Vehicle_ID && typeOf.get(r.Vehicle_ID) ? { ...r, Vehicle_Type: typeOf.get(r.Vehicle_ID) } : r)))); // Reports: Bus/Gv/Tanker only (mis-scope)
       const latestDate = all.reduce((m, r) => (r.Transaction_Date > m ? r.Transaction_Date : m), '');
       const rows = all.filter((r) => {
         if (from && r.Transaction_Date < from) return false;

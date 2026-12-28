@@ -1,5 +1,7 @@
 'use strict';
 
+const { limitRows, wantsMisOnly, scopeLabel } = require('../../config/mis-scope');
+
 const { ValidationError, NotFoundError } = require('../../utils/errors');
 const { collapse, toNum, round2, paginate, enteredFirst } = require('../expenses/expense.common');
 const { buildEntry, DuplicateEntryError } = require('../expenses/expense.entry');
@@ -155,7 +157,7 @@ function createOvertimeService({ db, clock = () => new Date() }) {
 
     /** Query: from, to, driver, vehicle, status, slab, q, page, pageSize, sort=entered. Counts only – no money totals. */
     async list(query = {}) {
-      const all = await keepRows(db, 'overtime', async () => (await repo.findAll()).map(present));
+      const all = await limitRows(db, query, await keepRows(db, 'overtime', async () => (await repo.findAll()).map(present)), { keepBlank: true }); // Reports: MIS vehicles only
       const latestDate = all.reduce((m, r) => (r.OT_Date > m ? r.OT_Date : m), '');
       const rows = filterRows(all, query);
       if (query.sort === 'entered') rows.sort(enteredFirst('OT_ID'));
@@ -235,7 +237,8 @@ function createOvertimeService({ db, clock = () => new Date() }) {
         from = `${query.month}-01`;
         to = `${query.month}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, '0')}`;
       }
-      const all = (await repo.findAll()).map(present);
+      // Reports › Overtime asks for MIS vehicles only (?misOnly=1); the payment sheet keeps every vehicle.
+      const all = await limitRows(db, query, (await repo.findAll()).map(present), { keepBlank: true });
       const latestDate = all.reduce((m, r) => (r.OT_Date > m ? r.OT_Date : m), '');
       const rows = filterRows(all, { from, to, driver: query.driver });
       const { map, cap } = await loadSlabs();
@@ -274,6 +277,7 @@ function createOvertimeService({ db, clock = () => new Date() }) {
       }
       return {
         from: from || '', to: to || '', latestDate, cap,
+        ...(wantsMisOnly(query) ? { scope: scopeLabel(await db.repo('vehicles').findAll()) } : {}),
         totals: {
           drivers: list.filter((g) => g.days).length, gross: sum('gross'), capCut: sum('capCut'), payable: sum('payable'),
           pendingCount: list.reduce((s, g) => s + g.pendingCount, 0), pendingAmount: sum('pendingAmount'),

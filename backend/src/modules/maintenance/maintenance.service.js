@@ -1,5 +1,7 @@
 'use strict';
 
+const { limitRows } = require('../../config/mis-scope');
+
 const { toIstDate, toIstIso } = require('../../utils/dates');
 const { ConfigError, NotFoundError } = require('../../utils/errors');
 const { quoteTab } = require('../../db/a1');
@@ -132,7 +134,7 @@ function createMaintenanceService({ db, clock = () => new Date(), logger }) {
       const masterVehicles = await db.repo('vehicles').findAll();
       const typeOf = new Map(masterVehicles.map((v) => [v.Vehicle_ID, collapse(v.Vehicle_Type)]));
       const vehicleTypes = [...new Set(masterVehicles.map((v) => collapse(v.Vehicle_Type)).filter(Boolean))].sort();
-      const all = await keepRows(db, 'maintenance', async () => (await repo.findAll()).map(present).map((r) => ({ ...r, Vehicle_Type: typeOf.get(r.Vehicle_ID) || '' })));
+      const all = await limitRows(db, query, await keepRows(db, 'maintenance', async () => (await repo.findAll()).map(present).map((r) => ({ ...r, Vehicle_Type: typeOf.get(r.Vehicle_ID) || '' })))); // Reports: MIS vehicles only
       const latestDate = all.reduce((m, r) => (r.Maintenance_Date > m ? r.Maintenance_Date : m), '');
       const keep = (r, ignoreDates) => {
         if (!ignoreDates && from && r.Maintenance_Date < from) return false;
