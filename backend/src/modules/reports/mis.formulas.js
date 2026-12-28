@@ -98,6 +98,33 @@ function fullTankKmpl(fills) {
   return { km, litres: round2(litres), windows, kmpl: windows ? ratio(km, litres) : null };
 }
 
+/** The longest believable run between two fuel fills; more than this is a missed fill or a wrong odometer entry. */
+const MAX_FILL_GAP_KM = 1500;
+/**
+ * KM per litre from the odometer on the fuel bills: for every fill dated in [from, to], KM since the fill before it
+ * and the litres added over that run. It does not depend on trips being entered. A backwards odometer or a gap above
+ * MAX_FILL_GAP_KM is skipped together with its litres; fills without an odometer add their litres to the next run.
+ */
+function odometerKmpl(fills, from, to) {
+  const list = fills.filter((f) => num(f.litres) > 0).slice()
+    .sort((a, b) => String(a.d).localeCompare(String(b.d)) || (num(a.km) || 0) - (num(b.km) || 0));
+  let km = 0; let litres = 0; let windows = 0;
+  let open = null; let added = 0; let counted = false;
+  for (const f of list) {
+    added += num(f.litres);
+    const odo = num(f.km);
+    if (!odo) continue;
+    const run = open === null ? null : odo - open;
+    if (run === 0) { if (counted) litres += added; } // a second bill at the same fill
+    else {
+      counted = run !== null && run > 0 && run <= MAX_FILL_GAP_KM && f.d >= from && f.d <= to;
+      if (counted) { km += run; litres += added; windows += 1; }
+    }
+    open = odo; added = 0;
+  }
+  return { km, litres: round2(litres), windows, kmpl: windows ? ratio(km, litres) : null };
+}
+
 /** Expected litres = KM ÷ benchmark KM per litre. */
 function expectedLitres(km, benchmark) { return ratio(km, benchmark); }
 /** Excess fuel cost = (actual litres − expected litres) × average rate. Negative = saving. */
@@ -158,5 +185,5 @@ function availability(totalDays, repair) { return percent((num(totalDays) || 0) 
 
 module.exports = {
   num, round2, ratio, percent, change, daysBetween, monthsCovered,
-  vehicleMonthlyFixed, driverMonthly, fullTankKmpl, expectedLitres, excessFuelCost, repairDays, availability, spreadAmount, tyreCostPerKm,
+  vehicleMonthlyFixed, driverMonthly, fullTankKmpl, odometerKmpl, expectedLitres, excessFuelCost, repairDays, availability, spreadAmount, tyreCostPerKm,
 };

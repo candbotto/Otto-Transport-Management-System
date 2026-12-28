@@ -329,3 +329,32 @@ test('mis pack: month, 3-month comparison, quarter, gaps, leakages and recommend
   const fill = p.cases.find((c) => c.finding.startsWith('Low mileage'));
   assert.ok(fill && /^\d{4}-\d{2}-\d{2}$/.test(fill.date) && fill.vehicle && fill.driver && fill.entry);
 });
+
+test('mis formulas: KM per litre from the odometer on fuel bills', () => {
+  const f = (d, km, litres) => ({ d, km, litres });
+  const list = [f('2026-11-28', 1000, 90), f('2026-12-03', 1500, 100), f('2026-12-03', 1500, 20), f('2026-12-08', null, 40), f('2026-12-10', 2100, 80)];
+  // 500 KM on 120 L (two bills at one fill) + 600 KM on 120 L (one bill without an odometer)
+  assert.deepEqual(F.odometerKmpl(list, '2026-12-01', '2026-12-31'), { km: 1100, litres: 240, windows: 2, kmpl: 1100 / 240 });
+  // a wrong odometer entry is skipped with its litres, and so is the jump back
+  const wrong = [f('2026-12-01', 1000, 50), f('2026-12-02', 1250, 50), f('2026-12-03', 15000, 50), f('2026-12-04', 1750, 50), f('2026-12-05', 2000, 50)];
+  assert.deepEqual(F.odometerKmpl(wrong, '2026-12-01', '2026-12-31'), { km: 500, litres: 100, windows: 2, kmpl: 5 });
+  assert.equal(F.odometerKmpl([f('2026-12-01', 1000, 50)], '2026-12-01', '2026-12-31').kmpl, null);
+  assert.equal(F.odometerKmpl([], '2026-12-01', '2026-12-31').kmpl, null);
+});
+
+test('mis: mileage and excess fuel do not depend on trips being entered', async () => {
+  const bus = row('vehicles', { Vehicle_ID: 'VEH-9001', Vehicle_No: 'TEST 0001', Vehicle_Type: 'Bus', Status: 'Active', Benchmark_KMPL: 5 });
+  const none = row('vehicles', { Vehicle_ID: 'VEH-9002', Vehicle_No: 'TEST 0002', Vehicle_Type: 'Bus', Status: 'Active', Benchmark_KMPL: 5 });
+  const fuel = (id, veh, d, km) => row('fuel', { Fuel_ID: id, Transaction_Date: d, Vehicle_ID: veh, Product_Type: 'DIESEL', Quantity: 100, Total_Amount: 10000, Odometer_KM: km });
+  const names = ['drivers', 'fastag', 'food', 'maintenance', 'otherExpenses', 'tyres', 'accidents', 'budgets', 'settings', 'cleaning', 'cleaningMonths', 'overtime'];
+  const tabs = Object.fromEntries(names.map((n) => [getTab(n).tab, [W(n)]]));
+  tabs.Vehicle_Master = [W('vehicles'), bus, none];
+  tabs.Trip_Transactions = [W('trips'), row('trips', { Trip_ID: 'TRP-1', Trip_Date: '2026-12-02', Vehicle_ID: 'VEH-9001', Start_KM: 1000, Closing_KM: 1050, Total_KM: 50 })];
+  tabs.Fuel_Transactions = [W('fuel'), fuel('FUL-1', 'VEH-9001', '2026-12-01', 1000), fuel('FUL-2', 'VEH-9001', '2026-12-05', 1480), fuel('FUL-3', 'VEH-9002', '2026-12-05', '')];
+  const mis = createMisService({ db: createDb({ client: createFakeSheets(tabs), clock: () => NOW }), clock: () => NOW });
+  const r = await mis.summary({ from: '2026-12-01', to: '2026-12-31' });
+  assert.equal(r.kpis.kmpl.value, 4.8); // 480 KM ÷ 100 L, not 50 trip KM ÷ 300 L
+  assert.equal(r.kpis.excessFuelCost.value, 400); // 4 L over the benchmark × ₹100
+  const b = r.vehicles.find((v) => v.Vehicle_ID === 'VEH-9002');
+  assert.deepEqual([b.kmpl, b.excessCost], [null, null]); // no odometer and no trips → N/A, not all of its fuel
+});

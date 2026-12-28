@@ -18,6 +18,8 @@ const { monthKey } = require('../../utils/month');
  *   Overall cost    = fixed + operating
  *   Employee cost   = salary + benefits + overtime + food + driver allowance / salary / bonus expenses (a view of the
  *                     overall cost, never added twice)
+ *   KM per litre    = KM between fuel fills by the odometer on the bills ÷ their litres (28 Dec 2026), because trips are
+ *                     often entered late or not at all; trip KM ÷ litres only for a vehicle without odometer readings
  *   Per KM figures  = cost ÷ trip KM (Closing − Start);  fleet = sum ÷ sum
  * Monthly amounts count part months by days. Filters (branch, type, ownership, vehicle) keep only those vehicles;
  * costs not linked to a vehicle (salaries, unlinked food / OT / expenses) are then left out and `filtered` says so.
@@ -213,9 +215,12 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       const fixed = emi + ins + r.otherSalary;
       const operating = r.fuel + r.maintenance + r.tyres + r.tolls + r.food + r.overtime + r.accidents + r.otherVar;
       const ftWindow = F.fullTankKmpl(r.fills.filter((f) => f.d <= to));
-      const kmpl = r.fuelLitres > 0 && r.km > 0 ? F.ratio(r.km, r.fuelLitres) : null;
+      const odo = F.odometerKmpl(r.fills, from, to);
+      const mileKm = odo.windows ? odo.km : (r.fuelLitres > 0 ? r.km : 0);
+      const mileLitres = mileKm > 0 ? (odo.windows ? odo.litres : r.fuelLitres) : 0;
+      const kmpl = F.ratio(mileKm || null, mileLitres);
       const avgRate = F.ratio(r.fuelAmount, r.fuelLitres);
-      const expected = r.benchmark ? F.expectedLitres(r.km, r.benchmark) : null;
+      const expected = r.benchmark && mileKm > 0 ? F.expectedLitres(mileKm, r.benchmark) : null;
       const repair = F.repairDays(r.bills.map((b) => ({ in: b.in, out: b.out })), from, to);
       const hasWorkshop = r.bills.some((b) => b.in);
       const available = days - repair;
@@ -228,11 +233,12 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
         operating: r2(operating), fixed: r2(fixed), overall: r2(operating + fixed),
         costPerKm: r2(F.ratio(operating + fixed, r.km)), operatingPerKm: r2(F.ratio(operating, r.km)), costPerTrip: r2(F.ratio(operating + fixed, r.trips)),
         kmpl: r2(kmpl), fullTankKmpl: r2(ftWindow.kmpl), benchmark: r.benchmark,
-        expectedLitres: r2(expected), excessLitres: expected === null ? null : r2(r.fuelLitres - expected), excessCost: expected === null ? null : r2(F.excessFuelCost(r.fuelLitres, expected, avgRate)),
+        expectedLitres: r2(expected), excessLitres: expected === null ? null : r2(mileLitres - expected), excessCost: expected === null ? null : r2(F.excessFuelCost(mileLitres, expected, avgRate)),
+        mileageKm: r2(mileKm), mileageLitres: r2(mileLitres), mileageFrom: kmpl === null ? '' : odo.windows ? 'odometer' : 'trips',
         dayUtilization: r2(F.percent(r.runDays.size, available)), kmUtilization: r.targetKm ? r2(F.percent(r.km, r.targetKm * months)) : null,
         deadKmPct: r.kmWithEmpty > 0 ? r2(F.percent(r.emptyKm, r.kmWithEmpty)) : null,
         repairDays: repair, availability: hasWorkshop ? r2(F.availability(days, repair)) : null, overFill: r.overFill,
-        _litresKm: kmpl !== null ? r.km : 0, _expected: expected || 0, _benchKm: expected !== null ? r.km : 0, _emptyKm: r.emptyKm, _kmWithEmpty: r.kmWithEmpty,
+        _expected: expected || 0, _benchKm: expected !== null ? mileKm : 0, _emptyKm: r.emptyKm, _kmWithEmpty: r.kmWithEmpty,
         _target: r.targetKm ? r.targetKm * months : 0, _targetKm: r.targetKm ? r.km : 0, _available: r.active ? available : 0,
         _hasWorkshop: hasWorkshop, _active: r.active, _employee: r.otherEmployee,
       });
@@ -252,7 +258,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     const overall = operating + fixed;
     const employee = salaries + otTotal + foodAll + sum('_employee') + off.employee;
     const trips = sum('trips'); const passengers = sum('passengers');
-    const litres = sum('fuelLitres'); const litresKm = sum('_litresKm');
+    const litres = sum('fuelLitres'); 
     const active = list.filter((v) => v._active);
     const withWorkshop = active.filter((v) => v._hasWorkshop);
     const repair = sum('repairDays', active);
@@ -263,7 +269,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       totalKm: r2(km), trips, passengers,
       overallCostPerKm: r2(F.ratio(overall, km)), operatingCostPerKm: r2(F.ratio(operating, km)), employeeCostPerKm: r2(F.ratio(employee, km)),
       costPerTrip: r2(F.ratio(overall, trips)), costPerEmployeeCarried: r2(F.ratio(overall, passengers)),
-      kmpl: r2(F.ratio(litresKm, litres)), fuelLitres: r2(litres),
+      kmpl: r2(F.ratio(sum('mileageKm') || null, sum('mileageLitres'))), fuelLitres: r2(litres),
       benchmarkKmpl: sum('_expected') > 0 ? r2(F.ratio(sum('_benchKm'), sum('_expected'))) : null,
       excessFuelCost: bench.length ? r2(sum('excessCost', bench)) : null,
       dayUtilization: r2(F.percent(sum('daysRun', active), sum('_available'))),
@@ -534,7 +540,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
 
     // 1. Mileage below benchmark (or below the vehicle-type average when no benchmark is set).
     const typeAvg = new Map();
-    for (const v of cur.vehicles) if (v.kmpl !== null) { const t = typeAvg.get(v.Vehicle_Type) || { km: 0, l: 0 }; t.km += v.km; t.l += v.fuelLitres; typeAvg.set(v.Vehicle_Type, t); }
+    for (const v of cur.vehicles) if (v.kmpl !== null) { const t = typeAvg.get(v.Vehicle_Type) || { km: 0, l: 0 }; t.km += v.mileageKm; t.l += v.mileageLitres; typeAvg.set(v.Vehicle_Type, t); }
     for (const v of cur.vehicles) {
       if (v.kmpl === null) continue;
       const t = typeAvg.get(v.Vehicle_Type);
@@ -542,7 +548,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       if (!base || v.kmpl >= base * (1 - L.kmplBelowPct / 100)) continue;
       const rate = F.ratio(v.fuel - v.adblue, v.fuelLitres) || 0;
       add({
-        type: 'Low mileage', severity: v.kmpl < base * 0.8 ? 'high' : 'medium', vehicle: v.Vehicle_No, impact: r2((v.fuelLitres - v.km / base) * rate),
+        type: 'Low mileage', severity: v.kmpl < base * 0.8 ? 'high' : 'medium', vehicle: v.Vehicle_No, impact: r2((v.mileageLitres - v.mileageKm / base) * rate),
         problem: `${v.Vehicle_No} gave ${v.kmpl} KM per litre, ${Math.round((1 - v.kmpl / base) * 100)}% below ${v.benchmark ? 'its benchmark' : `the ${v.Vehicle_Type || 'same-type'} average`} of ${r2(base)}.`,
         action: 'Check for fuel leakage or pilferage, tyre pressure, idling and driving style; compare the bunk bills with the odometer.',
       });

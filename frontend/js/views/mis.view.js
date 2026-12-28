@@ -79,7 +79,7 @@ export async function renderMis(outlet) {
   await periodScreen(outlet, {
     name: 'Fleet MIS',
     extraFilters: filterSelects(),
-    note: 'Operating cost = fuel (incl. AdBlue) + maintenance + tyres fitted + tolls + food allowance + approved overtime (after the daily cap) + accidents (net of settled claims) + other variable expenses. Fixed cost = EMI + insurance, road tax and permit (yearly ÷ 12, or spread over the months entered) + driver salary and benefits; part months by days. Overall = fixed + operating. Employee cost = salary + benefits + overtime + food + driver allowances – part of the overall cost, not added again. Per KM = cost ÷ trip KM; fleet figures are totals ÷ totals. KM per litre = trip KM ÷ diesel/petrol/LPG litres; full-tank KM per litre = KM between two full fills ÷ litres added. Targets come from Reports › Budgets and the vehicle master (target KM, benchmark KM per litre). Click a vehicle to see its entries. N/A = the base is zero or the input is not filled yet.',
+    note: 'Operating cost = fuel (incl. AdBlue) + maintenance + tyres fitted + tolls + food allowance + approved overtime (after the daily cap) + accidents (net of settled claims) + other variable expenses. Fixed cost = EMI + insurance, road tax and permit (yearly ÷ 12, or spread over the months entered) + driver salary and benefits; part months by days. Overall = fixed + operating. Employee cost = salary + benefits + overtime + food + driver allowances – part of the overall cost, not added again. Per KM = cost ÷ trip KM; fleet figures are totals ÷ totals. KM per litre = KM between fuel fills by the odometer on the bills ÷ their litres (trip KM only when a vehicle has no odometer readings); full-tank KM per litre = KM between two full fills ÷ litres added. Targets come from Reports › Budgets and the vehicle master (target KM, benchmark KM per litre). Click a vehicle to see its entries. N/A = the base is zero or the input is not filled yet.',
     draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/mis?${qs(state)}`);
       if (ctx.latest(r.latestDate)) return null;
@@ -97,7 +97,7 @@ export async function renderMis(outlet) {
         gauge({ label: 'Vehicle utilization', value: k.dayUtilization.value, target: 85, sub: 'Days run ÷ days available' }),
         gauge({ label: 'KM vs target', value: k.kmUtilization.value, max: Math.max(120, Math.ceil((k.kmUtilization.value || 0) / 10) * 10), target: 100, sub: t.totalKm ? `Target ${numShort(t.totalKm)} KM · vehicles with a target` : 'Set monthly target KM in Masters › Vehicles' }),
         gauge({ label: 'Availability', value: k.availability.value, target: 95, sub: k.downtimeDays.value === null ? 'Needs workshop in / out dates' : `${formatNumber(k.downtimeDays.value)} days in the workshop` }),
-        gauge({ label: 'KM per litre vs benchmark', value: kmplPct === null ? null : Math.round(kmplPct * 10) / 10, max: 120, target: 100, sub: k.kmpl.value === null ? 'No fuel and trips yet' : `${k.kmpl.value} vs ${k.benchmarkKmpl.value ?? '—'} KM/L` }),
+        gauge({ label: 'KM per litre vs benchmark', value: kmplPct === null ? null : Math.round(kmplPct * 10) / 10, max: 120, target: 100, sub: k.kmpl.value === null ? 'No odometer readings on fuel bills yet' : `${k.kmpl.value} vs ${k.benchmarkKmpl.value ?? '—'} KM/L` }),
         gauge({ label: 'Dead KM', value: k.deadKmPct.value, max: 50, target: 20, good: 'low', sub: 'Empty KM ÷ total KM' }));
 
       const small = h('div', { class: 'tiles' });
