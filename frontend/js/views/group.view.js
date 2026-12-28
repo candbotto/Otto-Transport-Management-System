@@ -44,7 +44,7 @@ export async function render(outlet, { route, name }) {
 
   // Reports are shown in parts (Management · Cost · Drivers & compliance): a small label before each part's first tab.
   let lastPart = null;
-  const bar = h('div', { class: 'sheet-tabs', role: 'tablist', 'aria-label': group.title },
+  const bar = h('div', { class: 'sheet-tabs module-tabs', role: 'tablist', 'aria-label': group.title },
     tabs.flatMap((t) => {
       const label = t.part && t.part !== lastPart ? h('span', { class: 'sheet-part', 'aria-hidden': 'true' }, t.part) : null;
       lastPart = t.part || lastPart;

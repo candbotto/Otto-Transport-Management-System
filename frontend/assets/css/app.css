@@ -807,3 +807,25 @@ select.dp-bus-sel { min-width: 140px; padding: 4px 6px; font: inherit; font-size
 /* tick boxes with their label (Data clean-up, 28 Dec 2026) */
 .filters .tick-label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
 .filters .tick-label input[type=checkbox] { width: 18px; height: 18px; margin: 0; }
+
+/* 28 Dec 2026 – the open module fills its whole column of the top bar */
+@media (min-width: 761px) {
+  body #shell #sidebar { align-self: stretch; height: auto; display: flex; }
+  body #shell #nav { height: auto; flex: 1; align-items: stretch; gap: 0; }
+  body #shell #nav .nav-btn { display: flex; align-items: center; border-radius: 0; padding: 0 13px; height: 100%; }
+  body #shell #nav .nav-btn:hover, body #shell #nav .nav-btn[aria-expanded="true"] { background: var(--brand-soft); }
+  body #shell #nav .nav-btn.active { background: var(--brand); color: var(--ink); font-weight: 700; box-shadow: none; }
+  body #shell #nav .nav-btn.has-sub span::after { content: ' ▾'; font-size: 10px; color: var(--muted); }
+  body #shell #nav .nav-btn.active.has-sub span::after { color: var(--ink); }
+  /* the screens are in the menu's dropdown, so the row of tabs is not needed on a laptop */
+  .module-tabs { display: none !important; }
+}
+/* 28 Dec 2026 – a module's screens drop down under it */
+.top-sub { position: fixed; z-index: 60; min-width: 210px; max-height: calc(100vh - 80px); overflow-y: auto; background: #fff;
+  border: 1px solid var(--line); border-top: 3px solid var(--brand); border-radius: 0 0 8px 8px; box-shadow: 0 10px 24px rgba(11, 32, 20, .18); padding: 4px; }
+.top-sub[hidden] { display: none; }
+.top-sub a { display: block; padding: 8px 12px; border-radius: 6px; color: var(--ink); text-decoration: none; font-size: 14px; white-space: nowrap; }
+.top-sub a:hover, .top-sub a:focus-visible { background: var(--band); }
+.top-sub a.on { background: var(--brand); font-weight: 700; }
+.top-sub-part { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 8px 12px 2px; }
+@media print { .top-sub { display: none !important; } }

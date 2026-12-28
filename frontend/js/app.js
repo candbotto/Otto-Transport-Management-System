@@ -2,7 +2,8 @@ import { h, mount, icon, toast } from './core/dom.js';
 import { auth } from './core/auth.js';
 import { createRouter } from './core/router.js';
 import { renderLogin } from './views/login.view.js';
-import { NAV, buildRoutes } from './nav.js';
+import { NAV, GROUPS, buildRoutes } from './nav.js';
+import { MASTER_SCREENS } from './masters.js';
 import { API_BASE, COMPANY } from './config.js';
 import { lastConnectionError, api, onSlowRequest } from './core/api.js';
 import { watchSelects } from './core/segselect.js';
@@ -27,12 +28,63 @@ function buildSidebar() {
     if (item.section) { pendingSection = item.section; continue; }
     if (item.perms ? !item.perms.some((p) => auth.can(p)) : !auth.can(item.perm)) continue;
     if (pendingSection) { items.push(h('div', { class: 'nav-section' }, pendingSection)); pendingSection = null; }
-    items.push(h('a', { class: 'nav-btn', href: `#/${item.name}`, dataset: { name: item.name }, title: item.label },
-      icon(item.icon), h('span', {}, item.label)));
+    const subs = subScreens(item.name);
+    const a = h('a', { class: `nav-btn${subs.length > 1 ? ' has-sub' : ''}`, href: `#/${item.name}`, dataset: { name: item.name }, title: item.label },
+      icon(item.icon), h('span', {}, item.label));
+    if (subs.length > 1) wireSubMenu(a, subs);
+    items.push(a);
   }
   mount(nav, items);
   refreshApprovalBadge();
 }
+
+/** 28 Dec 2026: a module's screens drop down under it in the top menu (hover or click). Desktop only. */
+const MASTER_ORDER = ['vehicles', 'drivers', 'routes', 'vendors', 'fuel-cards'];
+function subScreens(name) {
+  if (GROUPS[name]) return GROUPS[name].tabs.filter((t) => auth.can(t.perm)).map((t) => ({ href: `#/${name}/${t.key}`, label: t.label, part: t.part || null, key: t.key }));
+  if (name === 'masters') return MASTER_ORDER.filter((k) => MASTER_SCREENS[k] && auth.can(`${MASTER_SCREENS[k].perm}:read`)).map((k) => ({ href: `#/masters/${k}`, label: MASTER_SCREENS[k].title, part: null, key: k }));
+  return [];
+}
+const desktop = window.matchMedia('(min-width: 761px)');
+const subMenu = h('div', { class: 'top-sub', role: 'menu', hidden: true });
+document.body.appendChild(subMenu);
+let subFor = null; let subTimer = 0; let subByClick = false;
+function openSub(a, subs) {
+  clearTimeout(subTimer);
+  if (subFor === a && !subMenu.hidden) return;
+  subFor = a;
+  const here = window.location.hash.split('?')[0];
+  let part = null;
+  mount(subMenu, subs.flatMap((x) => {
+    const head = x.part && x.part !== part ? h('div', { class: 'top-sub-part' }, x.part) : null;
+    part = x.part || part;
+    const link = h('a', { href: x.href, role: 'menuitem', class: here === x.href ? 'on' : '', onclick: () => closeSub(true) }, x.label);
+    return head ? [head, link] : [link];
+  }));
+  const r = a.getBoundingClientRect();
+  subMenu.hidden = false;
+  const w = subMenu.offsetWidth;
+  subMenu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8))}px`;
+  subMenu.style.top = `${r.bottom}px`;
+  a.setAttribute('aria-expanded', 'true');
+}
+function closeSub(now) {
+  clearTimeout(subTimer);
+  const go = () => { subMenu.hidden = true; if (subFor) subFor.setAttribute('aria-expanded', 'false'); subFor = null; };
+  if (now) go(); else subTimer = setTimeout(go, 220);
+}
+function wireSubMenu(a, subs) {
+  a.setAttribute('aria-haspopup', 'menu'); a.setAttribute('aria-expanded', 'false');
+  a.addEventListener('mouseenter', () => { if (desktop.matches) { if (subFor !== a) subByClick = false; openSub(a, subs); } });
+  a.addEventListener('mouseleave', () => { if (desktop.matches) closeSub(); });
+  a.addEventListener('click', (e) => { if (!desktop.matches) return; e.preventDefault(); if (subFor === a && !subMenu.hidden && subByClick) { closeSub(true); return; } subByClick = true; openSub(a, subs); });
+  a.addEventListener('keydown', (e) => { if (desktop.matches && e.key === 'ArrowDown') { e.preventDefault(); openSub(a, subs); const f = subMenu.querySelector('a'); if (f) f.focus(); } });
+}
+subMenu.addEventListener('mouseenter', () => clearTimeout(subTimer));
+subMenu.addEventListener('mouseleave', () => closeSub());
+document.addEventListener('click', (e) => { if (!e.target.closest('.top-sub, .nav-btn.has-sub')) closeSub(true); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !subMenu.hidden) { const a = subFor; closeSub(true); if (a) a.focus(); } });
+window.addEventListener('resize', () => closeSub(true));
 
 /** Approvers see how many bills and entries wait for them next to "Approvals" in the menu. */
 let badgeAt = 0;

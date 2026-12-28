@@ -41,7 +41,7 @@ export async function render(outlet, { name }) {
     }
   }
 
-  const bar = h('div', { class: 'sheet-tabs', role: 'tablist', 'aria-label': 'Masters' },
+  const bar = h('div', { class: 'sheet-tabs module-tabs', role: 'tablist', 'aria-label': 'Masters' },
     tabs.map((k) => {
       const b = h('button', { type: 'button', role: 'tab', class: 'sheet-tab', onclick: () => { if (k !== current) show(k); } }, MASTER_SCREENS[k].title);
       b.addEventListener('keydown', (e) => {
