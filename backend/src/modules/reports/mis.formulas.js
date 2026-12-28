@@ -76,23 +76,27 @@ function driverMonthly(d) {
 }
 
 /**
- * Full-to-full KM per litre for one vehicle. `fills` = its fuel fills (diesel / petrol / LPG) with
- * { date, km (odometer), litres, full (true when Full_Tank = Yes) }. Between two full-tank fills:
- *   KM     = odometer at the second full fill − odometer at the first
- *   litres = every litre added after the first full fill, up to and including the second
- * Windows with a missing or backwards odometer are skipped. Returns { km, litres, kmpl, windows }.
+ * Full-to-full KM per litre: KM between two full-tank fills ÷ every litre added after the first one up to and including
+ * the second (top-ups in between count). With from / to, only stretches that end inside the period count; a stretch
+ * may start before it. Skipped (28 Dec 2026): a backwards odometer, a run above MAX_FILL_GAP_KM (missed fill) and a
+ * full fill without an odometer – each starts a new stretch. A second bill at the same odometer joins its stretch.
  */
-function fullTankKmpl(fills) {
+function fullTankKmpl(fills, from = '', to = '') {
+  const day = (f) => String(f.d || f.date || '');
   const list = fills.filter((f) => num(f.litres) > 0).slice()
-    .sort((a, b) => String(a.date).localeCompare(String(b.date)) || (num(a.km) || 0) - (num(b.km) || 0));
+    .sort((a, b) => day(a).localeCompare(day(b)) || (num(a.km) || 0) - (num(b.km) || 0));
   let km = 0; let litres = 0; let windows = 0;
-  let open = null; let added = 0;
+  let open = null; let added = 0; let last = null; // last = the stretch just counted (for a second bill at the same fill)
   for (const f of list) {
+    const odo = num(f.km);
+    if (open !== null && odo !== null && odo === open && last) { litres += num(f.litres); continue; }
     if (open !== null) added += num(f.litres);
     if (!f.full) continue;
-    const odo = num(f.km);
-    if (odo === null) { open = null; added = 0; continue; }
-    if (open !== null && odo > open) { km += odo - open; litres += added; windows += 1; }
+    if (odo === null) { open = null; added = 0; last = null; continue; }
+    const run = open === null ? null : odo - open;
+    const inPeriod = (!from || day(f) >= from) && (!to || day(f) <= to);
+    last = null;
+    if (run !== null && run > 0 && run <= MAX_FILL_GAP_KM && inPeriod) { km += run; litres += added; windows += 1; last = true; }
     open = odo; added = 0;
   }
   return { km, litres: round2(litres), windows, kmpl: windows ? ratio(km, litres) : null };
@@ -185,5 +189,5 @@ function availability(totalDays, repair) { return percent((num(totalDays) || 0) 
 
 module.exports = {
   num, round2, ratio, percent, change, daysBetween, monthsCovered,
-  vehicleMonthlyFixed, driverMonthly, fullTankKmpl, odometerKmpl, expectedLitres, excessFuelCost, repairDays, availability, spreadAmount, tyreCostPerKm,
+  MAX_FILL_GAP_KM, vehicleMonthlyFixed, driverMonthly, fullTankKmpl, odometerKmpl, expectedLitres, excessFuelCost, repairDays, availability, spreadAmount, tyreCostPerKm,
 };

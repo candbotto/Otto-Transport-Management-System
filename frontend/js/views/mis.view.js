@@ -156,6 +156,14 @@ export async function renderMis(outlet) {
       const inputs = table([['Input'], ['Where to fill'], ['Filled', 1], [''], ['Completes']],
         r.inputs.map((i) => h('tr', {}, td(h('b', {}, i.field)), td(i.where), td(i.of === null ? formatNumber(i.filled) : `${formatNumber(i.filled)} of ${formatNumber(i.of)}`, true), h('td', { class: 'bar-cell' }, i.of === null ? null : bar(i.filled, i.of)), td(h('span', { class: 's' }, i.needed)))));
 
+      // 28 Dec 2026: fills whose odometer cannot be used (no reading, lower than before, a jump over 1,500 KM).
+      const odo = r.odometerChecks || [];
+      const kmTxt = (n) => (n === null || n === undefined ? '—' : formatNumber(n));
+      const odoTable = table([['Vehicle'], ['Date'], ['Fuel ID'], ['Bill'], ['Litres', 1], ['Fill before', 1], ['This fill', 1], ['What to check']],
+        odo.map((c) => h('tr', {}, td(h('b', {}, c.Vehicle_No)), td(formatDate(c.date)), td(c.id), td(c.bill || '—'), td(plain(c.litres), true),
+          td(c.previous === null ? '—' : [kmTxt(c.previous), h('div', { class: 's' }, formatDate(c.previousDate))], true), td(kmTxt(c.reading), true), td(c.finding))));
+      const odoCsv = h('button', { class: 'btn', onclick: () => downloadCsv(`otms-odometer-to-check-${r.from}-to-${r.to}.csv`, ['Vehicle_No', 'date', 'id', 'bill', 'litres', 'previousDate', 'previous', 'reading', 'finding'], odo) }, 'Export');
+
       const packBtn = h('button', { class: 'btn primary', type: 'button', title: '3 slides for the MD: cost, fleet performance, leakages with C&B recommendations – for the period chosen above' }, 'MIS presentation – 3 slides (PPT)');
       packBtn.addEventListener('click', async () => {
         packBtn.disabled = true; const label = packBtn.textContent; packBtn.textContent = 'Making the slides…';
@@ -173,6 +181,8 @@ export async function renderMis(outlet) {
         h('div', { class: 'chart-grid' }, trendChart, catChart, budgetChart, topChart, kmplChart, dailyChart),
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Vehicle-wise cost, mileage and utilization', h('small', {}, ' highest overall cost first · click a vehicle for its entries')), csv),
         vehicles,
+        odo.length ? h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Odometer to check', h('small', {}, ` ${formatNumber(odo.length)} fuel fill${odo.length === 1 ? '' : 's'} left out of KM per litre · correct them in Daily Entry › Fuel`)), odoCsv) : null,
+        odo.length ? odoTable : null,
         h('h2', { class: 'sec-title' }, 'Figures waiting for data', h('small', {}, ' fill these and the N/A figures appear')),
         h('div', { class: 'mis-inputs' }, inputs),
       ];

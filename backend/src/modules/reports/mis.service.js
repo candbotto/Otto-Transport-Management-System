@@ -2,6 +2,9 @@
 
 const { inMis, misVehicleIds, scopeLabel } = require('../../config/mis-scope');
 
+/** Vehicle types that are always filled to the top (fill to fill). */
+const FILL_TO_FILL = new Set(['bus', 'gv', 'tanker']);
+
 const { toIstDate } = require('../../utils/dates');
 const { anyDate } = require('../expenses/expense.common');
 const { FIXED_CATEGORIES } = require('../masters/masters.config');
@@ -81,6 +84,15 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     const vehicles = allVehicles.filter(inMis);
     const misIds = misVehicleIds(allVehicles);
     const mine = (keepBlank) => (r) => (r.v ? misIds.has(r.v) : keepBlank);
+    // 28 Dec 2026: buses, GVs and tankers are always filled to the top, so their fills count as full tank unless a
+    // fill is marked Full_Tank = No. Other vehicles count only when marked Yes. (The Fuel sheet is not changed.)
+    const typeOf = new Map(allVehicles.map((v) => [key(v.Vehicle_ID), String(v.Vehicle_Type || '').trim().toLowerCase()]));
+    const fullTank = (f) => {
+      const x = String(f.Full_Tank || '').trim().toLowerCase();
+      if (x === 'yes') return true;
+      if (x === 'no') return false;
+      return FILL_TO_FILL.has(typeOf.get(key(f.Vehicle_ID)));
+    };
     const T = trips.map((t) => {
       const km = F.num(t.Total_KM) ?? ((F.num(t.Closing_KM) ?? 0) - (F.num(t.Start_KM) ?? 0));
       return {
@@ -91,7 +103,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     }).filter((t) => t.d);
     const Fu = fuel.map((f) => ({
       d: anyDate(f.Transaction_Date), v: key(f.Vehicle_ID), product: String(f.Product_Type || 'DIESEL').toUpperCase(),
-      litres: F.num(f.Quantity) || 0, amount: F.num(f.Total_Amount) || 0, km: F.num(f.Odometer_KM), full: String(f.Full_Tank).toLowerCase() === 'yes', id: f.Fuel_ID, bill: f.Invoice_Receipt_No || '',
+      litres: F.num(f.Quantity) || 0, amount: F.num(f.Total_Amount) || 0, km: F.num(f.Odometer_KM), full: fullTank(f), id: f.Fuel_ID, bill: f.Invoice_Receipt_No || '',
     })).filter((f) => f.d);
     const M = maint.map((m) => ({
       d: anyDate(m.Maintenance_Date), v: key(m.Vehicle_ID), amount: F.num(m.Total_Amount) || 0, id: m.Maintenance_ID, km: F.num(m.Odometer_KM),
@@ -224,7 +236,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       const ins = (r.active ? r.yearlyMonthly * months : 0) + r.otherFixed;
       const fixed = emi + ins + r.otherSalary;
       const operating = r.fuel + r.maintenance + r.tyres + r.tolls + r.food + r.overtime + r.accidents + r.otherVar;
-      const ftWindow = F.fullTankKmpl(r.fills.filter((f) => f.d <= to));
+      const ftWindow = F.fullTankKmpl(r.fills, from, to);
       const odo = F.odometerKmpl(r.fills, from, to);
       const mileKm = odo.windows ? odo.km : (r.fuelLitres > 0 ? r.km : 0);
       const mileLitres = mileKm > 0 ? (odo.windows ? odo.litres : r.fuelLitres) : 0;
@@ -307,7 +319,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       { field: 'Monthly target KM', where: 'Masters › Vehicles', filled: has(v, 'Monthly_Target_KM'), of: v.length, needed: 'KM utilization %' },
       { field: 'Branch', where: 'Masters › Vehicles', filled: has(v, 'Branch'), of: v.length, needed: 'Branch filter, budgets by branch' },
       { field: 'Service interval (KM or days)', where: 'Masters › Vehicles', filled: Math.max(has(v, 'Service_Interval_KM'), has(v, 'Service_Interval_Days')), of: v.length, needed: 'Preventive service due alerts' },
-      { field: 'Full tank? on fuel fills', where: 'Daily Entry › Fuel', filled: data.Fu.filter((f) => f.full).length, of: data.Fu.length, needed: 'Exact full-to-full KM per litre' },
+      { field: 'Full tank fills (Bus, GV, Tanker count as full unless marked No)', where: 'Daily Entry › Fuel', filled: data.Fu.filter((f) => f.full).length, of: data.Fu.length, needed: 'Exact full-to-full KM per litre' },
       { field: 'Workshop in / out dates', where: 'Daily Entry › Maintenance', filled: data.M.filter((m) => m.in).length, of: data.M.length, needed: 'Downtime, availability %' },
       { field: 'Empty KM on trips', where: 'Daily Entry › Trips', filled: data.T.filter((t) => t.empty !== null).length, of: data.T.length, needed: 'Dead KM %' },
       { field: 'Monthly budgets', where: 'Reports › Budgets', filled: data.budgets.length, of: null, needed: 'Budget vs actual, targets on the cards' },
@@ -352,6 +364,41 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
   }
 
   /** Daily fleet status: running (a trip that day), under repair (workshop), idle (the rest of the active vehicles). */
+  /**
+   * Odometer to check (28 Dec 2026): fuel fills in the period whose odometer cannot be used for KM per litre –
+   * no reading, lower than the fill before, or a jump above 1,500 KM (a fill may be missing). These fills are left out
+   * of the mileage; correcting them in Daily Entry › Fuel brings them back.
+   */
+  function odometerChecks(data, from, to, filters = {}) {
+    const vNo = new Map(data.vehicles.map((v) => [key(v.Vehicle_ID), v.Vehicle_No]));
+    const ok = new Set(data.vehicles.filter((v) => matches(v, filters)).map((v) => key(v.Vehicle_ID)));
+    const byV = new Map();
+    for (const f of data.Fu) {
+      if (!FUELS.has(f.product) || !(f.litres > 0) || !ok.has(f.v) || f.d > to) continue;
+      if (!byV.has(f.v)) byV.set(f.v, []);
+      byV.get(f.v).push(f);
+    }
+    const out = [];
+    for (const [v, list] of byV) {
+      list.sort((a, b) => a.d.localeCompare(b.d) || (a.km || 0) - (b.km || 0));
+      let prev = null;
+      for (const f of list) {
+        const inP = f.d >= from;
+        if (f.km === null || !f.km) {
+          if (inP) out.push({ Vehicle_No: vNo.get(v) || v, date: f.d, id: f.id, bill: f.bill, litres: f.litres, previous: prev ? prev.km : null, previousDate: prev ? prev.d : null, reading: null, finding: 'No odometer on the bill' });
+          continue;
+        }
+        if (prev && inP) {
+          const run = f.km - prev.km;
+          if (run < 0) out.push({ Vehicle_No: vNo.get(v) || v, date: f.d, id: f.id, bill: f.bill, litres: f.litres, previous: prev.km, previousDate: prev.d, reading: f.km, finding: 'Lower than the fill before' });
+          else if (run > F.MAX_FILL_GAP_KM) out.push({ Vehicle_No: vNo.get(v) || v, date: f.d, id: f.id, bill: f.bill, litres: f.litres, previous: prev.km, previousDate: prev.d, reading: f.km, finding: `Jump of ${formatKm(run)} KM – a fill may be missing` });
+        }
+        prev = f;
+      }
+    }
+    return out.sort((a, b) => String(a.Vehicle_No).localeCompare(String(b.Vehicle_No)) || a.date.localeCompare(b.date));
+  }
+
   function dailyStatus(data, from, to, filters) {
     const today = toIstDate(clock());
     const end = to < today ? to : today;
@@ -421,6 +468,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
         vehicles: data.vehicles.filter((v) => v.Status !== 'Inactive').map((v) => ({ id: v.Vehicle_ID, no: v.Vehicle_No })) },
       kpis, targets, categories: cur.categories, vehicles: cur.vehicles, top10, kmplVsBenchmark, trend, ownership, budget,
       daily: dailyStatus(data, from, to, filters), inputs: inputs(data), minKmForRank: MIN_KM_FOR_RANK, latestDate, scope: data.scope,
+      odometerChecks: odometerChecks(data, from, to, filters),
     };
   }
 

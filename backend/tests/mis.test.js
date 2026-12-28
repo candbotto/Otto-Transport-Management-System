@@ -358,3 +358,45 @@ test('mis: mileage and excess fuel do not depend on trips being entered', async 
   const b = r.vehicles.find((v) => v.Vehicle_ID === 'VEH-9002');
   assert.deepEqual([b.kmpl, b.excessCost], [null, null]); // no odometer and no trips → N/A, not all of its fuel
 });
+
+test('mis formulas: full-to-full skips missed fills and counts only stretches ending in the period (28 Dec 2026)', () => {
+  const fills = [
+    { d: '2026-11-25', km: 1000, litres: 50, full: true },
+    { d: '2026-12-02', km: 1400, litres: 80, full: true }, // 400 KM ÷ 80 L – ends in December
+    { d: '2026-12-10', km: 3400, litres: 90, full: true }, // jump of 2,000 KM: a fill is missing – skipped
+    { d: '2026-12-15', km: 3800, litres: 100, full: true }, // 400 KM ÷ 100 L
+    { d: '2026-12-15', km: 3800, litres: 10, full: true }, // second bill at the same fill joins that stretch
+  ];
+  const dec = F.fullTankKmpl(fills, '2026-12-01', '2026-12-31');
+  assert.deepEqual([dec.km, dec.litres, dec.windows], [800, 190, 2]);
+  // November alone: no stretch ends there
+  assert.equal(F.fullTankKmpl(fills, '2026-11-01', '2026-11-30').kmpl, null);
+});
+
+test('mis: buses / GV / tankers count as full tank unless marked No; odometer problems are listed (28 Dec 2026)', async () => {
+  const { createDb } = require('../src/db');
+  const { createFakeSheets } = require('./helpers/fakeSheets');
+  const { TABS, SYSTEM_COLUMNS } = require('../src/config/sheets.map');
+  const tabs = {};
+  for (const def of Object.values(TABS)) tabs[def.tab] = [[...def.columns, ...((def.kind === 'master' || def.kind === 'transaction') ? SYSTEM_COLUMNS.filter((c) => !def.columns.includes(c)) : [])]];
+  const add = (entity, rec) => { const head = tabs[TABS[entity].tab][0]; tabs[TABS[entity].tab].push(head.map((c) => (c === 'Is_Deleted' ? 'FALSE' : c === 'Version' ? 1 : rec[c] ?? ''))); };
+  add('vehicles', { Vehicle_ID: 'VEH-1', Vehicle_No: 'BUS 1', Vehicle_Type: 'Bus', Status: 'Active' });
+  add('vehicles', { Vehicle_ID: 'VEH-2', Vehicle_No: 'GV 2', Vehicle_Type: 'Gv', Status: 'Active' });
+  const fuel = (id, d, v, km, l, full = '') => add('fuel', { Fuel_ID: id, Transaction_Date: d, Vehicle_ID: v, Product_Type: 'DIESEL', Quantity: l, Total_Amount: l * 90, Odometer_KM: km, Full_Tank: full });
+  fuel('F1', '2026-12-01', 'VEH-1', 10000, 100);
+  fuel('F2', '2026-12-05', 'VEH-1', 10500, 100); // 500 ÷ 100 = 5
+  fuel('F3', '2026-12-08', 'VEH-1', 10300, 50); // lower than the fill before
+  fuel('F4', '2026-12-12', 'VEH-1', 12500, 60); // jump of 2,200 KM
+  fuel('F5', '2026-12-14', 'VEH-1', '', 40); // no odometer
+  fuel('G1', '2026-12-01', 'VEH-2', 5000, 50);
+  fuel('G2', '2026-12-04', 'VEH-2', 5300, 50, 'No'); // marked not full: its litres join the next stretch
+  fuel('G3', '2026-12-09', 'VEH-2', 5600, 50); // 600 KM ÷ 100 L = 6
+  const mis = createMisService({ db: createDb({ client: createFakeSheets(tabs), clock: () => NOW }), clock: () => NOW });
+  const r = await mis.summary({ from: '2026-12-01', to: '2026-12-31' });
+  const bus = r.vehicles.find((v) => v.Vehicle_ID === 'VEH-1');
+  const gv = r.vehicles.find((v) => v.Vehicle_ID === 'VEH-2');
+  assert.equal(gv.fullTankKmpl, 6);
+  assert.ok(bus.fullTankKmpl > 0); // computed without any Full_Tank marks
+  const finds = r.odometerChecks.filter((c) => c.Vehicle_No === 'BUS 1').map((c) => [c.id, c.finding]);
+  assert.deepEqual(finds, [['F3', 'Lower than the fill before'], ['F4', 'Jump of 2,200 KM – a fill may be missing'], ['F5', 'No odometer on the bill']]);
+});
