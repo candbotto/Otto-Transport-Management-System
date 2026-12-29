@@ -3,7 +3,7 @@
 const { limitRows } = require('../../config/mis-scope');
 
 const { toIstDate, toIstIso } = require('../../utils/dates');
-const { ConfigError, NotFoundError } = require('../../utils/errors');
+const { ConfigError, NotFoundError, ValidationError } = require('../../utils/errors');
 const { quoteTab } = require('../../db/a1');
 const { sanitizeCell } = require('../../db/sanitize');
 const {
@@ -414,8 +414,31 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
     /** Imports the IMPORT_Fuel_Transactions tab. Safe to run again: fills already in OTMS are skipped. */
     async importFromTab({ dryRun = true, ...ctx } = {}) {
       const values = await db.client.getValues(`${quoteTab(SOURCE_TAB)}!A:Z`);
+      return importValues(values, { dryRun, ctx, sourceName: SOURCE_TAB, reviewTab: true });
+    },
+
+    /**
+     * 30 Dec 2026 (audit priority 2): fuel bills from an Excel / CSV file in the fuel sheet's own layout
+     * (DATE dd/mm/yyyy, VEHICLE NO, BUNK NAME, BILL NO, KM, OTHERS, RATE, LITRES, AMOUNT), with the same checks as the
+     * fuel form: rate × litres = amount, no repeated bill (bunk + bill no + vehicle), no locked month. Preview first.
+     */
+    async importFile(rows, { dryRun = true, file = '', ...ctx } = {}) {
+      if (!Array.isArray(rows) || !rows.length) throw new ValidationError('No rows found in the file');
+      if (rows.length > 5000) throw new ValidationError('Send at most 5,000 fuel bills at a time');
+      const header = [...new Set(rows.flatMap((r) => (r && typeof r === 'object' ? Object.keys(r) : [])))];
+      const values = [header, ...rows.map((r) => header.map((h) => (r && r[h] !== undefined ? r[h] : '')))];
+      const summary = await importValues(values, { dryRun, ctx, sourceName: `file ${String(file || '').slice(0, 120)}`.trim(), reviewTab: false, fromFile: true });
+      return summary;
+    },
+  };
+
+  async function importValues(values, { dryRun, ctx, sourceName, reviewTab, fromFile = false }) {
+    {
       const hIdx = values.findIndex((r) => (r || []).map((c) => collapse(c).toUpperCase()).includes('VEHICLE NO') && (r || []).map((c) => collapse(c).toUpperCase()).includes('DATE'));
-      if (hIdx < 0) throw new ConfigError(`"${SOURCE_TAB}" has no header row with VEHICLE NO and DATE`);
+      if (hIdx < 0) {
+        if (fromFile) throw new ValidationError('The file needs the columns DATE and VEHICLE NO (use the template)');
+        throw new ConfigError(`"${SOURCE_TAB}" has no header row with VEHICLE NO and DATE`);
+      }
       const header = values[hIdx].map(collapse);
       const findVehicle = await vehicleLookup(db);
       const findVendor = await vendorLookup();
@@ -425,9 +448,19 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
         outsideMaster: 0, vendorLinked: 0, amount: 0, litres: 0, firstDate: '', lastDate: '', reasons: {},
       };
       const review = [];
+      // Locked months and months whose fuel bill is in approval are refused, as on the fuel form.
+      const closed = new Map();
+      {
+        const dates = new Set();
+        const di = header.findIndex((h) => h.toUpperCase() === 'DATE');
+        for (let i = hIdx + 1; i < values.length; i += 1) { const d = strictDmy((values[i] || [])[di]); if (d) dates.add(d); }
+        for (const d of dates) { const why = await repo.closedReason(d); if (why) closed.set(d, why); } // eslint-disable-line no-await-in-loop
+      }
       const result = await repo.bulkInsert(async (existing) => {
         const seen = new Set(existing.map(dupKey));
+        const seenBills = new Set(existing.map(billKey).filter(Boolean));
         const inRun = new Set();
+        const inRunBills = new Set();
         const records = [];
         for (let i = hIdx + 1; i < values.length; i += 1) {
           const cells = values[i] || [];
@@ -440,6 +473,12 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
             counts.invalid += 1;
             counts.reasons[c.problem.replace(/[\d.,]+/g, '#')] = (counts.reasons[c.problem.replace(/[\d.,]+/g, '#')] || 0) + 1;
             review.push({ ...c.out, Problem: c.problem });
+            continue;
+          }
+          if (closed.has(c.date)) {
+            counts.invalid += 1;
+            counts.reasons['Month closed'] = (counts.reasons['Month closed'] || 0) + 1;
+            review.push({ ...c.out, Problem: closed.get(c.date) });
             continue;
           }
           const vehicle = findVehicle(c.out.Vehicle_No);
@@ -457,11 +496,18 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
             Vehicle_ID: vehicle ? vehicle.Vehicle_ID : '', Vehicle_No: vehicle ? vehicle.Vehicle_No : c.out.Vehicle_No,
             Vehicle_Type: vehicle ? collapse(vehicle.Vehicle_Type) : '', Odometer_KM: km,
             Product_Type: prod.product, Quantity: round2(c.qty), Rate_Per_Unit: c.rate, Total_Amount: round2(c.amount),
-            Invoice_Receipt_No: c.out.Bill_No, Attachment_URL: '', Entered_By_User_ID: 'IMPORT', Remarks: notes.join(' · '),
+            Invoice_Receipt_No: c.out.Bill_No, Attachment_URL: '', Entered_By_User_ID: fromFile ? (ctx.userId || 'IMPORT') : 'IMPORT', Remarks: notes.join(' · '),
           };
           const key = dupKey(rec);
           if (inRun.has(key)) { counts.repeated += 1; review.push({ ...c.out, Problem: 'Repeat of an earlier row (same vehicle, date, bill no, litres and amount) – skipped' }); continue; }
           if (seen.has(key)) { counts.alreadyIn += 1; continue; }
+          const bill = billKey(rec);
+          if (bill && (seenBills.has(bill) || inRunBills.has(bill))) {
+            counts.repeated += 1;
+            review.push({ ...c.out, Problem: seenBills.has(bill) ? 'Bill number already entered for this bunk and vehicle – skipped' : 'Same bunk, bill number and vehicle as an earlier row – skipped' });
+            continue;
+          }
+          if (bill) inRunBills.add(bill);
           inRun.add(key);
           records.push(rec);
           if (c.worked) counts.amountWorkedOut += 1;
@@ -476,13 +522,14 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
         counts.litres = round2(counts.litres);
         if (records.length) { counts.firstDate = records[0].Transaction_Date; counts.lastDate = records[records.length - 1].Transaction_Date; }
         return { records };
-      }, { ...ctx, dryRun, auditNote: () => ({ source: SOURCE_TAB, invalid: counts.invalid, repeated: counts.repeated }) });
-      await writeReview(review);
+      }, { ...ctx, dryRun, auditNote: () => ({ source: sourceName, invalid: counts.invalid, repeated: counts.repeated }) });
+      if (reviewTab) await writeReview(review);
       const summary = { ...counts, imported: result.inserted.length, reviewRows: review.length, at: toIstIso(clock()) };
-      if (logger) logger.info('fuel.import', summary);
+      if (logger) logger.info('fuel.import', { ...summary, source: sourceName });
+      if (!reviewTab) summary.review = review.slice(0, 1000);
       return summary;
-    },
-  };
+    }
+  }
 }
 
 module.exports = { createFuelService, strictDmy, productOf, SOURCE_TAB, REVIEW_TAB };

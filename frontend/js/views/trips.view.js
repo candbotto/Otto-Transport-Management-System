@@ -604,6 +604,7 @@ export async function render(outlet) {
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Trips', h('small', {}, ' latest entered first')),
       exportBtn,
       can.create ? h('button', { class: 'btn', onclick: openDaySheet, title: 'All vehicles for one date and shift, with usual driver, route and Start KM filled in' }, 'Daily sheet') : null,
+      can.create ? h('button', { class: 'btn', title: 'Add many trips from an Excel or CSV file, with the same checks as Add entry', onclick: () => import('./import-file.view.js').then((m) => m.openFileImport('trips', load)) }, 'Import from Excel') : null,
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', { class: 'trips-table list-cards' },

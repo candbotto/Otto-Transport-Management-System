@@ -222,6 +222,7 @@ export async function render(outlet) {
     h('header', { class: 'filter-bar' }, filterBar(filters, setRange)),
     h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Fills', h('small', {}, ' latest entered first')),
       exportBtn,
+      can.create ? h('button', { class: 'btn', title: 'Add many fuel bills from an Excel or CSV file, with the same checks as Add entry', onclick: () => import('./import-file.view.js').then((m) => m.openFileImport('fuel', load)) }, 'Import from Excel') : null,
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     busy,
     h('div', { class: 'tbl-wrap' }, h('table', { class: 'list-cards' },

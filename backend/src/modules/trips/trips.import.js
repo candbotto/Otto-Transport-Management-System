@@ -2,7 +2,7 @@
 
 const { randomUUID } = require('node:crypto');
 const { normalizeDate, toIstDate, toIstIso } = require('../../utils/dates');
-const { ConfigError, ConflictError, NotFoundError } = require('../../utils/errors');
+const { ConfigError, ConflictError, NotFoundError, ValidationError } = require('../../utils/errors');
 const { quoteTab } = require('../../db/a1');
 const { sanitizeCell } = require('../../db/sanitize');
 const {
@@ -80,7 +80,7 @@ function createTripImporter({ db, clock = () => new Date(), logger }) {
   }
 
   /** Turns one source row into a trip, or returns { problem }. */
-  function convert({ r }, { vehicles, driverFor }, today) {
+  function convert({ r }, { vehicles, driverFor }, today, enteredBy = 'IMPORT') {
     const date = normalizeDate(r.Trip_Date);
     const vehicleNo = collapse(r.Vehicle_No).toUpperCase();
     const start = toNum(r.Start_KM);
@@ -114,7 +114,7 @@ function createTripImporter({ db, clock = () => new Date(), logger }) {
         Employees_Travelled: emp !== null && Number.isInteger(emp) && emp >= 0 && emp <= 200 ? emp : '',
         Start_Time: collapse(r.Start_Time),
         End_Time: collapse(r.End_Time),
-        Entered_By_User_ID: 'IMPORT',
+        Entered_By_User_ID: enteredBy,
         Entry_Timestamp: '',
         Remarks: collapse(r.Remarks),
       },
@@ -135,10 +135,22 @@ function createTripImporter({ db, clock = () => new Date(), logger }) {
     }
   }
 
+  /** Rows from an uploaded file (30 Dec 2026): objects keyed by the Trip_Transactions column names. */
+  function fileSource(rows) {
+    return rows.map((r, i) => ({ row: i + 2, r: r && typeof r === 'object' ? r : {} }))
+      .filter(({ r }) => Object.values(r).some((v) => collapse(v) !== ''));
+  }
+
   async function execute(job, ctx) {
     const set = (phase, extra = {}) => Object.assign(job, { phase }, extra);
-    set('Reading the IMPORT tab');
-    const source = await readSource();
+    set(job.fromFile ? 'Reading the file' : 'Reading the IMPORT tab');
+    const source = job.fromFile ? fileSource(job.fromFile) : await readSource();
+    // Locked months and months whose bill is in approval are refused, as on the trip form.
+    const closed = new Map();
+    for (const d of new Set(source.map((s) => normalizeDate(s.r.Trip_Date)).filter(Boolean))) {
+      const why = await db.repo('trips').closedReason(d); // eslint-disable-line no-await-in-loop
+      if (why) closed.set(d, why);
+    }
     set('Reading the masters');
     const lookups = await masterLookups();
     const today = toIstDate(clock());
@@ -161,8 +173,9 @@ function createTripImporter({ db, clock = () => new Date(), logger }) {
           Start_KM: collapse(src.r.Start_KM), Closing_KM: collapse(src.r.Closing_KM), Total_KM: collapse(src.r.Total_KM),
           Trip_Type: collapse(src.r.Trip_Type), Employees_Travelled: collapse(src.r.Employees_Travelled),
         };
-        const c = convert(src, lookups, today);
+        const c = convert(src, lookups, today, job.fromFile ? (ctx.userId || 'IMPORT') : 'IMPORT');
         if (c.problem) { counts.invalid += 1; review.push({ ...base, Problem: c.problem }); continue; }
+        if (closed.has(c.trip.Trip_Date)) { counts.invalid += 1; review.push({ ...base, Problem: closed.get(c.trip.Trip_Date) }); continue; }
 
         const hit = checkClash(index, c.trip);
         if (hit) {
@@ -197,7 +210,7 @@ function createTripImporter({ db, clock = () => new Date(), logger }) {
       return { records: accepted.map((a) => a.trip), rows: accepted.map((a) => a.row) };
     }, {
       ...ctx, dryRun: job.dryRun,
-      auditNote: () => ({ source: SOURCE_TAB, skippedDuplicates: counts.duplicates, notImportedOverlaps: counts.overlaps, invalid: counts.invalid }),
+      auditNote: () => ({ source: job.fromFile ? `file ${job.fileName || ''}`.trim() : SOURCE_TAB, skippedDuplicates: counts.duplicates, notImportedOverlaps: counts.overlaps, invalid: counts.invalid }),
       onProgress: (done, total) => { job.progress = { done, total }; },
     });
 
@@ -205,12 +218,18 @@ function createTripImporter({ db, clock = () => new Date(), logger }) {
     const idByRow = new Map(result.inserted.map((rec, i) => [`#ROW-${result.rows[i]}`, rec.Trip_ID]));
     for (const it of review) {
       if (it.Clashes_With && String(it.Clashes_With).startsWith('#ROW-')) {
-        it.Clashes_With = idByRow.get(it.Clashes_With) || `IMPORT row ${it.Clashes_With.slice(5)}`;
+        it.Clashes_With = idByRow.get(it.Clashes_With) || `${job.fromFile ? 'File' : 'IMPORT'} row ${it.Clashes_With.slice(5)}`;
       }
       if (it.Clash_Date) it.Clash_Date = fmtDate(it.Clash_Date);
     }
-    set('Writing the review tab');
-    await writeReview(review);
+    if (job.fromFile) {
+      // A file import shows its problems on screen (first 1,000); the review tab is left for the IMPORT-tab import.
+      counts.review = review.slice(0, 1000);
+      job.fromFile = null; // free the rows
+    } else {
+      set('Writing the review tab');
+      await writeReview(review);
+    }
     counts.imported = result.inserted.length;
     counts.reviewRows = review.length;
     counts.firstId = result.inserted.length ? result.inserted[0].Trip_ID : '';
@@ -223,10 +242,18 @@ function createTripImporter({ db, clock = () => new Date(), logger }) {
     REVIEW_TAB,
 
     /** Starts a preview (dryRun) or an import in the background. Returns the job. */
-    start({ dryRun = true } = {}, ctx = {}) {
+    start({ dryRun = true, rows = null, fileName = '' } = {}, ctx = {}) {
       if (running) throw new ConflictError('An import is already running. Wait for it to finish.');
+      if (rows !== null) {
+        if (!Array.isArray(rows) || !rows.length) throw new ValidationError('No rows found in the file');
+        if (rows.length > 5000) throw new ValidationError('Send at most 5,000 trips at a time');
+        const first = rows.find((r) => r && typeof r === 'object') || {};
+        const missing = ['Trip_Date', 'Vehicle_No', 'Start_KM', 'Closing_KM'].filter((k) => !(k in first));
+        if (missing.length) throw new ValidationError(`The file has no column ${missing.join(', ')} (use the template)`);
+      }
       const job = {
         id: randomUUID(), dryRun, state: 'running', phase: 'Starting', progress: null,
+        fromFile: rows, fileName: String(fileName || '').slice(0, 120),
         startedAt: toIstIso(clock()), startedBy: ctx.userId || '', summary: null, error: null,
       };
       jobs.set(job.id, job);

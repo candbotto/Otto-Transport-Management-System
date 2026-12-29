@@ -14,6 +14,26 @@ const { hasPermission, normalizeRole } = require('../../config/roles');
  */
 const MAX_BYTES = 10 * 1024 * 1024;
 const DOC_MIME = /^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/i;
+/**
+ * 30 Dec 2026 (audit priority 2): the file's first bytes must match the type the browser declared, so a renamed file
+ * (for example a web page saved as .jpg) is refused.
+ */
+const startsWith = (b, sig, at = 0) => sig.every((x, i) => b[at + i] === x);
+const ascii = (b, at, n) => String.fromCharCode(...b.slice(at, at + n));
+function contentMatches(mime, b) {
+  if (mime === 'application/pdf') return ascii(b, 0, Math.min(b.length, 1024)).includes('%PDF-');
+  if (mime === 'image/jpeg') return startsWith(b, [0xff, 0xd8, 0xff]);
+  if (mime === 'image/png') return startsWith(b, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  if (mime === 'image/webp') return ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 4) === 'WEBP';
+  if (mime === 'image/heic' || mime === 'image/heif') return ascii(b, 4, 4) === 'ftyp' && /^(heic|heix|hevc|hevx|mif1|msf1|heim|heis)$/.test(ascii(b, 8, 4));
+  if (mime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') return startsWith(b, [0x50, 0x4b, 0x03, 0x04]);
+  if (mime === 'application/vnd.ms-excel') return startsWith(b, [0xd0, 0xcf, 0x11, 0xe0]) || !b.slice(0, 4096).includes(0);
+  // CSV, KML, GPX, XML: plain text (no zero bytes) and not a web page.
+  const head = b.slice(0, 4096);
+  if (head.includes(0)) return false;
+  return !/<\s*(html|script)\b/i.test(ascii(head, 0, head.length));
+}
+
 const GPS_MIME = /^(text\/csv|application\/vnd\.(ms-excel|openxmlformats-officedocument\.spreadsheetml\.sheet)|application\/(vnd\.google-earth\.kml\+xml|gpx\+xml|xml)|text\/xml)$/i;
 const ADMINS = new Set(['SUPER_ADMIN', 'ADMIN', 'CB_ADMIN']);
 const isDeleted = (r) => ['TRUE', 'YES', '1'].includes(String(r.Is_Deleted || '').trim().toUpperCase());
@@ -62,6 +82,7 @@ function createEntryDocsService({ db, files, clock = () => new Date() }) {
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
       if (bytes.length > MAX_BYTES) throw new ValidationError('The file is larger than 10 MB – take the photo again at a lower size or save the PDF smaller', { fields: { file: 'too large' } });
+      if (!contentMatches(mime, bytes)) throw new ValidationError('This file is not a real photo, PDF or GPS file (its content does not match its type). Attach the original file.', { fields: { file: 'content does not match the type' } });
       if (!files || !files.enabled) throw new AppError('Document storage is not available on this server', { status: 424, code: 'NOT_SET_UP' });
       const name = clean(body.fileName).slice(0, 150) || `${t.label}${mime === 'application/pdf' ? '.pdf' : ''}`;
       const f = await files.upload({ path: [body.module, t.type], name, mimeType: mime, bytes });
@@ -155,4 +176,4 @@ function createEntryDocsService({ db, files, clock = () => new Date() }) {
   };
 }
 
-module.exports = { createEntryDocsService };
+module.exports = { createEntryDocsService, contentMatches };

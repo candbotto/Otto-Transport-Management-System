@@ -61,3 +61,19 @@ test('entry documents on the bill: new entries without documents block sending; 
   const sent = await bills.send({ module: 'food', month: '2026-12' }, op);
   assert.equal(sent.stage, 'L1');
 });
+
+// 30 Dec 2026 (audit priority 2): the content must match the declared type.
+test('entry documents: a renamed file is refused', () => {
+  const { contentMatches } = require('../src/modules/entrydocs/entrydocs.service');
+  const b = (s) => Uint8Array.from(Buffer.from(s, 'binary'));
+  assert.equal(contentMatches('application/pdf', b('%PDF-1.7 test')), true);
+  assert.equal(contentMatches('application/pdf', b('<html><script>x</script>')), false);
+  assert.equal(contentMatches('image/jpeg', Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 1, 2])), true);
+  assert.equal(contentMatches('image/jpeg', b('<html>')), false);
+  assert.equal(contentMatches('image/png', Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0])), true);
+  assert.equal(contentMatches('image/webp', b('RIFF\x00\x00\x00\x00WEBPVP8 ')), true);
+  assert.equal(contentMatches('image/heic', b('\x00\x00\x00\x18ftypheic')), true);
+  assert.equal(contentMatches('text/csv', b('date,km\n01-12-2026,100\n')), true);
+  assert.equal(contentMatches('text/csv', b('<html><body>')), false);
+  assert.equal(contentMatches('text/csv', Uint8Array.from([0x50, 0x4b, 0, 0])), false);
+});

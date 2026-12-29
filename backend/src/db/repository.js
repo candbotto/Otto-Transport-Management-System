@@ -453,6 +453,14 @@ class Repository {
     if (unknown.length) throw new ValidationError('Unknown or read-only fields', { fields: unknown });
   }
 
+  /**
+   * 30 Dec 2026: why an entry dated `date` cannot be added now (locked month or a bill in approval), or null.
+   * Used by the file imports, which skip such rows instead of stopping.
+   */
+  async closedReason(date) {
+    try { await this._assertOpen(date); return null; } catch (err) { if (err instanceof ValidationError) return err.message; throw err; }
+  }
+
   /** Refuses a change to a record dated in a locked month (Admin › Month lock). */
   async _assertOpen(...dates) {
     if (!this.monthLocked) return;
