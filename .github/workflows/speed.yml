@@ -1,0 +1,63 @@
+name: Measure live speed
+
+# 30 Dec 2026 (audit priority 3): measures the LIVE site and API from GitHub's servers (no sign-in, no data read):
+# the API health check, the site's files, and how long the sign-in page takes to load in Chromium.
+# Read-only – it changes nothing. Run by hand from the Actions tab, or on an audit/** branch push.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['audit/**']
+    paths: ['.github/workflows/speed.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    env:
+      API: https://otms-backend.candb-otms.workers.dev
+      SITE: https://candbotto.github.io/Otto-Transport-Management-System
+    steps:
+      - name: API and file timings (20 requests each, milliseconds)
+        run: |
+          med() { sort -n | awk '{a[NR]=$1} END {print a[int((NR+1)/2)]}'; }
+          p90() { sort -n | awk '{a[NR]=$1} END {print a[int(NR*0.9)]}'; }
+          t() { for i in $(seq 1 20); do curl -s -o /dev/null -w '%{time_total}\n' "$1"; done | awk '{printf "%d\n", $1*1000}'; }
+          {
+            echo "| What | Median ms | 90% under ms |"
+            echo "| --- | --- | --- |"
+            for u in "$API/api/v1/health" "$API/api/v1/auth/config" "$SITE/index.html" "$SITE/assets/css/app.css"; do
+              v=$(t "$u"); echo "| ${u#https://} | $(echo "$v" | med) | $(echo "$v" | p90) |"
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          app=$(curl -s "$SITE/index.html" | grep -o 'js-[0-9a-f]*/app.js' | head -1)
+          echo "Script folder: $app"
+          size() { curl -s -o /dev/null -w '%{size_download}' -H 'Accept-Encoding: gzip' "$1"; }
+          echo "Bytes over the network (gzip): index $(size "$SITE/index.html"), app.js $(size "$SITE/$app"), app.css $(size "$SITE/assets/css/app.css")" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Sign-in page load in Chromium (5 cold loads)
+        run: |
+          mkdir -p /tmp/m && cd /tmp/m && npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1 >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          cat > m.js <<'JS'
+          const { chromium } = require('playwright');
+          (async () => {
+            const out = [];
+            for (let i = 0; i < 5; i += 1) {
+              const b = await chromium.launch(); const p = await b.newPage();
+              const t0 = Date.now();
+              await p.goto(process.env.SITE + '/index.html?m=' + i, { waitUntil: 'load' });
+              await p.waitForSelector('input[type=password]', { timeout: 30000 });
+              out.push(Date.now() - t0);
+              const nav = await p.evaluate(() => { const n = performance.getEntriesByType('navigation')[0]; const r = performance.getEntriesByType('resource'); return { dcl: Math.round(n.domContentLoadedEventEnd), files: r.length, kb: Math.round(r.reduce((s, x) => s + (x.transferSize || 0), 0) / 1024) }; });
+              out[out.length - 1] = { ms: out[out.length - 1], ...nav };
+              await b.close();
+            }
+            const ms = out.map((x) => x.ms).sort((a, b) => a - b);
+            console.log(JSON.stringify(out));
+            console.log(`Sign-in page ready: median ${ms[2]} ms, slowest ${ms[4]} ms; files ${out[0].files}, ${out[0].kb} KB on first load`);
+          })();
+          JS
+          node m.js | tee -a "$GITHUB_STEP_SUMMARY"
