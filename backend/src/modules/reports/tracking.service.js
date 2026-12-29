@@ -14,10 +14,10 @@ const { toNum, round2, anyDate } = require('../expenses/expense.common');
  *     Rejected or Pending there = that status. Approved there = the status of that module's monthly bill.
  *   Food, Cleaning – the status of that module's monthly bill.
  *   Monthly bill: Approved → Approved · Rejected (sent back) → Rejected · sent (L1–L3) or not sent yet → Pending.
- *   Months before monthly bills started (BILLS_FROM) with no bill → "Not in approval".
+ *   Months before BILLS_FROM (up to Nov 2026) with no bill → Approved (paid before approvals in OTMS; owner, 29 Dec 2026).
  * Approval % = approved ÷ (approved + rejected + pending); entries not in approval are not in the base.
  */
-const BILLS_FROM = '2026-11';
+const BILLS_FROM = '2026-12'; // 29 Dec 2026 (owner): entries up to Nov 2026 were paid before approvals in OTMS → Approved
 const JOB_CARDS_FROM = '2026-12-27'; // maintenance entries before job cards count as approved (same rule as Monthly Bills)
 const LEVEL = { L1: 'Manager – Fleet', L2: 'Sr. Manager – Admin', L3: 'Head – Factory & WH' };
 const STATUSES = ['Approved', 'Rejected', 'Pending', 'Not in approval'];
@@ -69,7 +69,7 @@ function createTrackingService({ db, clock = () => new Date() }) {
     function billStatus(module, month) {
       const b = billOf.get(`${module}|${month}`);
       if (!b || !txt(b.Stage) || txt(b.Stage) === 'None') {
-        return month < BILLS_FROM ? { status: 'Not in approval', note: 'Before monthly bills started' } : { status: 'Pending', note: 'Monthly bill not sent yet' };
+        return month < BILLS_FROM ? { status: 'Approved', note: 'Up to Nov 2026 – paid before approvals in OTMS' } : { status: 'Pending', note: 'Monthly bill not sent yet' };
       }
       const stage = txt(b.Stage);
       if (stage === 'Approved') {

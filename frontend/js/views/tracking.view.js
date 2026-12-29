@@ -125,7 +125,7 @@ export async function renderTracking(outlet) {
         h('tbody', {}, list.length ? rows : h('tr', {}, h('td', { colspan: 12 + mods.length, class: 'empty' }, state.search ? 'No vehicle matches the search.' : 'No vehicle has entries in this period.')), foot))),
       data.noVehicle ? h('p', { class: 'note' }, `${formatNumber(data.noVehicle)} entr${data.noVehicle === 1 ? 'y has' : 'ies have'} no vehicle and ${data.noVehicle === 1 ? 'is' : 'are'} not shown.`) : null,
       howBox([['Status', 'latest status of each entry, counted once'], ['Maintenance, Overtime', 'job card / OT approval first; once approved, the monthly bill'], ['Food, Cleaning', 'the monthly bill of that month'],
-        ['Monthly bill', 'Approved → Approved · Sent back → Rejected · waiting or not sent → Pending'], ['Not in approval', 'Trips, Fuel, FASTag, tyres, other expenses, accidents, breakdowns – and months before monthly bills started'],
+        ['Monthly bill', 'Approved → Approved · Sent back → Rejected · waiting or not sent → Pending'], ['Up to Nov 2026', 'Approved – paid before approvals started in OTMS'], ['Not in approval', 'Trips, Fuel, FASTag, tyres, other expenses, accidents, breakdowns (no approval step)'],
         ['Approved %', 'approved ÷ (approved + rejected + pending)'], 'Battery / tyre = Tyre register + maintenance bills for tyres or batteries (not counted twice).'])];
   }
 

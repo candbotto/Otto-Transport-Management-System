@@ -63,3 +63,11 @@ test('entry tracking: one vehicle in detail, with approver and reason', async ()
   const dec = await s.summary({ from: '2026-12-01', to: '2026-12-31' });
   assert.equal(dec.vehicles.length, 1); // only TRP-2
 });
+
+test('entry tracking: entries up to Nov 2026 with no monthly bill count as approved', async () => {
+  const s = setup();
+  const r = await s.vehicle({ vehicle: 'VEH-9001', from: '2026-11-01', to: '2026-11-30' });
+  assert.equal(r.rows.find((x) => x.id === 'MNT-1').status, 'Approved'); // real bill BIL-1 still decides
+  const tracking = require('../src/modules/reports/tracking.service');
+  assert.equal(tracking.BILLS_FROM, '2026-12');
+});
