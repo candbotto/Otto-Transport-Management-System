@@ -63,6 +63,9 @@ export async function renderBreakdown(outlet) {
   const locIn = h('input', { type: 'text', placeholder: 'Where the bus stopped', maxlength: 200 });
   const execChk = h('input', { type: 'checkbox', checked: true });
   const androidChk = h('input', { type: 'checkbox' }); // 29 Dec 2026: Android users get the WhatsApp channel post, not SMS
+  // Keypad users: from my phone (Google Messages opens with numbers + text) – default; or the gateway phone if one is set.
+  const keypadSel = h('select', { 'aria-label': 'Keypad users get the SMS from' },
+    h('option', { value: 'phone' }, 'My phone (Google Messages)'), h('option', { value: 'gateway', disabled: !(banner.st && banner.st.configured) }, 'Gateway phone (automatic)'));
   const placeBox = h('div', { class: 'chips' }, h('span', { class: 's' }, 'Choose the bus first.'));
   const addPlace = h('select', { 'aria-label': 'Add a place', onchange: (e) => { if (e.target.value) { state.places.add(e.target.value); e.target.value = ''; drawPlaces(); } } });
   const tplBox = h('div', { class: 'tpl-list' });
@@ -116,7 +119,7 @@ export async function renderBreakdown(outlet) {
 
   const body = () => ({
     date: dateIn.value, time: timeIn.value, shift: shiftSel.value, vehicleId: busSel.value, altVehicleId: altSel.value || null, places: [...state.places],
-    templateIds: tplChecks.filter((x) => x.cb.checked).map((x) => x.t.Template_ID), expected: expIn.value.trim(), reason: reasonIn.value.trim(), location: locIn.value.trim(), includeExecutives: execChk.checked, androidBySms: androidChk.checked,
+    templateIds: tplChecks.filter((x) => x.cb.checked).map((x) => x.t.Template_ID), expected: expIn.value.trim(), reason: reasonIn.value.trim(), location: locIn.value.trim(), includeExecutives: execChk.checked, androidBySms: androidChk.checked, keypadBy: keypadSel.value,
   });
 
   async function preview() {
@@ -124,7 +127,7 @@ export async function renderBreakdown(outlet) {
       const p = await api.post('/api/v1/sms/breakdown/preview', body());
       const box = h('div', { class: 'tiles' });
       tiles(box, [
-        ['Keypad users – SMS', formatNumber(p.totals.smsPeople), `${formatNumber(p.totals.sms)} SMS · ${formatNumber(p.totals.parts)} parts`],
+        ['Keypad users – SMS', formatNumber(p.keypad.people), p.keypad.by === 'phone' ? 'from your phone – Google Messages' : `${formatNumber(p.totals.sms)} SMS by the gateway · ${formatNumber(p.totals.parts)} parts`],
         ['Android users – WhatsApp channel', formatNumber(p.totals.channelPeople), p.channel.bySms ? 'getting an SMS too (ticked)' : 'post on the channel – no SMS'],
         ['Mode', p.mode === 'live' ? 'Live' : 'Test', p.mode === 'live' ? 'to the employees' : `only to ${p.testTo || '—'}`],
         ['Today used', `${formatNumber(p.sentToday)} / ${formatNumber(p.dailyLimit)}`, 'SIM daily limit'],
@@ -137,30 +140,34 @@ export async function renderBreakdown(outlet) {
         p.unfilled ? h('div', { class: 'status error' }, 'Some messages still show {fields} – fill the expected time / alternate bus, or choose another message.') : null,
         h('div', { class: 'sms-samples' }, p.samples.map((s) => h('div', {}, h('b', {}, s.name), h('div', { class: 'sms-bubble' }, s.text), h('div', { class: `s ${s.parts > 1 ? 'warn-text' : ''}` }, `${s.chars} characters · ${s.parts} SMS`)))),
         p.channel.people ? channelBox(p.channel, null) : null,
+        p.keypad.by === 'phone' && p.keypad.people ? keypadBox(p.keypad, null) : null,
         p.callList.length ? [h('h2', { class: 'sec-title' }, 'Phone call needed', h('small', {}, ' these employees cannot read SMS – call them')),
           table(['Name', 'Emp ID', 'Place', 'Mobile'], p.callList.map((c) => [h('b', {}, c.name), c.id, c.place, c.phone]))] : null,
         p.invalid.length ? h('div', { class: 'status warn' }, `${p.invalid.length} employee(s) have no valid mobile and will not get an SMS: ${p.invalid.map((x) => `${x.name} (${x.id})`).join(', ')}`) : null,
         h('details', {}, h('summary', {}, `Everyone who gets the SMS (${p.people.length})`),
           table(['Name', 'Emp ID', 'Place', 'Mobile', 'Type'], p.people.map((x) => [x.name, x.id, x.place, x.phone, x.type]))),
         h('div', { class: 'tbl-tools' }, h('span', { class: 'grow' }),
-          h('button', { class: 'btn primary', type: 'button', disabled: Boolean(p.unfilled) || (!p.totals.sms && !p.totals.channelPeople), onclick: () => send(p) },
-            p.totals.sms ? `Send ${formatNumber(p.totals.sms)} SMS${p.totals.channelPeople ? ' + save channel post' : ''}` : 'Save (WhatsApp channel post only)')));
+          h('button', { class: 'btn primary', type: 'button', disabled: Boolean(p.unfilled) || (!p.totals.sms && !p.totals.channelPeople && !(p.keypad.by === 'phone' && p.keypad.people)), onclick: () => send(p) },
+            p.totals.sms ? `Send ${formatNumber(p.totals.sms)} SMS${p.totals.channelPeople ? ' + save channel post' : ''}` : 'Save and show the buttons')));
     } catch (err) { mount(previewBox, h('div', { class: 'status error' }, err.message)); }
   }
 
   async function send(p) {
     const channel = p.totals.channelPeople ? ` ${p.totals.channelPeople} Android user(s) get the WhatsApp channel post – you post it next.` : '';
-    const msg = !p.totals.sms ? `No SMS – everyone on ${p.places.join(', ')} uses Android.${channel}`
+    const fromPhone = p.keypad.by === 'phone' && p.keypad.people ? ` ${p.keypad.people} keypad user(s): you send the SMS from your phone with the Google Messages button.` : '';
+    const msg = !p.totals.sms ? `The breakdown is saved; nothing is sent automatically.${fromPhone}${channel}`
       : p.mode === 'live'
         ? `This sends ${p.totals.sms} SMS from the gateway phone to ${p.totals.smsPeople} keypad user(s) on ${p.places.join(', ')}. It cannot be taken back once the phone sends them.${channel}`
         : `Test mode: the SMS go only to ${p.testTo} (at most 3). Nobody else gets an SMS.${channel}`;
-    if (!await confirmDialog(p.mode === 'live' ? 'Send breakdown SMS?' : 'Send test messages?', msg, p.mode === 'live' ? `Send ${p.totals.sms} SMS` : 'Send test')) return;
+    const title = !p.totals.sms ? 'Save breakdown?' : p.mode === 'live' ? 'Send breakdown SMS?' : 'Send test messages?';
+    if (!await confirmDialog(title, msg, !p.totals.sms ? 'Save' : p.mode === 'live' ? `Send ${p.totals.sms} SMS` : 'Send test')) return;
     try {
       const r = await api.post('/api/v1/sms/breakdown/send', body());
       toast(`${r.queued} SMS queued${r.duplicates ? ` · ${r.duplicates} duplicates skipped` : ''}${r.testSkipped ? ` · ${r.testSkipped} not sent (test mode)` : ''}`);
       mount(resultBox, h('div', { class: 'status good' }, `Saved as ${r.event}. ${r.queued ? `${r.queued} SMS are going out now (about one a second). ` : 'No SMS to send. '}`,
         r.queued ? h('a', { href: `#/planning/sms-history?event=${encodeURIComponent(r.event)}` }, 'Watch them in SMS history') : null),
-        r.channel && r.channel.people ? channelBox(r.channel, r.event) : null);
+        r.channel && r.channel.people ? channelBox(r.channel, r.event) : null,
+        r.keypad && r.keypad.by === 'phone' && r.keypad.people ? keypadBox(r.keypad, r.event) : null);
       mount(previewBox);
       loadEvents();
     } catch (err) { toast(err.message, 'bad'); }
@@ -173,15 +180,38 @@ export async function renderBreakdown(outlet) {
       h('h2', {}, `WhatsApp channel post – ${formatNumber(ch.people)} Android user(s)`),
       h('div', { class: 'sms-bubble' }, ch.text),
       h('div', { class: 'tbl-tools' },
-        h('button', { class: 'btn', type: 'button', onclick: async () => {
-          try { await navigator.clipboard.writeText(ch.text); toast('Message copied – paste it in the channel'); } catch { toast('Copy failed – select the text and copy it', 'bad'); }
-        } }, 'Copy message'),
-        ch.link ? h('a', { class: 'btn', href: ch.link, target: '_blank', rel: 'noopener' }, 'Open WhatsApp channel') : h('span', { class: 's' }, 'Add the channel link in Admin › SMS setup to open it from here.'),
+        h('button', { class: 'btn whatsapp', type: 'button', onclick: async () => {
+          const ok = await copy(ch.text);
+          if (ch.link) { window.open(ch.link, '_blank', 'noopener'); toast(ok ? 'Message copied – paste it in the channel and post' : 'Copy failed – select the text above and copy it', ok ? 'good' : 'bad'); }
+          else toast(ok ? 'Message copied. Add the channel link in Admin › SMS setup to open it from here.' : 'Copy failed – select the text and copy it', ok ? 'good' : 'bad');
+        } }, ch.link ? 'Copy & open WhatsApp channel' : 'Copy message'),
         eventId ? h('button', { class: 'btn primary', type: 'button', onclick: async (e) => {
           try { await api.post(`/api/v1/sms/breakdown/${encodeURIComponent(eventId)}/channel-posted`, {}); e.target.disabled = true; posted.textContent = ' Recorded as posted.'; loadEvents(); } catch (err) { toast(err.message, 'bad'); }
         } }, 'Mark as posted') : h('span', { class: 's' }, 'After sending, post this on the channel.'),
         posted));
   }
+
+  /** Keypad users from my phone: Google Messages opens with every number and the message filled in. */
+  function keypadBox(kp, eventId) {
+    const done = h('span', { class: 's' });
+    const nums = kp.numbers || [];
+    const href = `sms:${nums.join(',')}?body=${encodeURIComponent(kp.text)}`;
+    const phone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+    return h('div', { class: 'card keypad-box' },
+      h('h2', {}, `Keypad users – SMS from your phone (${formatNumber(kp.people)})`),
+      kp.testOnly ? h('div', { class: 'status sms-test' }, h('b', {}, 'TEST MODE: '), `Google Messages opens with only the test number. In live mode it opens with all ${kp.people} keypad numbers.`) : null,
+      h('div', { class: 'sms-bubble' }, kp.text),
+      h('div', { class: 'tbl-tools' },
+        h('button', { class: 'btn messages', type: 'button', disabled: !nums.length, onclick: async () => { await copy(kp.text); window.location.href = href; } }, 'Copy & open Google Messages'),
+        h('button', { class: 'btn', type: 'button', onclick: async () => { toast(await copy(nums.map((n) => n.replace(/^\+91/, '')).join(', ')) ? 'Numbers copied' : 'Copy failed', 'good'); } }, 'Copy numbers'),
+        eventId ? h('button', { class: 'btn primary', type: 'button', onclick: async (e) => {
+          try { await api.post(`/api/v1/sms/breakdown/${encodeURIComponent(eventId)}/keypad-sent`, {}); e.target.disabled = true; done.textContent = ' Recorded as sent.'; loadEvents(); } catch (err) { toast(err.message, 'bad'); }
+        } }, 'Mark as sent') : h('span', { class: 's' }, 'After saving, open Messages and send.'),
+        done),
+      h('p', { class: 's' }, phone ? 'Tip: in Google Messages › Settings › Advanced › Group messaging, choose “Send an SMS reply to all recipients and get individual replies (mass text)”, so each person gets a normal SMS.'
+        : 'Open OTMS on your phone to use this button – a computer has no SMS app. Or press “Copy numbers” and send from your phone.'));
+  }
+  async function copy(text) { try { await navigator.clipboard.writeText(text); return true; } catch { return false; } }
 
   const eventsBox = h('div', {});
   async function loadEvents() {
@@ -207,6 +237,7 @@ export async function renderBreakdown(outlet) {
       h('h3', {}, 'Places to tell', h('small', { class: 's' }, ' employees who board at these places get the SMS')),
       placeBox, addPlace,
       h('h3', {}, 'Message'), tplBox,
+      h('label', { class: 'field keypad-by' }, h('b', {}, 'Keypad users get the SMS from'), keypadSel, h('span', { class: 's' }, 'My phone: a button opens Google Messages with the numbers and the message filled in – you press send. Android users get the WhatsApp channel post.')),
       h('label', { class: 'tick-label' }, execChk, ' Also send to the transport executives (Admin › SMS setup)'),
       h('label', { class: 'tick-label' }, androidChk, ' Also SMS the Android users (normally they get the WhatsApp channel post – tick only for those not on the channel yet)'),
       h('div', { class: 'tbl-tools' }, h('span', { class: 'grow' }), h('button', { class: 'btn', type: 'button', onclick: preview }, 'Preview'))),

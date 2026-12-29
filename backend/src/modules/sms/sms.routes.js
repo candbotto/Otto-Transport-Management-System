@@ -50,6 +50,7 @@ function smsRoutes({ service }) {
   r.post('/breakdown/send', authorize('sms:create'), limit, async (req, res) => { res.json({ data: await service.sendBreakdown(req.body || {}, ctx(req)) }); });
   r.get('/breakdown/events', authorize('sms:read'), async (req, res) => { res.json({ data: await service.events(req.query) }); });
   r.post('/breakdown/:id/channel-posted', authorize('sms:create'), async (req, res) => { res.json({ data: await service.channelPosted(req.params.id, ctx(req)) }); });
+  r.post('/breakdown/:id/keypad-sent', authorize('sms:create'), async (req, res) => { res.json({ data: await service.markDone(req.params.id, 'keypad', ctx(req)) }); });
   return r;
 }
 

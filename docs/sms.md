@@ -55,3 +55,9 @@ App_Settings keys: `smsMode` (test / live), `smsTestTo`, `smsDailyLimit`, `smsEx
   Open WhatsApp channel, Mark as posted) instead of an SMS. **Keypad** users and executives get the SMS. A tick box can SMS
   Android users too. App_Settings `smsChannelLink` = the channel link (Admin › SMS setup). Posting on the channel is done by
   hand – WhatsApp has no free API to post to a channel.
+
+## 29 Dec 2026 – Traccar disconnected; keypad SMS from the owner's phone
+- The deploy removes `TRACCAR_SMS_TOKEN` from Cloudflare and no longer copies it. (Delete the GitHub secret by hand.)
+- Breakdown screen: **Keypad users get the SMS from** – "My phone (Google Messages)" (default): the **Copy & open Google
+  Messages** button opens Messages with all keypad numbers and the text (`sms:` link); "Mark as sent" records it.
+  Android users: **Copy & open WhatsApp channel**, then "Mark as posted". Test mode: Messages opens with the test number only.

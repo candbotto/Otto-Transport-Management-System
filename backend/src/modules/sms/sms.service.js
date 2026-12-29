@@ -526,8 +526,12 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
     const channelPeople = people.filter((p) => p.type === 'Android');
     const smsPeople = androidBySms ? people : people.filter((p) => p.type !== 'Android');
     const channelText = tpls.map((t) => renderTemplate(t.Body, vars(places.join(', '), ''))).join('\n');
+    // Keypad users: by the gateway phone (automatic) or from the user's own phone – Google Messages opens with the
+    // numbers and the text filled in (29 Dec 2026). In test mode the phone link holds only the test number.
+    const keypadBy = body.keypadBy === 'phone' ? 'phone' : 'gateway';
+    const phoneNumbers = s.mode === 'live' ? smsPeople.map((p) => p.phone) : (s.testTo ? [s.testTo] : []);
     const messages = [];
-    for (const p of smsPeople) for (const t of tpls) {
+    if (keypadBy === 'gateway') for (const p of smsPeople) for (const t of tpls) {
       const text = renderTemplate(t.Body, vars(p.place.split(',')[0].trim(), p.name));
       messages.push({ name: p.name, phone: p.phone, message: text, templateId: t.Template_ID, kind: t.Event_Type === 'Alternate bus' ? 'Alternate bus' : 'Breakdown' });
     }
@@ -539,6 +543,7 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
       callList: people.filter((p) => p.call).map((p) => ({ name: p.name, id: p.id, phone: showPhone(p.phone), place: p.place })),
       totals: { people: people.length, sms: messages.length, parts: messages.reduce((n, m) => n + smsParts(m.message).parts, 0), smsPeople: smsPeople.length, channelPeople: channelPeople.length },
       channel: { people: channelPeople.length, text: channelText, link: s.channelLink, bySms: androidBySms },
+      keypad: { by: keypadBy, people: smsPeople.length, text: channelText, numbers: keypadBy === 'phone' ? phoneNumbers : [], testOnly: s.mode !== 'live' },
       mode: s.mode, testTo: s.testTo ? showPhone(s.testTo) : null, dailyLimit: s.dailyLimit, sentToday,
     };
   }
@@ -550,7 +555,7 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
 
   async function sendBreakdown(body = {}, ctx = {}) {
     const p = await plan(body);
-    if (!p.messages.length && !p.channel.people) throw new ValidationError('Nobody to tell – no active employees with a mobile number on these places.');
+    if (!p.messages.length && !p.channel.people && !(p.keypad.by === 'phone' && p.keypad.people)) throw new ValidationError('Nobody to tell – no active employees with a mobile number on these places.');
     if (p.unfilled) throw new ValidationError('Some messages still have {fields} not filled (for example the expected time) – fill them or choose another template.');
     await rows('breakdowns', 'Breakdown_Events');
     const vehicles = await repo('vehicles').findAll();
@@ -561,26 +566,33 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
       Vehicle_ID: vRec(body.vehicleId).Vehicle_ID || '', Vehicle_No: vRec(body.vehicleId).Vehicle_No || p.bus, Route_Places: p.places.join(', '),
       Reason: String(body.reason || '').slice(0, 200), Location: String(body.location || '').slice(0, 200),
       Alt_Vehicle_ID: body.altVehicleId ? vRec(body.altVehicleId).Vehicle_ID || '' : '', Alt_Vehicle_No: body.altVehicleId ? vRec(body.altVehicleId).Vehicle_No || p.alt : '',
-      Expected_Time: String(body.expected || '').slice(0, 20), Status: kinds.includes('Alternate bus') ? 'Alternate bus sent' : 'Breakdown sent',
+      Expected_Time: String(body.expected || '').slice(0, 20),
+      Status: !p.messages.length ? 'Saved – send by the buttons' : kinds.includes('Alternate bus') ? 'Alternate bus sent' : 'Breakdown sent',
       Recipients: p.people.length, SMS_Queued: 0,
-      Notes: [p.channel.people ? `WhatsApp channel: ${p.channel.people} Android user(s) – to post` : '', String(body.notes || '').slice(0, 250)].filter(Boolean).join(' · '),
+      Notes: [p.channel.people ? `WhatsApp channel: ${p.channel.people} Android user(s) – to post` : '',
+        p.keypad.by === 'phone' && p.keypad.people ? `Keypad SMS from phone: ${p.keypad.people} user(s) – to send` : '', String(body.notes || '').slice(0, 200)].filter(Boolean).join(' · '),
     }, ctx);
     // One batch for the whole event, so test mode sends at most TEST_PER_BATCH messages in all.
     const r = p.messages.length ? await enqueue(p.messages, { kind: 'Breakdown', eventId: event.Event_ID }, ctx) : { queued: 0, duplicates: 0, testSkipped: 0, invalid: [] };
     const total = { queued: r.queued, duplicates: r.duplicates, testSkipped: r.testSkipped, invalid: r.invalid };
     await repo('breakdowns').update(event.Event_ID, { SMS_Queued: total.queued }, { ...ctx, expectedVersion: 1 });
-    return { event: event.Event_ID, ...total, mode: p.mode, callList: p.callList, channel: p.channel };
+    return { event: event.Event_ID, ...total, mode: p.mode, callList: p.callList, channel: p.channel, keypad: p.keypad };
   }
 
-  /** "Posted on the WhatsApp channel" – recorded on the breakdown (who and when). */
-  async function channelPosted(id, ctx = {}) {
+  /** "Posted on the WhatsApp channel" / "keypad SMS sent from my phone" – recorded on the breakdown (time). */
+  async function markDone(id, what = 'channel', ctx = {}) {
     const all = await rows('breakdowns', 'Breakdown_Events');
     const e = all.find((x) => x.Event_ID === id);
     if (!e) throw new NotFoundError('No such breakdown');
-    const note = String(e.Notes || '').replace(/WhatsApp channel: (\d+) Android user\(s\) – to post/, `WhatsApp channel: $1 Android user(s) – posted ${nowIso().slice(11, 16)}`);
-    const done = note === String(e.Notes || '') ? [note, `WhatsApp channel posted ${nowIso().slice(11, 16)}`].filter(Boolean).join(' · ') : note;
+    const t = nowIso().slice(11, 16);
+    const old = String(e.Notes || '');
+    const note = what === 'keypad'
+      ? old.replace(/Keypad SMS from phone: (\d+) user\(s\) – to send/, `Keypad SMS from phone: $1 user(s) – sent ${t}`)
+      : old.replace(/WhatsApp channel: (\d+) Android user\(s\) – to post/, `WhatsApp channel: $1 Android user(s) – posted ${t}`);
+    const done = note === old ? [old, what === 'keypad' ? `Keypad SMS sent from phone ${t}` : `WhatsApp channel posted ${t}`].filter(Boolean).join(' · ') : note;
     return repo('breakdowns').update(id, { Notes: done.slice(0, 500) }, { ...ctx, expectedVersion: Number(e.Version) || 1 });
   }
+  const channelPosted = (id, ctx) => markDone(id, 'channel', ctx);
 
   async function events(query = {}) {
     const all = await rows('breakdowns', 'Breakdown_Events');
@@ -592,7 +604,7 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
 
   return {
     settings, saveSettings, status, enqueue, pump, busy, kick, history, retry, cancel, test,
-    templates, saveTemplate, employees, importEmployees, saveEmployee, suggest, preview, sendBreakdown, channelPosted, events,
+    templates, saveTemplate, employees, importEmployees, saveEmployee, suggest, preview, sendBreakdown, channelPosted, markDone, events,
   };
 }
 

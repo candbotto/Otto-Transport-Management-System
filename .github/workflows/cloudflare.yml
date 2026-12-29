@@ -5,6 +5,7 @@ name: Deploy backend to Cloudflare
 # The Google service-account key is NOT handled here: it is a Cloudflare secret (GOOGLE_SERVICE_ACCOUNT_JSON),
 # added once in the Cloudflare dashboard, and kept across deploys.
 # The OpenSMS key may be added as the GitHub secret OPENSMS_API_KEY; each deploy copies it into Cloudflare (29 Dec 2026).
+# Traccar SMS Gateway was disconnected on 29 Dec 2026: each deploy removes TRACCAR_SMS_TOKEN from Cloudflare.
 on:
   push:
     branches: [develop]
@@ -60,16 +61,17 @@ jobs:
           if [ -z "$OPENSMS_API_KEY" ]; then echo "No OPENSMS_API_KEY secret in GitHub – SMS key left as it is."; exit 0; fi
           printf '%s' "$OPENSMS_API_KEY" | npx --yes wrangler@4 secret put OPENSMS_API_KEY --config dist/wrangler.json
           echo "OpenSMS key stored in Cloudflare."
-      - name: Traccar SMS token (from the GitHub secret TRACCAR_SMS_TOKEN, if added)
-        # 29 Dec 2026: Traccar SMS Gateway cloud token → Cloudflare secret TRACCAR_SMS_TOKEN (stdin, never printed).
-        # When it is set, OTMS sends through Traccar instead of OpenSMS.
+      - name: Traccar SMS Gateway disconnected – remove its token from Cloudflare
+        # 29 Dec 2026: Traccar is no longer used (keypad SMS go from the owner's phone via Google Messages). The token is
+        # not copied any more, and an existing Cloudflare secret TRACCAR_SMS_TOKEN is deleted. Nothing is printed.
         if: steps.gate.outputs.go == 'yes'
-        env:
-          TRACCAR_SMS_TOKEN: ${{ secrets.TRACCAR_SMS_TOKEN }}
         run: |
-          if [ -z "$TRACCAR_SMS_TOKEN" ]; then echo "No TRACCAR_SMS_TOKEN secret in GitHub – left as it is."; exit 0; fi
-          printf '%s' "$TRACCAR_SMS_TOKEN" | npx --yes wrangler@4 secret put TRACCAR_SMS_TOKEN --config dist/wrangler.json
-          echo "Traccar SMS token stored in Cloudflare."
+          if npx --yes wrangler@4 secret list --config dist/wrangler.json 2>/dev/null | grep -q '"TRACCAR_SMS_TOKEN"'; then
+            printf 'y\n' | npx --yes wrangler@4 secret delete TRACCAR_SMS_TOKEN --config dist/wrangler.json
+            echo "Traccar token removed from Cloudflare."
+          else
+            echo "No Traccar token in Cloudflare."
+          fi
       - name: Live check after deploy
         if: steps.gate.outputs.go == 'yes'
         run: |

@@ -296,3 +296,26 @@ test('breakdown split: keypad users get SMS, Android users get the WhatsApp chan
   assert.deepEqual([onlyAndroid.queued, onlyAndroid.channel.people], [1, 2]);
   await assert.rejects(() => service.saveSettings({ channelLink: 'https://evil.example.com/x' }, { role: 'ADMIN' }), /WhatsApp channel link/);
 });
+
+test('keypad users from my phone: no gateway SMS, Messages link numbers (test mode: only the test number)', async () => {
+  const { db, service } = setup({ settings: { smsTestTo: '9000000001' } });
+  await service.importEmployees({ rows: [
+    { 'Employee ID': '701', 'Employee name': 'K1', 'Mobile number (10 digits)': '9876571111', Route: 'ANAGAPUTHUR', 'User type': 'Keypad' },
+    { 'Employee ID': '702', 'Employee name': 'K2', 'Mobile number (10 digits)': '9876572222', Route: 'ANAGAPUTHUR', 'User type': 'Keypad' },
+    { 'Employee ID': '703', 'Employee name': 'A1', 'Mobile number (10 digits)': '9876573333', Route: 'ANAGAPUTHUR', 'User type': 'Android' },
+  ] }, {});
+  const body = { vehicleId: 'VEH-0001', places: ['ANAGAPUTHUR'], templateIds: ['BUILTIN-BRK-TA'], keypadBy: 'phone' };
+  const pv = await service.preview(body);
+  assert.deepEqual([pv.totals.sms, pv.keypad.people, pv.channel.people], [0, 2, 1]);
+  assert.deepEqual(pv.keypad.numbers, ['+919000000001']); // test mode
+  const sent = await service.sendBreakdown(body, {});
+  assert.equal(sent.queued, 0);
+  assert.equal((await db.repo('smsLog').findAll()).length, 0);
+  await service.saveSettings({ mode: 'live' }, { role: 'SUPER_ADMIN' });
+  const live = await service.preview(body);
+  assert.deepEqual(live.keypad.numbers, ['+919876571111', '+919876572222']);
+  await service.markDone(sent.event, 'keypad', {});
+  const ev = (await db.repo('breakdowns').findAll())[0];
+  assert.match(ev.Notes, /Keypad SMS from phone: 2 user\(s\) – sent \d\d:\d\d/);
+  assert.match(ev.Notes, /WhatsApp channel: 1 Android user\(s\) – to post/);
+});

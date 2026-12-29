@@ -886,3 +886,8 @@ select.dp-bus-sel { min-width: 140px; padding: 4px 6px; font: inherit; font-size
 .channel-box { border-left: 4px solid #25d366; }
 .channel-box h2 { font-size: 14px; }
 .sms-form .tick-label { display: block; margin-top: 6px; }
+.keypad-box { border-left: 4px solid #1a73e8; }
+.keypad-box h2 { font-size: 14px; }
+.btn.whatsapp { background: #25d366; border-color: #1ea952; color: #0b2014; font-weight: 700; }
+.btn.messages { background: #1a73e8; border-color: #1559b3; color: #fff; font-weight: 700; }
+.sms-form .keypad-by { display: grid; gap: 4px; margin-top: 10px; max-width: 520px; }
