@@ -197,7 +197,6 @@ export async function renderBreakdown(outlet) {
     const phone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
     return h('div', { class: 'card keypad-box' },
       h('h2', {}, `Keypad users – SMS from your phone (${formatNumber(kp.people)})`),
-      kp.testOnly ? h('div', { class: 'status sms-test' }, h('b', {}, 'TEST MODE: '), `Google Messages opens with only the test number. In live mode it opens with all ${kp.people} keypad numbers.`) : null,
       h('div', { class: 'sms-bubble' }, kp.text),
       h('div', { class: 'tbl-tools' },
         h('button', { class: 'btn messages', type: 'button', disabled: !nums.length, onclick: async () => { await copy(kp.text); window.location.href = href; } }, 'Copy & open Google Messages'),
