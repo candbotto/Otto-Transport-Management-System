@@ -895,8 +895,9 @@ select.dp-bus-sel { min-width: 140px; padding: 4px 6px; font: inherit; font-size
 /* Ask OTMS (29 Dec 2026): read-only help bot, bottom right */
 .ask-wrap { position: fixed; right: 16px; bottom: 16px; z-index: 60; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .ask-wrap[hidden] { display: none; }
-.ask-btn { background: var(--brand, #f8a51a); color: var(--ink, #0b2014); border: 0; border-radius: 999px; padding: 10px 16px; font: 700 14px/1 Cambria, Georgia, serif; box-shadow: 0 4px 14px rgba(11, 32, 20, .22); cursor: pointer; }
-.ask-btn:hover { filter: brightness(.96); }
+.ask-btn { background: #1f4f8f; color: #fff; border: 2px solid #fff; /* navy like the top bar – not the orange of the action buttons */ border-radius: 999px; padding: 10px 16px; font: 700 14px/1 Cambria, Georgia, serif; box-shadow: 0 4px 14px rgba(11, 32, 20, .22); cursor: pointer; }
+.ask-btn:hover { background: #173d70; }
+.ask-btn:focus-visible { outline: 3px solid var(--brand, #f8a51a); outline-offset: 2px; }
 .ask-panel { width: min(380px, calc(100vw - 32px)); height: min(540px, calc(100vh - 120px)); background: #fff; border: 1px solid var(--line, #dce2ea); border-radius: 12px; box-shadow: 0 10px 30px rgba(11, 32, 20, .2); display: flex; flex-direction: column; overflow: hidden; }
 .ask-panel[hidden] { display: none; }
 .ask-panel header { display: flex; align-items: baseline; gap: 6px; padding: 10px 12px; border-bottom: 3px solid var(--brand, #f8a51a); }
