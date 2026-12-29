@@ -98,7 +98,7 @@ jobs:
         run: |
           V="${GITHUB_SHA::7}"
           for i in $(seq 1 18); do
-            if curl -fsS "$SITE/index.html?nocache=$i$V" | grep -q "js-$V/app.js"; then
+            if curl -fsS "$SITE/?nocache=$i$V" | grep -q "js-$V/app.js"; then
               curl -fsS -o /dev/null "$SITE/js-$V/app.js" && curl -fsS -o /dev/null "$SITE/assets/css/app.css" && { echo "Site serves $V."; curl -sI "$SITE/" | grep -i "x-frame-options"; exit 0; }
             fi
             sleep 10
