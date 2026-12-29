@@ -9,6 +9,7 @@ const { toIstDate } = require('../../utils/dates');
 const { anyDate } = require('../expenses/expense.common');
 const { FIXED_CATEGORIES } = require('../masters/masters.config');
 const F = require('./mis.formulas');
+const ALL_BUSES = /^ALL\s*BUS(ES)?$/i;
 const { buildExecutive } = require('./mis.executive');
 const { createTrackingService } = require('./tracking.service');
 const { monthKey } = require('../../utils/month');
@@ -127,6 +128,32 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       cat: String(m.Work_Category || '').trim(), type: String(m.Service_Type || '').trim(), desc: String(m.Work_Description || '').trim(),
       in: anyDate(m.Workshop_In), out: anyDate(m.Workshop_Out), vendor: m.Vendor_Name || '',
     })).filter((m) => m.d);
+    // 29 Dec 2026: bills entered for "ALL BUSES" (no single bus) are shared over the counted buses of that month by
+    // their trip KM (equally when no bus has KM). The sheet is not changed – each bus gets its share in the reports.
+    const busIds = new Set(vehicles.filter((v) => String(v.Vehicle_Type || '').trim().toLowerCase() === 'bus').map((v) => key(v.Vehicle_ID)));
+    const activeBus = vehicles.filter((v) => busIds.has(key(v.Vehicle_ID)) && v.Status !== 'Inactive').map((v) => key(v.Vehicle_ID));
+    const kmByMonth = new Map();
+    for (const t of T) {
+      if (!busIds.has(t.v) || !t.km) continue;
+      const m = kmByMonth.get(t.d.slice(0, 7)) || new Map();
+      m.set(t.v, (m.get(t.v) || 0) + t.km);
+      kmByMonth.set(t.d.slice(0, 7), m);
+    }
+    for (const raw of maint) {
+      if (key(raw.Vehicle_ID) || !ALL_BUSES.test(String(raw.Vehicle_No || '').trim())) continue;
+      const base = M.find((m) => m.id === raw.Maintenance_ID);
+      if (!base || !base.amount) continue;
+      const km = kmByMonth.get(base.d.slice(0, 7));
+      const parts = km && km.size ? [...km] : activeBus.map((v) => [v, 1]);
+      const whole = parts.reduce((t, [, w]) => t + w, 0);
+      if (!whole) continue;
+      let left = base.amount;
+      parts.forEach(([v, w], i) => {
+        const share = i === parts.length - 1 ? Math.round(left * 100) / 100 : Math.round((base.amount * w / whole) * 100) / 100;
+        left -= share;
+        M.push({ ...base, v, amount: share, shared: true, sharedTotal: base.amount, desc: `${base.desc} – share of ALL BUSES bill ₹${base.amount} (${km && km.size ? 'by trip KM' : 'equal'})` });
+      });
+    }
     const G = tags.filter((x) => TOLL_COSTS.has(x.Transaction_Status))
       .map((x) => ({ d: String(x.Transaction_Date || '').slice(0, 10), v: key(x.Vehicle_ID), amount: F.num(x.Toll_Amount) || 0, plaza: x.Plaza_Name || '', status: x.Transaction_Status || '' })).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.d));
     const Fo = food.map((f) => ({ d: anyDate(f.Allowance_Date), v: key(f.Vehicle_ID), driver: key(f.Driver_ID), driverName: String(f.Driver_Name || ''), amount: F.num(f.Allowance_Amount) || 0, purpose: String(f.Purpose_Of_Work || '').trim(), id: f.Food_ID })).filter((f) => f.d);
@@ -360,7 +387,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       { field: 'Branch', where: 'Masters › Vehicles', filled: has(v, 'Branch'), of: v.length, needed: 'Branch filter, budgets by branch' },
       { field: 'Service interval (KM or days)', where: 'Masters › Vehicles', filled: Math.max(has(v, 'Service_Interval_KM'), has(v, 'Service_Interval_Days')), of: v.length, needed: 'Preventive service due alerts' },
       { field: 'Full tank fills (Bus, GV, Tanker count as full unless marked No)', where: 'Daily Entry › Fuel', filled: data.Fu.filter((f) => f.full).length, of: data.Fu.length, needed: 'Exact full-to-full KM per litre' },
-      { field: 'Workshop in / out dates', where: 'Daily Entry › Maintenance', filled: data.M.filter((m) => m.in).length, of: data.M.length, needed: 'Downtime, availability %' },
+      { field: 'Workshop in / out dates', where: 'Daily Entry › Maintenance', filled: data.M.filter((m) => !m.shared && m.in).length, of: data.M.filter((m) => !m.shared).length, needed: 'Downtime, availability %' },
       { field: 'Empty KM on trips', where: 'Daily Entry › Trips', filled: data.T.filter((t) => t.empty !== null).length, of: data.T.length, needed: 'Dead KM %' },
       { field: 'Monthly budgets', where: 'Reports › Budgets', filled: data.budgets.length, of: null, needed: 'Budget vs actual, targets on the cards' },
     ];
@@ -729,7 +756,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     for (const d of data.drivers) if (d.Status !== 'Inactive') doc(d.Driver_Name, 'Driving licence', anyDate(d.License_Expiry));
     // 6. Repeat repair: the same vehicle, the same work category (or two breakdowns) within N days.
     const byVeh = new Map();
-    for (const m of data.M) if (m.v && m.d <= to) { const a = byVeh.get(m.v) || []; a.push(m); byVeh.set(m.v, a); }
+    for (const m of data.M) if (m.v && !m.shared && m.d <= to) { const a = byVeh.get(m.v) || []; a.push(m); byVeh.set(m.v, a); }
     const vNo = new Map(data.vehicles.map((v) => [key(v.Vehicle_ID), v.Vehicle_No]));
     for (const [v, bills] of byVeh) {
       bills.sort((a, b) => a.d.localeCompare(b.d));
@@ -923,7 +950,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       addCase({ date: list.length ? `${list[0].d}|${list[list.length - 1].d}` : mFrom, vehicle: v.Vehicle_No, driver: driversIn(key(v.Vehicle_ID), mFrom, mTo), entry: `${list.length} trips`, finding: 'Ran without a fuel bill', detail: `${formatKm(v.km)} KM run, no fuel entered this month` });
     }
     for (const m of data.M) {
-      if (!inMonth(m.d) || !m.v) continue;
+      if (!inMonth(m.d) || !m.v || m.shared) continue;
       const a = byType('Repeat repair').find((x) => x.vehicle === vNoOf(m.v) && x.problem.includes(dmy(m.d)));
       if (a) { const prior = (a.problem.match(/\(([^)]+)\)\.?$/) || [])[1] || ''; addCase({ date: m.d, vehicle: vNoOf(m.v), driver: driverOn(m.v, m.d), entry: m.id, finding: 'Repeat repair', detail: `${m.cat || m.type}${m.desc ? ` – ${m.desc}` : ''}${prior ? ` · earlier bill ${prior}` : ''}`, amount: m.amount }); }
     }

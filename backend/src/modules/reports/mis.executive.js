@@ -90,7 +90,7 @@ function buildExecutive({ cur, prev, curRange, prevRange, partial, strength, rec
   const impactOf = (t) => r2(sum(byType(t), (a) => (a.impact > 0 ? a.impact : 0)));
 
   // Facts from the period's records
-  const bills = new Map(); for (const m of records.M.filter((x) => inP(x.d) && x.v)) bills.set(m.v, (bills.get(m.v) || 0) + 1);
+  const bills = new Map(); for (const m of records.M.filter((x) => inP(x.d) && x.v && !x.shared)) bills.set(m.v, (bills.get(m.v) || 0) + 1);
   const frequent = [...bills].filter(([, n]) => n >= 3).map(([v, n]) => `${no(v)} (${n})`);
   const brk = new Map(); for (const b of (records.breakdowns || []).filter((x) => inP(x.d) && x.v)) brk.set(b.v, (brk.get(b.v) || 0) + 1);
   const repeatBrk = [...brk].filter(([, n]) => n >= 2).map(([v, n]) => `${no(v)} (${n})`);
@@ -103,7 +103,7 @@ function buildExecutive({ cur, prev, curRange, prevRange, partial, strength, rec
   for (const f of food) { const key = `${f.driver || f.driverName.toUpperCase()}|${f.d}|${(f.purpose || '').toUpperCase()}`; if (f.driver || f.driverName) { if (seenFood.has(key)) dupFood.push(f); else seenFood.set(key, f); } }
   const foodNoTrip = food.filter((f) => f.v && !tripDays.has(`${f.v}|${f.d}`));
   const tyreNoKm = (records.Ty || []).filter((t) => t.fitted && t.fitted <= to && !(Number(t.Fitted_KM) > 0));
-  const batteryTyre = records.M.filter((m) => inP(m.d) && /tyre|battery/i.test(m.cat));
+  const batteryTyre = records.M.filter((m) => inP(m.d) && !m.shared && /tyre|battery/i.test(m.cat));
   const btRepeat = new Map(); for (const m of batteryTyre) btRepeat.set(`${m.v}|${m.cat}`, (btRepeat.get(`${m.v}|${m.cat}`) || 0) + 1);
   const btRep = [...btRepeat].filter(([, n]) => n >= 2).map(([kk]) => `${no(kk.split('|')[0])} ${kk.split('|')[1].toLowerCase()}`);
 

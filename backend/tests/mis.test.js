@@ -75,7 +75,7 @@ const NOW = new Date('2026-12-22T05:00:00Z');
 const W = (e) => [...getTab(e).columns, ...SYSTEM_COLUMNS];
 const row = (entity, vals) => { const h = W(entity); const o = Array(h.length).fill(''); Object.entries(vals).forEach(([k, v]) => { o[h.indexOf(k)] = v; }); o[h.indexOf('Is_Deleted')] = 'FALSE'; o[h.indexOf('Version')] = 1; return o; };
 
-function setup({ empty = false, salary = null, carDriver = false } = {}) {
+function setup({ empty = false, salary = null, carDriver = false, allBuses = false } = {}) {
   const v = (id, no, extra = {}) => row('vehicles', { Vehicle_ID: id, Vehicle_No: no, Vehicle_Type: 'Bus', Status: 'Active', ...extra });
   const trip = (id, d, veh, s, c, extra = {}) => row('trips', { Trip_ID: id, Trip_Date: d, Vehicle_ID: veh, Start_KM: s, Closing_KM: c, Total_KM: c - s, ...extra });
   const tabs = {
@@ -112,6 +112,7 @@ function setup({ empty = false, salary = null, carDriver = false } = {}) {
       row('food', { Food_ID: 'FOD-2', Allowance_Date: '2026-12-01', Allowance_Amount: 100 }), // not linked to a vehicle
     );
   }
+  if (allBuses) tabs.Maintenance_Transactions.push(row('maintenance', { Maintenance_ID: 'MNT-AB', Maintenance_Date: '2026-12-31', Vehicle_No: 'ALL BUSES', Total_Amount: 900, Work_Category: 'Tyres' }));
   if (carDriver) tabs.Driver_Master.push(row('drivers', { Driver_ID: 'DRV-9060', Driver_Name: 'TESTDRIVER CAR', Driver_Type: 'Car', Status: 'Active' })); // not counted: car only
   if (salary) tabs.Driver_Salary = [W('driverSalary'), ...salary.map((x, i) => row('driverSalary', { Salary_ID: `SAL-${i + 1}`, ...x }))];
   const db = createDb({ client: createFakeSheets(tabs), clock: () => NOW });
@@ -424,4 +425,13 @@ test('mis: driver salary from the salary registers – earned gross, estimate af
   assert.deepEqual(sep.salaryBasis.master, ['2026-09']);
   // Month by month trend uses each month's own salary
   assert.equal(nov.trend.find((m) => m.month === '2026-11').fixed, 24000 + 32000);
+});
+
+test('ALL BUSES bills are shared over the counted buses by trip KM (29 Dec 2026)', async () => {
+  const before = await setup().summary({ from: '2026-12-01', to: '2026-12-31' });
+  const r = await setup({ allBuses: true }).summary({ from: '2026-12-01', to: '2026-12-31' });
+  const m = (x, id) => x.vehicles.find((v) => v.Vehicle_ID === id).maintenance;
+  assert.equal(m(r, 'VEH-9001') - m(before, 'VEH-9001'), 500); // 500 of 900 KM
+  assert.equal(m(r, 'VEH-9002') - m(before, 'VEH-9002'), 400); // 400 of 900 KM
+  assert.equal(r.kpis.operatingCost.value - before.kpis.operatingCost.value, 900); // whole bill counted once
 });
