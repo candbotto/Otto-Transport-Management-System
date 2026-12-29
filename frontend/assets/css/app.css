@@ -949,3 +949,36 @@ th[hidden], td[hidden] { display: none; }
 .how-box b { color: var(--ink); }
 @media (max-width: 900px) { .cb-grid { grid-template-columns: 1fr; } }
 @media print { .how-box:not([open]) { display: none; } }
+
+/* ---- Reports › Entry tracking (29 Dec 2026) ---- */
+.track-period { text-align: center; font-weight: 700; font-size: 16px; margin: 6px 0 2px; }
+.track-bar { display: inline-flex; width: 110px; height: 8px; border-radius: 4px; overflow: hidden; background: #edf0f4; vertical-align: middle; gap: 2px; }
+.track-bar i { display: block; height: 100%; }
+.track-bar i.ok { background: var(--good); }
+.track-bar i.no { background: var(--bad); }
+.track-bar i.wait { background: #e08a00; }
+.ok-text { color: var(--good); font-weight: 700; }
+.bad-text { color: var(--bad); font-weight: 700; }
+.warn-text { color: #b07d18; font-weight: 700; }
+.track-filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 8px 0; }
+.track-table td, .track-table th { white-space: nowrap; }
+
+/* ---- Executive Fleet MIS (29 Dec 2026) ---- */
+.xm-head { background: var(--band); border-radius: 6px; padding: 8px 12px; margin: 8px 0; display: grid; gap: 2px; font-size: 13px; }
+.xm-sum { font-weight: 700; margin-top: 2px; }
+.xk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.xk { background: #fff; border: 1px solid var(--line); border-top: 3px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 3px; }
+.xk.good { border-top-color: var(--good); } .xk.bad { border-top-color: var(--bad); }
+.xk-k { font-size: 12.5px; font-weight: 600; }
+.xk-v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.xk-cmp { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--muted); align-items: baseline; }
+.xk.good .xk-chg, .xk.good .xk-tone, .t-good { color: var(--good); font-weight: 700; }
+.xk.bad .xk-chg, .xk.bad .xk-tone, .t-bad { color: var(--bad); font-weight: 700; }
+.xk-tone { font-size: 11px; text-transform: uppercase; letter-spacing: .03em; }
+.xk-na { font-size: 12px; color: var(--muted); }
+.xk-hint { font-size: 11px; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 3px; margin-top: 2px; }
+.xm-drivers { margin: 10px 0; }
+.xm-dgrid { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 14px; }
+.xm-dgrid h3 { font-size: 12.5px; text-transform: uppercase; color: var(--muted); margin: 0 0 4px; }
+.xm-dgrid ul { margin: 0 0 8px; padding-left: 16px; display: grid; gap: 4px; font-size: 12.5px; }
+@media (max-width: 900px) { .xm-dgrid { grid-template-columns: 1fr; } }

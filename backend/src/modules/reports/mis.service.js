@@ -9,6 +9,8 @@ const { toIstDate } = require('../../utils/dates');
 const { anyDate } = require('../expenses/expense.common');
 const { FIXED_CATEGORIES } = require('../masters/masters.config');
 const F = require('./mis.formulas');
+const { buildExecutive } = require('./mis.executive');
+const { createTrackingService } = require('./tracking.service');
 const { monthKey } = require('../../utils/month');
 
 /**
@@ -126,8 +128,8 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       in: anyDate(m.Workshop_In), out: anyDate(m.Workshop_Out), vendor: m.Vendor_Name || '',
     })).filter((m) => m.d);
     const G = tags.filter((x) => TOLL_COSTS.has(x.Transaction_Status))
-      .map((x) => ({ d: String(x.Transaction_Date || '').slice(0, 10), v: key(x.Vehicle_ID), amount: F.num(x.Toll_Amount) || 0, plaza: x.Plaza_Name || '' })).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.d));
-    const Fo = food.map((f) => ({ d: anyDate(f.Allowance_Date), v: key(f.Vehicle_ID), driver: key(f.Driver_ID), driverName: String(f.Driver_Name || ''), amount: F.num(f.Allowance_Amount) || 0 })).filter((f) => f.d);
+      .map((x) => ({ d: String(x.Transaction_Date || '').slice(0, 10), v: key(x.Vehicle_ID), amount: F.num(x.Toll_Amount) || 0, plaza: x.Plaza_Name || '', status: x.Transaction_Status || '' })).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.d));
+    const Fo = food.map((f) => ({ d: anyDate(f.Allowance_Date), v: key(f.Vehicle_ID), driver: key(f.Driver_ID), driverName: String(f.Driver_Name || ''), amount: F.num(f.Allowance_Amount) || 0, purpose: String(f.Purpose_Of_Work || '').trim(), id: f.Food_ID })).filter((f) => f.d);
     const O = other.map((x) => {
       const cat = String(x.Category || '').trim();
       const fixed = (x.Cost_Type || (FIXED_CATEGORIES.has(cat) ? 'Fixed' : 'Variable')) === 'Fixed';
@@ -499,6 +501,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       overallCostPerKm: overallBudget && cur.kpis.targetKm ? r2(overallBudget / cur.kpis.targetKm) : null,
     };
     const latestDate = [data.T, data.Fu, data.M].flat().reduce((m, x) => (x.d <= to && x.d > m ? x.d : m), '');
+    const executive = await executiveOf(data, cur, prev, { from, to, pFrom, pTo }, filters);
     const uniq = (f) => [...new Set(data.vehicles.map(f).filter(Boolean))].sort();
     return {
       from, to, previous: { from: pFrom, to: pTo }, filters, filtered: cur.filtered,
@@ -507,8 +510,30 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       kpis, targets, categories: cur.categories, vehicles: cur.vehicles, top10, kmplVsBenchmark, trend, ownership, budget,
       daily: dailyStatus(data, from, to, filters), inputs: inputs(data), minKmForRank: MIN_KM_FOR_RANK, latestDate, scope: data.scope,
       odometerChecks: odometerChecks(data, from, to, filters),
+      executive, // 29 Dec 2026: MD / CFO view – current vs previous, expense analysis, cost drivers, leakage table
       salaryBasis: cur.salaryBasis, // 29 Dec 2026: which months used earned gross, an estimate from fixed gross, or the driver master
     };
+  }
+
+  /** Executive view of the period (see mis.executive.js). */
+  const tracking = createTrackingService({ db, clock });
+  async function executiveOf(data, cur, prev, { from, to, pFrom, pTo }, filters = {}) {
+    const [emp, brk] = await Promise.all([rowsOf('transportEmployees'), rowsOf('breakdowns')]);
+    const strength = emp.filter((e) => String(e.Status || 'Active').trim() !== 'Inactive').length || null;
+    const [mS, mE] = monthBounds(ymOf(from));
+    const partial = from === mS && ymOf(to) === ymOf(from) && to !== mE ? F.daysBetween(from, to) : 0;
+    let al = [];
+    try { al = (await alerts({ from, to })).alerts; } catch { al = []; }
+    let basis = null;
+    try {
+      const a = await tracking.amounts({ from, to });
+      basis = { text: 'Amounts entered in OTMS (submitted); overtime approved only, after the daily cap.', pending: a.Pending, rejected: a.Rejected, approved: a.Approved, byModule: a.byModule };
+    } catch { basis = { text: 'Amounts entered in OTMS (submitted); overtime approved only, after the daily cap.' }; }
+    const breakdowns = brk.map((b) => ({ d: anyDate(b.Event_Date), v: key(b.Vehicle_ID) })).filter((b) => b.d);
+    return buildExecutive({
+      cur, prev, curRange: { from, to }, prevRange: { from: pFrom, to: pTo }, partial, strength,
+      records: { ...data, breakdowns }, alerts: filters.vehicle || filters.vtype || filters.branch || filters.ownership ? [] : al, basis,
+    });
   }
 
   /** Every entry behind one vehicle's figures for the period (click on a vehicle in Fleet MIS). */

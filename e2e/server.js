@@ -47,6 +47,17 @@ async function main() {
     await db.repo('fuel').insert({ Transaction_Date: day, Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Driver_ID: dr.Driver_ID, Driver_Name: dr.Driver_Name, Quantity: 20, Rate_Per_Unit: 90, Total_Amount: 1800, Odometer_KM: 5000 + d * 100 }, ctx);
   }
 
+  // Month before (29 Dec 2026, Executive Fleet MIS comparison) – fake test rows only.
+  const before = ym(-2);
+  for (let d = 1; d <= 8; d += 1) {
+    const v = vehicles[d % 3]; const dr = drivers[d % 3]; const day = `${before}-${String(d).padStart(2, '0')}`;
+    await db.repo('trips').insert({ Trip_Date: day, Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Driver_ID: dr.Driver_ID, Driver_Name: dr.Driver_Name, Start_KM: 500 + d * 50, Closing_KM: 535 + d * 50, Total_KM: 35, Trip_Type: 'Pickup', Employees_Travelled: 28, Seating_Capacity: 40 }, ctx);
+    await db.repo('fuel').insert({ Transaction_Date: day, Vehicle_ID: v.Vehicle_ID, Vehicle_No: v.Vehicle_No, Driver_ID: dr.Driver_ID, Driver_Name: dr.Driver_Name, Quantity: 18, Rate_Per_Unit: 90, Total_Amount: 1620, Odometer_KM: 4000 + d * 100 }, ctx);
+  }
+  await db.repo('maintenance').insert({ Maintenance_Date: `${before}-05`, Vehicle_ID: vehicles[1].Vehicle_ID, Vehicle_No: vehicles[1].Vehicle_No, Work_Category: 'Service', Total_Amount: 3500, Approval_Status: 'Approved' }, ctx);
+  for (const [mo, amt] of [[before, 120], [last, 160]]) await db.repo('fastag').insert({ Transaction_Date: `${mo}-04T08:00:00`, Vehicle_ID: vehicles[1].Vehicle_ID, Vehicle_No_Snapshot: vehicles[1].Vehicle_No, Plaza_Name: 'TEST PLAZA', Toll_Amount: amt, Transaction_Status: 'Toll' }, ctx);
+  await db.repo('fastag').insert({ Transaction_Date: `${last}-12T08:00:00`, Vehicle_ID: vehicles[2].Vehicle_ID, Vehicle_No_Snapshot: vehicles[2].Vehicle_No, Plaza_Name: 'TEST PLAZA', Toll_Amount: 95, Transaction_Status: 'Toll' }, ctx);
+
   const people = [['op', 'OPERATOR', 'TEST DATA ENTRY'], ['l1', 'MANAGER', 'TEST MANAGER FLEET'], ['l2', 'MANAGER', 'TEST SR MANAGER ADMIN'], ['l3', 'APPROVER', 'TEST FACTORY HEAD'], ['ad', 'ADMIN', 'TEST ADMIN'], ['sa', 'SUPER_ADMIN', 'TEST SUPER ADMIN']];
   const ids = {};
   for (const [u, role, name] of people) {

@@ -65,6 +65,7 @@ export const GROUPS = {
     tabs: [
       { key: 'mis', label: 'Fleet MIS', part: 'Management', perm: 'reports:read', load: view('mis.view.js', 'renderMis') },
       { key: 'alerts', label: 'Alerts', part: 'Management', perm: 'reports:read', load: view('mis.view.js', 'renderAlerts') },
+      { key: 'tracking', label: 'Entry tracking', part: 'Management', perm: 'reports:read', load: view('tracking.view.js', 'renderTracking') },
       { key: 'budget', label: 'Budget vs actual', part: 'Management', perm: 'reports:read', load: view('mis.view.js', 'renderBudget') },
       { key: 'budgets', label: 'Budgets', part: 'Management', perm: 'budgets:read', load: view('registers.view.js', 'renderBudgets') },
       { key: 'savings', label: 'Savings tracker', part: 'Management', perm: 'savings:read', load: view('registers.view.js', 'renderSavings') },

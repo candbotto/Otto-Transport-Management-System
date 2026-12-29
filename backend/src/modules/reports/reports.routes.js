@@ -16,8 +16,10 @@ const MODULES = ['fuel', 'maintenance', 'fastag', 'food'];
  *   GET /drivers?from&to                driver performance scorecard
  *   GET /tyres                          tyre KM run and cost per KM
  *   GET /compliance?days                document expiry and compliance
+ *   GET /entry-tracking?from&to         entries per vehicle and module with the latest approval status
+ *   GET /entry-tracking/vehicle?vehicle&from&to   every entry of one vehicle
  */
-function reportsRoutes({ service, mis }) {
+function reportsRoutes({ service, mis, tracking }) {
   const r = express.Router();
   // Food allowance report: moved to Expenses › Food allowance (26 Dec 2026) – anyone who can read food entries.
   r.get('/food', authorize('food:read'), async (req, res) => { res.json({ data: await service.moduleTotals('food', req.query) }); });
@@ -35,6 +37,13 @@ function reportsRoutes({ service, mis }) {
     r.get('/tyres', async (req, res) => { res.json({ data: await mis.tyres(req.query) }); });
     r.get('/compliance', async (req, res) => { res.json({ data: await mis.compliance(req.query) }); });
     r.get('/mis-pack', async (req, res) => { res.json({ data: await mis.pack(req.query) }); });
+  }
+  if (tracking) {
+    r.get('/entry-tracking', async (req, res) => { res.json({ data: await tracking.summary(req.query) }); });
+    r.get('/entry-tracking/vehicle', async (req, res) => {
+      if (!req.query.vehicle) throw new ValidationError('vehicle is required');
+      res.json({ data: await tracking.vehicle(req.query) });
+    });
   }
   r.get('/:module', async (req, res) => {
     if (!MODULES.includes(req.params.module)) throw new ValidationError('Unknown report');

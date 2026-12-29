@@ -35,6 +35,7 @@ const { createCleaningService } = require('./modules/cleaning/cleaning.service')
 const { cleaningRoutes } = require('./modules/cleaning/cleaning.routes');
 const { createReportsService } = require('./modules/reports/reports.service');
 const { createMisService } = require('./modules/reports/mis.service');
+const { createTrackingService } = require('./modules/reports/tracking.service');
 const { vehicleDriverHandler } = require('./modules/trips/vehicle-driver');
 const { createDashboardService } = require('./modules/reports/dashboard.service');
 const { createAssistantService } = require('./modules/assistant/assistant.service');
@@ -239,7 +240,9 @@ function createApp({
   const reportsService = rememberMethods(keepCtx, createReportsService({ db, services, clock }), 'reports', ['vehicleCosts', 'moduleTotals']);
   const dashboardService = rememberMethods(keepCtx, createDashboardService({ db, services, clock }), 'dashboard', ['summary']);
   const misService = rememberMethods(keepCtx, createMisService({ db, overtime: overtimeService, clock }), 'mis', ['summary', 'alerts', 'vehicleEntries', 'drivers', 'tyres', 'compliance', 'pack']);
-  app.use('/api/v1/reports', requireUser, reportsRoutes({ service: reportsService, mis: misService }));
+  // 29 Dec 2026: Entry tracking – entries per vehicle with their latest approval status (main sheet; archive below).
+  const trackingService = rememberMethods(keepCtx, createTrackingService({ db, clock }), 'tracking', ['summary', 'vehicle']);
+  app.use('/api/v1/reports', requireUser, reportsRoutes({ service: reportsService, mis: misService, tracking: trackingService }));
   app.use('/api/v1/dashboard', requireUser, dashboardRoutes({ service: dashboardService }));
   app.locals.dashboardService = dashboardService;
   // Ask OTMS (29 Dec 2026): read-only help bot – Workers AI only sorts the question; figures come from the services above.
@@ -287,6 +290,10 @@ function createApp({
       const from = anyDate((q || {}).from);
       return needsArchive({ from: from && from < d ? from : d }) ? allPack.pack(q) : mainPack(q);
     };
+    const allTracking = rememberMethods(allCtx, createTrackingService({ db: combined, clock }), 'all.tracking', ['summary', 'vehicle']);
+    const mainTracking = { s: trackingService.summary, v: trackingService.vehicle };
+    trackingService.summary = (q) => (needsArchive(q) ? allTracking.summary(q) : mainTracking.s(q));
+    trackingService.vehicle = (q) => (needsArchive(q) ? allTracking.vehicle(q) : mainTracking.v(q));
     overtimeService.report = (q) => (needsArchive(q) ? allOvertime.report(q) : main.ot.call(overtimeService, q));
     cleaningService.summary = (month) => (`${month}-01` < keptFrom() ? allCleaning.summary(month) : main.cs.call(cleaningService, month));
     cleaningService.months = () => allCleaning.months();

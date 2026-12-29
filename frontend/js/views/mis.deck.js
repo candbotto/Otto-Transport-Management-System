@@ -1,5 +1,9 @@
 /**
- * Fleet MIS presentation – 3 slides for the MD (26 Dec 2026), built from the Fleet MIS figures of the chosen period.
+ * Fleet MIS presentation – exactly 3 slides (16:9) for the MD, client MD and CFO. 29 Dec 2026: rebuilt from r.executive
+ *   Slide 1  Executive fleet performance summary – 8 KPI cards (current · previous · variance · % · favourable) + summary
+ *   Slide 2  Expense analysis – table with contribution %, current vs previous chart, contribution chart, insight
+ *   Slide 3  Cost leakage table – area · gap · ₹ impact (or "To be validated") · evidence · C&B recommendation · priority
+ * (Earlier layout, 26 Dec 2026, kept below for reference only:)
  *   Slide 1  Transport cost – what we spent, where it went, the last 6 months and what changed vs the last period
  *   Slide 2  Fleet performance – gauges (utilization, availability, mileage, KM vs target), costliest vehicles,
  *            month-by-month table with ▲ / ▼, quarter vs last quarter, fuel / maintenance / compliance
@@ -71,7 +75,7 @@ export function buildDeck(PptxGenJS, { r, p, logos = {}, preparedBy = '' }) {
     if (logos.cb) s.addImage({ data: logos.cb, x: W - 0.45 - 1.6, y: 0.33, w: 1.6, h: 0.51, altText: 'C&B Consulting & Beyond logo' });
     text(s, title, { x: 1.25, y: 0.2, w: W - 3.6, h: 0.5, fontSize: 26, bold: true, fontFace: HEAD });
     text(s, sub, { x: 1.25, y: 0.7, w: W - 3.6, h: 0.3, fontSize: 12, color: MUTED });
-    text(s, [{ text: 'OTMS Fleet MIS', options: { bold: true } }, { text: `  ·  ${period}  ·  Prepared by C&B Consulting & Beyond${preparedBy ? ` (${preparedBy})` : ''}` }],
+    text(s, [{ text: 'OTMS Fleet MIS', options: { bold: true } }, { text: `  ·  ${period}  ·  Prepared by C&B Consulting & Beyond${preparedBy ? ` (${preparedBy})` : ''}  ·  Generated ${dmy(new Date().toISOString().slice(0, 10))}` }],
       { x: 0.5, y: 7.12, w: 10, h: 0.25, fontSize: 9, color: MUTED });
     text(s, `${n} / 3`, { x: W - 1.5, y: 7.12, w: 1, h: 0.25, fontSize: 9, color: MUTED, align: 'right' });
   }
@@ -84,195 +88,120 @@ export function buildDeck(PptxGenJS, { r, p, logos = {}, preparedBy = '' }) {
     if (note) hint(s, note, x + 0.18, y + h - 0.36, w - 0.36, 0.3);
   }
 
-  // ======================================================== Slide 1 – cost
+  // ======================================================== Executive deck (29 Dec 2026) – exactly 3 slides
+  const e = r.executive || { kpis: [], expenses: [], expenseTotal: {}, drivers: { up: [], down: [], vehicles: [] }, leaks: [] };
+  const prevLabel = e.previous ? `${dmy(e.previous.from)} – ${dmy(e.previous.to)}` : prevPeriod;
+  const U = (v, unit) => {
+    if (v === null || v === undefined) return 'N/A';
+    const sg = v < 0 ? '-' : ''; const a = Math.abs(v);
+    if (unit === 'inr') return `${sg}₹${fmtIn(Math.round(a))}`;
+    if (unit === 'perkm') return `${sg}₹${fmtIn(a, 2)}`;
+    if (unit === 'km') return `${sg}${fmtIn(Math.round(a))} KM`;
+    if (unit === 'litre') return `${sg}${fmtIn(Math.round(a))} L`;
+    if (unit === 'kmpl') return `${sg}${fmtIn(a, 2)}`;
+    if (unit === 'pct') return `${sg}${trim(a.toFixed(1))}%`;
+    return `${sg}${fmtIn(a, 1)}`;
+  };
+  const toneColor = (t) => (t === 'good' ? GOOD : t === 'bad' ? RED : MUTED);
+  const arrowOf = (x) => (x.dir === 'up' ? '▲' : x.dir === 'down' ? '▼' : '');
+  const diffOf = (x, unit) => (x.diff === null || x.diff === undefined ? 'N/A' : `${x.diff > 0 ? '+' : x.diff < 0 ? '-' : ''}${unit === 'pct' ? `${trim(Math.abs(x.diff).toFixed(1))} pts` : U(Math.abs(x.diff), unit)}`);
+  const pctOf = (x) => (x.pct === null || x.pct === undefined ? 'N/A' : `${x.pct > 0 ? '+' : x.pct < 0 ? '-' : ''}${trim(Math.abs(x.pct).toFixed(1))}%`);
+
+  // ---- Slide 1: executive fleet performance summary
   const s1 = pres.addSlide();
-  frame(s1, 1, 'Transport cost – what we spent', `${period}  ·  compared with ${prevPeriod}`);
-  const cards = [
-    { label: 'Overall cost', value: inrShort(val(k.overallCost)), change: changeRun(k.overallCost.change), note: 'Fixed + operating cost, all vehicles' },
-    { label: 'Operating cost', value: inrShort(val(k.operatingCost)), change: changeRun(k.operatingCost.change), note: 'Fuel, repairs, tyres, tolls, food, OT, accidents' },
-    { label: 'Fixed cost', value: inrShort(val(k.fixedCost)), change: changeRun(k.fixedCost.change), note: 'EMI + insurance/tax/permit + driver salary' },
-    { label: 'Cost per KM', value: perKm(val(k.overallCostPerKm)), change: changeRun(k.overallCostPerKm.change), note: 'Overall cost ÷ trip KM', valueColor: ORANGE },
-  ];
-  cards.forEach((c, i) => kpiCard(s1, 0.5 + i * 3.11, 1.2, 2.97, 1.6, c));
-
-  // Doughnut: where the money went
-  const cats = (r.categories || []).filter((c) => c.amount > 0).sort((a, b) => b.amount - a.amount);
-  const top = cats.slice(0, 6); const rest = cats.slice(6).reduce((t, c) => t + c.amount, 0);
-  const pie = [...top.map((c) => [c.name.replace('Driver salary + benefits', 'Driver salary').replace('Insurance, tax, permit', 'Insurance / tax / permit').replace('EMI / lease / hire', 'EMI / lease'), c.amount]), ...(rest > 0 ? [['Others', rest]] : [])];
-  box(s1, 0.5, 3.0, 4.15, 3.25, 'FFFFFF');
-  panelTitle(s1, 'Where the money went', 0.68, 3.1, 3.8);
-  if (pie.length) {
-    s1.addChart(pres.charts.DOUGHNUT, [{ name: 'Cost', labels: pie.map((x) => x[0]), values: pie.map((x) => Math.round(x[1])) }], {
-      x: 0.6, y: 3.42, w: 3.95, h: 2.45, holeSize: 55, showPercent: true, showValue: false, showLegend: true, legendPos: 'r', legendFontSize: 10, legendFontFace: '+mn-lt', legendColor: INK,
-      dataLabelColor: 'FFFFFF', dataLabelFontSize: 9, dataLabelFontFace: '+mn-lt', chartColors: SERIES.slice(0, pie.length), dataBorder: { pt: 1, color: 'FFFFFF' }, altText: 'Share of overall cost by category',
-    });
-  } else text(s1, 'No cost entered for this period.', { x: 0.7, y: 4.4, w: 3.7, h: 0.4, fontSize: 12, color: MUTED });
-  hint(s1, `Share of overall cost; biggest: ${cats[0] ? `${cats[0].name} (${pctTxt(cats[0].share)})` : '—'}`, 0.68, 5.9, 3.85);
-
-  // Last 6 months – operating vs fixed (₹ lakh)
-  const m6 = (p.months || []).slice(-6);
-  box(s1, 4.8, 3.0, 4.75, 3.25, 'FFFFFF');
-  panelTitle(s1, 'Last 6 months – cost (₹ lakh)', 4.98, 3.1, 4.4);
-  s1.addChart(pres.charts.BAR, [
-    { name: 'Operating', labels: m6.map((m) => monName(m.month)), values: m6.map((m) => Math.round(((m.operating || 0) / 1e5) * 100) / 100) },
-    { name: 'Fixed', labels: m6.map((m) => monName(m.month)), values: m6.map((m) => Math.round(((m.fixed || 0) / 1e5) * 100) / 100) },
-  ], {
-    x: 4.9, y: 3.42, w: 4.55, h: 2.4, barDir: 'col', barGrouping: 'stacked', chartColors: [ORANGE, NAVY], showLegend: true, legendPos: 't', legendFontSize: 10, legendFontFace: '+mn-lt',
-    showValue: true, dataLabelPosition: 'ctr', dataLabelFormatCode: '0.0', dataLabelColor: 'FFFFFF', dataLabelFontSize: 8, dataLabelFontFace: '+mn-lt',
-    catAxisLabelColor: MUTED, catAxisLabelFontSize: 10, catAxisLabelFontFace: '+mn-lt', valAxisHidden: true, valGridLine: { style: 'none' }, catGridLine: { style: 'none' }, altText: 'Operating and fixed cost by month, last 6 months',
+  frame(s1, 1, 'Executive fleet performance summary', `${period}  vs  ${prevLabel}  ·  ${e.comparable || ''}`);
+  const pick = ['operatingCost', 'totalKm', 'fuelLitres', 'kmpl', 'costPerKm', 'costPerEmployee', 'utilization', 'availability'];
+  const cards1 = pick.map((key) => e.kpis.find((x) => x.key === key)).filter(Boolean);
+  cards1.forEach((x, i) => {
+    const cx = 0.5 + (i % 4) * 3.11; const cy = 1.15 + Math.floor(i / 4) * 2.2; const cw = 2.97; const ch = 2.05;
+    box(s1, cx, cy, cw, ch);
+    s1.addShape(pres.shapes.RECTANGLE, { x: cx + 0.02, y: cy + 0.02, w: cw - 0.04, h: 0.06, fill: { color: x.tone === 'good' ? GOOD : x.tone === 'bad' ? RED : LINE }, line: { color: x.tone === 'good' ? GOOD : x.tone === 'bad' ? RED : LINE, width: 0 } });
+    text(s1, x.label, { x: cx + 0.16, y: cy + 0.14, w: cw - 0.32, h: 0.26, fontSize: 11, bold: true, color: MUTED, fit: 'shrink' });
+    text(s1, U(x.cur, x.unit), { x: cx + 0.16, y: cy + 0.42, w: cw - 0.32, h: 0.5, fontSize: 22, bold: true, fontFace: HEAD, fit: 'shrink' });
+    if (x.cur === null && x.na) text(s1, x.na, { x: cx + 0.16, y: cy + 0.95, w: cw - 0.32, h: 0.5, fontSize: 10, color: MUTED });
+    else {
+      text(s1, `Prev ${U(x.prev, x.unit)}`, { x: cx + 0.16, y: cy + 0.93, w: cw - 0.32, h: 0.24, fontSize: 10.5, color: MUTED });
+      text(s1, [{ text: `${arrowOf(x)} ${diffOf(x, x.unit)}  (${pctOf(x)})`, options: { bold: true, color: toneColor(x.tone) } },
+        ...(x.tone !== 'neutral' && x.diff !== null ? [{ text: `  ${x.tone === 'good' ? 'Favourable' : 'Unfavourable'}`, options: { color: toneColor(x.tone), fontSize: 9 } }] : [])],
+      { x: cx + 0.16, y: cy + 1.18, w: cw - 0.32, h: 0.26, fontSize: 11, fit: 'shrink' });
+    }
+    hint(s1, x.hint, cx + 0.16, cy + 1.5, cw - 0.32, 0.48);
   });
-  const mm = m6.length >= 2 ? chg(m6[m6.length - 1].overall, m6[m6.length - 2].overall) : null;
-  const lastYm = m6.length ? m6[m6.length - 1].month : '';
-  const monthEnd = lastYm ? new Date(Date.UTC(Number(lastYm.slice(0, 4)), Number(lastYm.slice(5, 7)), 0)).toISOString().slice(0, 10) : '';
-  const partial = lastYm && p.to && p.to.startsWith(lastYm) && p.to < monthEnd ? ` (${monName(lastYm)} only up to ${dmy(p.to)})` : '';
-  text(s1, [{ text: `${m6.length ? monName(m6[m6.length - 1].month) : ''} vs ${m6.length >= 2 ? monName(m6[m6.length - 2].month) : ''}: `, options: { fontSize: 10, color: MUTED } }, ...changeRun(mm, { vs: `overall cost${partial}`, size: 10 })],
-    { x: 4.98, y: 5.9, w: 4.4, h: 0.3 });
+  box(s1, 0.5, 5.65, 12.33, 1.35, BAND);
+  text(s1, [{ text: 'Executive summary  ', options: { bold: true, fontFace: HEAD, fontSize: 13 } }, { text: e.summary || '', options: { fontSize: 12 } }], { x: 0.7, y: 5.75, w: 11.9, h: 0.6, fit: 'shrink' });
+  text(s1, [{ text: 'Basis: ', options: { bold: true } }, { text: `${e.basis ? e.basis.text : ''}${e.basis && (e.basis.pending || e.basis.rejected) ? `  Pending ${U(e.basis.pending, 'inr')} · rejected ${U(e.basis.rejected, 'inr')} shown separately.` : ''}  Variance = current − previous; % = variance ÷ previous (N/A when previous is 0).` }],
+    { x: 0.7, y: 6.38, w: 11.9, h: 0.5, fontSize: 9.5, color: MUTED, fit: 'shrink' });
 
-  // Work done: 4 small tiles
-  const tiles = [
-    ['Total KM', num(val(k.totalKm)), changeRun(k.totalKm.change, { lowerIsBetter: false, size: 10 }), 'From trip entries'],
-    ['Trips', num(val(k.trips)), changeRun(k.trips && k.trips.change, { lowerIsBetter: false, size: 10 }), 'Morning + evening'],
-    ['Employees carried', num(val(k.passengers)), changeRun(k.passengers && k.passengers.change, { lowerIsBetter: false, size: 10 }), 'Passengers on trips'],
-    ['Cost per employee', inr(val(k.costPerEmployeeCarried)), changeRun(k.costPerEmployeeCarried && k.costPerEmployeeCarried.change, { size: 10 }), 'Overall cost ÷ passengers'],
-  ];
-  tiles.forEach(([label, v, c, note], i) => {
-    const x = 9.7 + (i % 2) * 1.6; const y = 3.0 + Math.floor(i / 2) * 1.65;
-    box(s1, x, y, 1.53, 1.6);
-    text(s1, label, { x: x + 0.12, y: y + 0.1, w: 1.32, h: 0.25, fontSize: 10, bold: true, color: MUTED });
-    text(s1, v, { x: x + 0.12, y: y + 0.36, w: 1.32, h: 0.4, fontSize: 18, bold: true, fontFace: HEAD });
-    text(s1, c, { x: x + 0.12, y: y + 0.8, w: 1.35, h: 0.4 });
-    hint(s1, note, x + 0.12, y + 1.25, 1.35, 0.3);
-  });
-
-  // What changed – where to improve
-  const ins = insights(k, { money: inrShort, perKm, num });
-  box(s1, 0.5, 6.38, W - 1.0, 0.68, BAND);
-  const top3 = ins.slice(0, 3);
-  text(s1, top3.length ? top3.flatMap((x, i) => [
-    { text: `${x.tone === 'bad' ? '▲' : '✓'} `, options: { color: x.tone === 'bad' ? RED : GOOD, bold: true } },
-    { text: x.text, options: { bold: true } }, { text: ` – ${x.hint}`, options: { color: MUTED, breakLine: i < top3.length - 1 } },
-  ]) : [{ text: 'No big change against the last period.', options: { color: MUTED } }], { x: 0.68, y: 6.42, w: W - 1.36, h: 0.62, fontSize: 10, valign: 'middle' });
-  s1.addNotes(`Overall cost ${inr(val(k.overallCost))} for ${period}. ${ins.map((x) => `${x.text}: ${x.hint}`).join(' ')}`);
-
-  // ======================================================== Slide 2 – performance
+  // ---- Slide 2: financial expense analysis & cost comparison
   const s2 = pres.addSlide();
-  frame(s2, 2, 'Fleet performance – how the vehicles were used', `${period}  ·  month by month and this quarter`);
-  const kmplPct = val(k.kmpl) !== null && val(k.benchmarkKmpl) ? Math.round((val(k.kmpl) / val(k.benchmarkKmpl)) * 1000) / 10 : null;
-  const gauges = [
-    { label: 'Vehicle utilization', v: val(k.dayUtilization), target: 85, note: 'Days run ÷ days available · target 85%', missing: 'Needs trips' },
-    { label: 'Availability', v: val(k.availability), target: 95, note: 'Days not in workshop · target 95%', missing: 'Fill workshop in / out dates' },
-    { label: 'KM per litre vs benchmark', v: kmplPct, target: 100, max: 120, note: `${val(k.kmpl) ?? 'N/A'} vs ${val(k.benchmarkKmpl) ?? '—'} KM/L benchmark`, missing: 'Fill benchmark KM/L' },
-    { label: 'KM vs target', v: val(k.kmUtilization), target: 100, max: 120, note: 'Trip KM ÷ monthly target KM', missing: 'Fill monthly target KM' },
-  ];
-  gauges.forEach((g, i) => {
-    const x = 0.5 + i * 3.11; const y = 1.2; const w = 2.97; const h = 2.1;
-    box(s2, x, y, w, h, 'FFFFFF');
-    text(s2, g.label, { x: x + 0.15, y: y + 0.1, w: w - 0.3, h: 0.25, fontSize: 11, bold: true, color: MUTED });
-    const max = g.max || 100;
-    const has = g.v !== null && g.v !== undefined;
-    const v = has ? Math.max(0, Math.min(max, g.v)) : 0;
-    const color = !has ? TRACK : g.v >= g.target ? GOOD : g.v >= g.target * 0.85 ? ORANGE : RED;
-    s2.addChart(pres.charts.DOUGHNUT, [{ name: g.label, labels: ['Value', 'Rest', 'Hidden'], values: has ? [v, max - v, max] : [0, max, max] }], {
-      x: x + (w - 1.75) / 2, y: y + 0.35, w: 1.75, h: 1.75, holeSize: 64, firstSliceAng: 270, chartColors: [color, TRACK, 'FFFFFF'], dataBorder: { pt: 0.5, color: 'FFFFFF' },
-      showLegend: false, showValue: false, showPercent: false, showLabel: false, showTitle: false, altText: `${g.label} gauge`,
-    });
-    text(s2, has ? pctTxt(g.v) : 'N/A', { x, y: y + 0.98, w, h: 0.3, fontSize: 18, bold: true, fontFace: HEAD, align: 'center', color: has ? INK : MUTED });
-    text(s2, has ? `Target ${g.target}%` : g.missing, { x, y: y + 1.3, w, h: 0.22, fontSize: 10, color: has ? MUTED : RED, align: 'center' });
-    hint(s2, g.note, x + 0.15, y + h - 0.3, w - 0.3, 0.26);
-  });
-
-  // Costliest vehicles – cost per KM
-  const top8 = (r.top10 || []).slice(0, 8);
-  box(s2, 0.5, 3.4, 4.6, 3.0, 'FFFFFF');
-  panelTitle(s2, 'Costliest vehicles – cost per KM', 0.68, 3.5, 4.25);
-  if (top8.length) {
-    s2.addChart(pres.charts.BAR, [{ name: '₹ per KM', labels: top8.map((v) => v.Vehicle_No), values: top8.map((v) => v.costPerKm) }], {
-      x: 0.6, y: 3.82, w: 4.4, h: 2.2, barDir: 'bar', chartColors: [ORANGE], showLegend: false, showValue: true, dataLabelPosition: 'outEnd', dataLabelFormatCode: '₹0.00',
-      dataLabelColor: INK, dataLabelFontSize: 9, dataLabelFontFace: '+mn-lt', catAxisOrientation: 'maxMin', catAxisLabelColor: INK, catAxisLabelFontSize: 9, catAxisLabelFontFace: '+mn-lt',
-      valAxisHidden: true, valGridLine: { style: 'none' }, catGridLine: { style: 'none' }, barGapWidthPct: 60, altText: 'Vehicles with the highest cost per KM',
-    });
-  } else text(s2, 'Not enough KM yet to rank vehicles.', { x: 0.7, y: 4.6, w: 4.2, h: 0.4, fontSize: 12, color: MUTED });
-  hint(s2, `Overall cost ÷ KM, vehicles with ${r.minKmForRank || 100}+ KM – check these bills first`, 0.68, 6.05, 4.3);
-
-  // Month by month (last 6 months) with ▲ / ▼ vs the month before
-  box(s2, 5.25, 3.4, 7.58, 3.0, 'FFFFFF');
-  panelTitle(s2, 'Month by month – last 6 months', 5.43, 3.5, 7.2);
-  const H = (t, al = 'center') => ({ text: t, options: { bold: true, color: INK, fill: { color: BRAND }, align: al, fontSize: 10, fontFace: BODY } });
-  const lastTwo = m6.slice(-2);
-  const rowsDef = [
-    ['Overall cost', (m) => m.overall, inrShort, true],
-    ['Operating cost', (m) => m.operating, inrShort, true],
-    ['Cost per KM', (m) => m.costPerKm, perKm, true],
-    ['Total KM', (m) => m.km, num, false],
-    ['KM per litre', (m) => m.kmpl, (x) => (x === null || x === undefined ? 'N/A' : String(x)), false],
-    ['Utilization', (m) => m.utilization, pctTxt, false],
-  ];
-  const tbl = [[H('Measure', 'left'), ...m6.map((m) => H(monName(m.month))), H(lastTwo.length === 2 ? `${monName(lastTwo[1].month)} vs ${monName(lastTwo[0].month)}` : 'Change')]];
-  for (const [label, f, fmt, lower] of rowsDef) {
-    const c = lastTwo.length === 2 ? chg(f(lastTwo[1]), f(lastTwo[0])) : null;
-    tbl.push([{ text: label, options: { bold: true, align: 'left' } }, ...m6.map((m) => ({ text: fmt(f(m)), options: { align: 'right' } })),
-      { text: changeRun(c, { lowerIsBetter: lower, vs: '', size: 10 }), options: { align: 'right' } }]);
+  frame(s2, 2, 'Expense analysis & cost comparison', `${period}  vs  ${prevLabel}  ·  contribution = expense ÷ operating cost`);
+  const ex = e.expenses || []; const tot = e.expenseTotal || {};
+  const hc = (t, align = 'left') => ({ text: t, options: { bold: true, color: INK, fill: { color: BRAND }, align } });
+  const rowsT = [[hc('Expense'), hc('Current', 'right'), hc('Previous', 'right'), hc('Difference', 'right'), hc('Change %', 'right'), hc('Share %', 'right')]];
+  const maxUp = (e.drivers.up || [])[0]; const maxDown = (e.drivers.down || [])[0]; const largest = e.drivers.largest;
+  for (const x of [...ex, { ...tot, name: 'Total operating cost', total: true }]) {
+    const hl = !x.total && largest && x.name === largest.name;
+    const base = { fill: { color: x.total ? 'FFF3DC' : hl ? 'F6F8F7' : 'FFFFFF' }, bold: !!x.total };
+    rowsT.push([
+      { text: `${x.name}${hl ? '  (largest)' : ''}`, options: { ...base } },
+      { text: U(x.cur, 'inr'), options: { ...base, align: 'right' } },
+      { text: U(x.prev, 'inr'), options: { ...base, align: 'right' } },
+      { text: `${arrowOf(x)} ${diffOf(x, 'inr')}`, options: { ...base, align: 'right', color: toneColor(x.tone), bold: true } },
+      { text: pctOf(x), options: { ...base, align: 'right', color: toneColor(x.tone), bold: true } },
+      { text: x.share === null || x.share === undefined ? '—' : `${trim(Number(x.share).toFixed(1))}%`, options: { ...base, align: 'right' } },
+    ]);
   }
-  s2.addTable(tbl, { x: 5.4, y: 3.85, w: 7.28, colW: [1.38, ...m6.map(() => 0.82), 0.98], fontSize: 10, fontFace: BODY, color: INK, border: { type: 'solid', pt: 0.5, color: LINE }, rowH: 0.29, valign: 'middle', margin: 0.04 });
-  hint(s2, `▲ / ▼ = this month against the month before; red = worse, green = better${partial}`, 5.43, 6.05, 7.2);
+  s2.addTable(rowsT, { x: 0.5, y: 1.2, w: 7.5, colW: [2.05, 1.15, 1.15, 1.2, 0.95, 1.0], fontSize: 11, fontFace: BODY, color: INK, rowH: 0.42, border: { type: 'solid', pt: 0.5, color: LINE }, valign: 'middle', margin: 0.06, autoPage: false });
+  box(s2, 8.2, 1.2, 4.63, 2.75, 'FFFFFF');
+  panelTitle(s2, 'Current vs previous (₹)', 8.35, 1.27, 4.3);
+  s2.addChart(pres.charts.BAR, [
+    { name: 'Previous', labels: ex.map((x) => x.name), values: ex.map((x) => Math.round(x.prev || 0)) },
+    { name: 'Current', labels: ex.map((x) => x.name), values: ex.map((x) => Math.round(x.cur || 0)) },
+  ], { x: 8.25, y: 1.58, w: 4.5, h: 2.3, barDir: 'col', barGrouping: 'clustered', chartColors: [NAVY, ORANGE], showLegend: true, legendPos: 't', legendFontSize: 9, legendFontFace: '+mn-lt',
+    catAxisLabelFontSize: 9, catAxisLabelFontFace: '+mn-lt', catAxisLabelColor: MUTED, valAxisLabelFontSize: 8, valAxisLabelColor: MUTED, valAxisLabelFormatCode: '#,##0', valGridLine: { color: TRACK, size: 0.5 }, catGridLine: { style: 'none' }, altText: 'Expense current vs previous' });
+  box(s2, 8.2, 4.1, 4.63, 2.0, 'FFFFFF');
+  panelTitle(s2, 'Cost contribution (%)', 8.35, 4.17, 4.3);
+  const shares = ex.filter((x) => x.cur > 0).sort((a, b) => b.cur - a.cur);
+  if (shares.length) {
+    s2.addChart(pres.charts.BAR, [{ name: 'Share %', labels: shares.map((x) => x.name), values: shares.map((x) => Math.round((x.share || 0) * 10) / 10) }], {
+      x: 8.25, y: 4.45, w: 4.5, h: 1.6, barDir: 'bar', chartColors: [ORANGE], showValue: true, dataLabelPosition: 'outEnd', dataLabelFontSize: 9, dataLabelFormatCode: '0.0"%"', dataLabelColor: INK,
+      catAxisLabelFontSize: 9, catAxisLabelColor: INK, catAxisOrientation: 'maxMin', valAxisHidden: true, valGridLine: { style: 'none' }, catGridLine: { style: 'none' }, showLegend: false, altText: 'Share of operating cost' });
+  }
+  const insightRuns = [
+    { text: 'Management insight  ', options: { bold: true, fontFace: HEAD, fontSize: 12 } },
+    { text: largest ? `Largest: ${largest.name} ${trim(Number(largest.share || 0).toFixed(1))}% of cost. ` : '', options: {} },
+    { text: maxUp ? `Biggest increase: ${maxUp.name} +${U(maxUp.diff, 'inr')} (${pctOf(maxUp)}). ` : '', options: { color: RED } },
+    { text: maxDown ? `Biggest decrease: ${maxDown.name} -${U(Math.abs(maxDown.diff), 'inr')} (${pctOf(maxDown)}). ` : '', options: { color: GOOD } },
+    { text: (e.drivers.vehicles || [])[0] ? `Top vehicle rise: ${e.drivers.vehicles[0].vehicle} +${U(e.drivers.vehicles[0].diff, 'inr')}${e.drivers.vehicles[0].mainPart ? ` (${e.drivers.vehicles[0].mainPart})` : ''}.` : '', options: {} },
+  ].filter((x) => x.text);
+  box(s2, 0.5, 4.55, 7.5, 1.55, BAND);
+  text(s2, insightRuns, { x: 0.68, y: 4.65, w: 7.15, h: 1.35, fontSize: 11, fit: 'shrink' });
+  hint(s2, 'Fuel = fills + AdBlue · Maintenance = bills + tyres · FASTag = tolls, corrections, fees · Other = approved OT + accidents + other variable', 0.5, 6.25, 12.33, 0.4);
 
-  // Strip: quarter, fuel, maintenance, compliance
-  const qc = p.quarter.current; const qp = p.quarter.previous;
-  const cat = (name) => ((r.categories || []).find((c) => c.name === name) || {}).amount || 0;
-  const strip = [
-    [`${qc.name} vs ${qp.name}`, inrShort(qc.overall), changeRun(chg(qc.overall, qp.overall), { vs: 'overall cost', size: 10 })],
-    ['Fuel', inrShort(cat('Fuel')), [{ text: val(k.excessFuelCost) > 0 ? `Excess vs benchmark ${inrShort(val(k.excessFuelCost))}` : val(k.excessFuelCost) === null || val(k.excessFuelCost) === undefined ? 'Set benchmark KM/L to see excess fuel' : 'Within the mileage benchmark', options: { fontSize: 10, color: val(k.excessFuelCost) > 0 ? RED : MUTED } }]],
-    ['Maintenance', inrShort(cat('Maintenance')), [{ text: `${(p.leaks || []).find((x) => /Repeat/.test(x.leak))?.cases || 0} repeat repairs`, options: { fontSize: 10, color: MUTED } }]],
-    ['Alerts open', `${p.alertCounts.high} high`, [{ text: `${p.alertCounts.medium} medium · ${p.alertCounts.low} low – see Reports › Alerts`, options: { fontSize: 10, color: MUTED } }]],
-  ];
-  strip.forEach(([label, v, c], i) => {
-    const x = 0.5 + i * 3.11;
-    box(s2, x, 6.5, 2.97, 0.58, BAND);
-    text(s2, [{ text: `${label}  `, options: { fontSize: 10, bold: true, color: MUTED } }, { text: v, options: { fontSize: 13, bold: true, fontFace: HEAD } }], { x: x + 0.12, y: 6.53, w: 2.75, h: 0.27 });
-    text(s2, c, { x: x + 0.12, y: 6.8, w: 2.78, h: 0.25 });
-  });
-  s2.addNotes(`Utilization ${pctTxt(val(k.dayUtilization))}, availability ${pctTxt(val(k.availability))}, KM per litre ${val(k.kmpl) ?? 'N/A'} against benchmark ${val(k.benchmarkKmpl) ?? 'not set'}. Costliest vehicle per KM: ${top8[0] ? `${top8[0].Vehicle_No} at ${perKm(top8[0].costPerKm)}` : 'none'}.`);
-
-  // ======================================================== Slide 3 – leakages
+  // ---- Slide 3: cost leakage, operational gaps & C&B recommendations
   const s3 = pres.addSlide();
-  frame(s3, 3, 'Leakages, cost impact & C&B recommendations', `${period}  ·  where money is lost, how much, and what to do`);
-  const leaks = [...(p.deckLeaks || [])].sort((a, b) => (b.amount || 0) - (a.amount || 0));
-  const total = p.deckLeakTotal || 0;
-  box(s3, 0.5, 1.2, 3.55, 5.85);
-  text(s3, 'Estimated leakage', { x: 0.7, y: 1.35, w: 3.2, h: 0.28, fontSize: 12, bold: true, color: MUTED });
-  text(s3, inrShort(total), { x: 0.7, y: 1.65, w: 3.2, h: 0.75, fontSize: 40, bold: true, fontFace: HEAD, color: total > 0 ? RED : GOOD });
-  text(s3, [{ text: 'in this period  ·  ', options: { color: MUTED } }, { text: `≈ ${inrShort(p.deckLeakAnnual)} a year`, options: { bold: true } }, { text: ' if not fixed', options: { color: MUTED } }], { x: 0.7, y: 2.42, w: 3.25, h: 0.3, fontSize: 11 });
-  const byArea = [...leaks.reduce((m, x) => m.set(x.area, (m.get(x.area) || 0) + (x.amount || 0)), new Map())].filter(([, a]) => a > 0).sort((a, b) => b[1] - a[1]);
-  if (byArea.length) {
-    s3.addChart(pres.charts.BAR, [{ name: '₹ leakage', labels: byArea.map((x) => x[0]), values: byArea.map((x) => Math.round(x[1])) }], {
-      x: 0.6, y: 2.85, w: 3.35, h: 2.7, barDir: 'bar', chartColors: [RED], showLegend: false, showValue: true, dataLabelPosition: 'outEnd', dataLabelFormatCode: '₹#,##0',
-      dataLabelColor: INK, dataLabelFontSize: 9, dataLabelFontFace: '+mn-lt', catAxisOrientation: 'maxMin', catAxisLabelColor: INK, catAxisLabelFontSize: 10, catAxisLabelFontFace: '+mn-lt',
-      valAxisHidden: true, valGridLine: { style: 'none' }, catGridLine: { style: 'none' }, barGapWidthPct: 50, altText: 'Estimated leakage by area',
-    });
-  } else text(s3, 'No leakage with a ₹ value found in this period.', { x: 0.7, y: 3.6, w: 3.2, h: 0.5, fontSize: 12, color: MUTED });
-  hint(s3, 'Estimated from benchmarks, 3-month averages, budgets and fixed cost – where to look, not proven loss. Year = period × 365 ÷ days.', 0.7, 5.75, 3.2, 1.2);
+  frame(s3, 3, 'Cost leakage, operational gaps & C&B recommendations', `${period}  ·  ₹ only where OTMS records prove it`);
+  const leaks = e.leaks || []; const show = leaks.slice(0, 8);
+  const lt = [[hc('Operational area'), hc('Identified gap'), hc('Financial impact', 'right'), hc('Evidence / calculation'), hc('C&B team recommendation'), hc('Priority', 'center')]];
+  for (const l of show) {
+    const pc = l.priority === 'High' ? RED : l.priority === 'Medium' ? ORANGE : MUTED;
+    lt.push([
+      { text: l.area, options: { bold: true } }, { text: l.gap },
+      { text: l.impact ? U(l.impact, 'inr') : 'To be validated', options: { align: 'right', bold: !!l.impact, color: l.impact ? INK : MUTED, italic: !l.impact } },
+      { text: l.evidence, options: { color: MUTED } }, { text: l.rec },
+      { text: l.priority, options: { align: 'center', bold: true, color: pc } },
+    ]);
+  }
+  if (!show.length) lt.push([{ text: 'No leakage found in this period from the records available.', options: { colspan: 6, color: MUTED } }]);
+  const fontSz = show.length > 6 ? 10 : 10.5;
+  s3.addTable(lt, { x: 0.5, y: 1.2, w: 12.33, colW: [1.6, 2.9, 1.35, 2.15, 3.43, 0.9], fontSize: fontSz, fontFace: BODY, color: INK, border: { type: 'solid', pt: 0.5, color: LINE }, valign: 'middle', margin: 0.05, autoPage: false });
+  const more = leaks.length - show.length;
+  text(s3, [{ text: `Measured leakage ${U(e.leakTotal || 0, 'inr')}`, options: { bold: true } },
+    { text: `${tot.cur ? ` (${trim(((e.leakTotal || 0) / tot.cur * 100).toFixed(1))}% of operating cost)` : ''}.  "To be validated" = gap seen in records, ₹ not provable yet.${more > 0 ? `  +${more} more in OTMS › Fleet MIS.` : ''}  Priority: High = 1%+ of operating cost.`, options: { color: MUTED } }],
+  { x: 0.5, y: 6.55, w: 12.33, h: 0.45, fontSize: 10, valign: 'bottom' });
+  s3.addNotes(`Leakage ${U(e.leakTotal || 0, 'inr')}. ${show.slice(0, 3).map((l, i) => `${i + 1}. ${l.area}: ${l.gap} – ${l.rec}.`).join(' ')}`);
 
-  const L = (t) => ({ text: t, options: { bold: true, color: INK, fill: { color: BRAND }, fontSize: 10.5, fontFace: BODY } });
-  const show = leaks.slice(0, 8);
-  const lt = [[L('#'), L('Leakage found'), L('Vehicles'), { text: '₹ period', options: { bold: true, fill: { color: BRAND }, align: 'right', fontSize: 10.5 } }, { text: '₹ a year', options: { bold: true, fill: { color: BRAND }, align: 'right', fontSize: 10.5 } }, L('C&B recommendation  ·  owner')]];
-  show.forEach((x, i) => lt.push([
-    { text: String(i + 1), options: { align: 'center', color: MUTED } },
-    { text: [{ text: `${x.area}: `, options: { bold: true, color: ORANGE } }, ...runs(x.leak)] },
-    { text: x.found || '—', options: { fontSize: 9.5, color: MUTED } },
-    { text: x.amount ? inrShort(x.amount) : 'Check bills', options: { align: 'right', bold: Boolean(x.amount), color: x.amount ? RED : MUTED } },
-    { text: x.annual ? inrShort(x.annual) : '—', options: { align: 'right', color: MUTED } },
-    { text: [...runs(x.recommendation), { text: `  ·  ${x.owner}`, options: { color: MUTED, italic: true } }] },
-  ]));
-  if (!show.length) lt.push([{ text: '', options: {} }, { text: 'No leakage signals in this period.', options: { colspan: 5, color: MUTED } }]);
-  else lt.push([{ text: '', options: { fill: { color: 'FFF3DC' } } }, { text: 'Total estimated leakage', options: { bold: true, fill: { color: 'FFF3DC' } } }, { text: `${leaks.length} findings`, options: { fill: { color: 'FFF3DC' }, color: MUTED } },
-    { text: inrShort(total), options: { bold: true, align: 'right', color: RED, fill: { color: 'FFF3DC' } } }, { text: inrShort(p.deckLeakAnnual), options: { bold: true, align: 'right', fill: { color: 'FFF3DC' } } },
-    { text: 'Fix the top 3 first – they carry most of the money', options: { bold: true, fill: { color: 'FFF3DC' } } }]);
-  s3.addTable(lt, { x: 4.2, y: 1.2, w: 8.63, colW: [0.35, 2.55, 1.35, 0.9, 0.9, 2.58], fontSize: 10.5, fontFace: BODY, color: INK, border: { type: 'solid', pt: 0.5, color: LINE }, valign: 'middle', margin: 0.05, autoPage: false });
-  const gaps = (p.gaps || []).filter((g) => g.area === 'Data').map((g) => String(g.gap).replace(/\*\*/g, '').replace(/ filled for only.*/, ''));
-  text(s3, [{ text: 'Data gaps hiding cost: ', options: { bold: true, color: INK } }, { text: gaps.length ? `${gaps.slice(0, 5).join(', ')} – fill these in OTMS and the N/A figures and their leakages appear.` : 'none – every key input is filled.', options: { color: MUTED } }],
-    { x: 4.2, y: 6.6, w: 8.63, h: 0.45, fontSize: 10, valign: 'bottom' });
-  s3.addNotes(`Estimated leakage ${inr(total)} in ${period}, about ${inr(p.deckLeakAnnual)} a year. ${show.slice(0, 3).map((x, i) => `${i + 1}. ${String(x.leak).replace(/\*\*/g, '')}: ${String(x.recommendation).replace(/\*\*/g, '')} (owner ${x.owner}).`).join(' ')}`);
-
+  void p; void kpiCard; void changeRun; void runs; void SERIES; void inrShort; void perKm; void num; void pctTxt; void val; void chg; void monName; void GREEN; void inr; void k;
   return pres;
 }
 

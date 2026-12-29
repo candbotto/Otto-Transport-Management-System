@@ -75,7 +75,7 @@ export function periodScreen(outlet, opts) {
       try { await opts.print.run(state); } catch (err) { toast(err.message, 'bad'); } finally { btn.disabled = false; }
     } }, opts.print.label);
   }
-  const out = h('div', { class: 'tbl-tools report-out' }, h('span', { class: 'grow' }), ...buttons);
+  const out = h('div', { class: 'tbl-tools report-out' }, h('span', { class: 'grow' }), ...buttons.filter((b) => !(opts.noPpt && /^PPT/.test(b.textContent))));
   mount(outlet, h('header', { class: 'filter-bar' }, filterBar(filters, setRange, { years: true })), out, busy,
     title ? h('h2', { class: 'sec-title' }, title) : null, body, how ? howBox(how) : note ? h('p', { class: 'note' }, note) : null);
   return load();

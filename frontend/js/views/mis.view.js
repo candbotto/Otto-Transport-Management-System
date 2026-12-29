@@ -8,6 +8,7 @@ import { periodScreen, table, td, qs } from './reports.view.js';
 import { cbPanel, howBox, pruneTables } from '../core/insight.js';
 import * as CB from '../core/report.insights.js';
 import { experience } from '../core/dates.js';
+import { execSection } from './mis.exec.js';
 import { C, inrShort, inrFull, numShort, gauge, chartCard, lineChart, hBars, groupedColumns, stackedColumns } from '../core/charts.js';
 
 /**
@@ -96,52 +97,22 @@ function salaryNote(r) {
 export async function renderMis(outlet) {
   await periodScreen(outlet, {
     name: 'Fleet MIS',
+    noPpt: true, // 29 Dec 2026: Fleet MIS PowerPoint = the 3-slide executive deck only
     extraFilters: filterSelects(),
-    how: [['Operating', 'fuel + maintenance + tyres + tolls + food + OT (after cap) + accidents (net of claims) + other'],
-      ['Fixed', 'EMI + insurance, tax, permit (yearly ÷ 12) + driver salary and benefits'], ['Overall', 'fixed + operating'], ['Per KM', 'cost ÷ trip KM'],
-      ['KM / L', 'odometer KM between fills ÷ litres'], ['Excess fuel', '(litres − KM ÷ benchmark KM/L) × rate'], ['Idle fixed cost', 'fixed × (85% − days used %)'],
-      'Targets: Reports › Budgets and Masters › Vehicles. N/A = input not filled yet. Click a vehicle for its entries.'],
+    how: [['Variance', 'current − previous'], ['Variance %', 'variance ÷ previous × 100 (N/A when previous is 0)'], ['Contribution %', 'expense ÷ operating cost × 100'],
+      ['Fixed', 'driver salary + EMI + insurance, tax, permit (yearly ÷ 12)'], ['Vehicle KM / L (table)', 'odometer KM between fills ÷ litres'],
+      'Green = favourable, red = unfavourable: lower is better for costs, higher for KMPL, utilization and availability; KM and litres are volumes (no colour).',
+      'Leakage ₹ only where the records prove it; the rest says "To be validated". Click a vehicle for its entries.'],
     draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/mis?${qs(state)}`);
       if (ctx.latest(r.latestDate)) return null;
       fillFilters(outlet, r.options);
-      const k = r.kpis; const t = r.targets;
-
-      const hero = h('div', { class: 'tiles kpi-hero' },
-        kpi('Overall cost', moneyCard(k.overallCost.value), { target: targetLine('Budget', t.overallCost, inrShort), change: delta(k.overallCost, true, inrShort) }),
-        kpi('Operating cost', moneyCard(k.operatingCost.value), { target: targetLine('Budget', t.operatingCost, inrShort), change: delta(k.operatingCost, true, inrShort) }),
-        kpi('Overall cost / KM', or(k.overallCostPerKm.value, perKm), { target: targetLine('Target', t.overallCostPerKm, perKm), change: delta(k.overallCostPerKm, true, perKm) }),
-        kpi('Employee cost / KM', or(k.employeeCostPerKm.value, perKm), { change: delta(k.employeeCostPerKm, true, perKm), sub: `Employee cost ${inrShort(k.employeeCost.value)}` }));
-
-      const kmplPct = k.kmpl.value !== null && k.benchmarkKmpl.value ? (k.kmpl.value / k.benchmarkKmpl.value) * 100 : null;
-      const gauges = h('div', { class: 'gauges' }, [
-        gauge({ label: 'Vehicle utilization', value: k.dayUtilization.value, target: 85, sub: 'Days run ÷ days available' }),
-        gauge({ label: 'KM vs target', value: k.kmUtilization.value, max: Math.max(120, Math.ceil((k.kmUtilization.value || 0) / 10) * 10), target: 100, sub: t.totalKm ? `Target ${numShort(t.totalKm)} KM · vehicles with a target` : 'Set monthly target KM in Masters › Vehicles' }),
-        gauge({ label: 'Availability', value: k.availability.value, target: 95, sub: k.downtimeDays.value === null ? 'Needs workshop in / out dates' : `${formatNumber(k.downtimeDays.value)} days in the workshop` }),
-        gauge({ label: 'KM per litre vs benchmark', value: kmplPct === null ? null : Math.round(kmplPct * 10) / 10, max: 120, target: 100, sub: k.kmpl.value === null ? 'No odometer readings on fuel bills yet' : `${k.kmpl.value} vs ${k.benchmarkKmpl.value ?? '—'} KM/L` }),
-        gauge({ label: 'Dead KM', value: k.deadKmPct.value, max: 50, target: 20, good: 'low', sub: 'Empty KM ÷ total KM' })]
-        .filter((g, i) => [k.dayUtilization.value, k.kmUtilization.value, k.availability.value, kmplPct, k.deadKmPct.value][i] !== null)); // N/A gauges go to "Figures waiting for data"
-
-      const small = h('div', { class: 'tiles' });
-      tiles(small, [
-        ['Total KM', plain(k.totalKm.value), delta(k.totalKm, false)],
-        ['KM per litre', or(k.kmpl.value, plain), delta(k.kmpl, false)],
-        ['Fixed cost', moneyCard(k.fixedCost.value), delta(k.fixedCost, true, inrShort)],
-        ['Excess fuel cost', k.excessFuelCost.value === null ? na() : h('span', { class: k.excessFuelCost.value > 0 ? 'delta bad' : 'delta good', title: inrFull(k.excessFuelCost.value) }, inrShort(k.excessFuelCost.value)), 'vs benchmark KM per litre'],
-        ['Cost per trip', or(k.costPerTrip.value, short), `${formatNumber(k.trips.value)} trips`],
-        ['Cost per employee carried', or(k.costPerEmployeeCarried.value, short), `${formatNumber(k.passengers.value)} passengers`],
-      ]);
 
       const trendChart = chartCard('Cost per KM – month by month', 'up to 12 months with data',
         lineChart({ labels: r.trend.map((m) => monthShort(m.month)), series: [{ name: 'Overall ₹/KM', color: C.s1, values: r.trend.map((m) => m.costPerKm) }, { name: 'Operating ₹/KM', color: C.s3, values: r.trend.map((m) => m.operatingPerKm) }], format: (v) => `₹${formatNumber(Math.round(v * 100) / 100)}` }),
         { legend: [['Overall ₹/KM', C.s1, 'line'], ['Operating ₹/KM', C.s3, 'line']],
           table: table([['Month'], ['KM', 1], ['Operating', 1], ['Fixed', 1], ['Overall', 1], ['₹ / KM', 1], ['KM / L', 1]],
             r.trend.map((m) => h('tr', {}, td(monthName(m.month)), td(plain(m.km), true), td(rs(m.operating), true), td(rs(m.fixed), true), td(h('b', {}, rs(m.overall)), true), td(or(m.costPerKm, perKm), true), td(or(m.kmpl, plain), true)))) });
-      const cats = r.categories.filter((c) => c.amount).sort((a, b) => b.amount - a.amount);
-      const catChart = chartCard('Cost by category', 'operating and fixed',
-        hBars({ rows: cats.map((c) => ({ label: c.name, value: c.amount, color: c.fixed ? C.s3 : C.s1, tip: [h('b', {}, c.name), inrFull(c.amount), `${formatNumber(c.share)}% of overall · ${c.fixed ? 'fixed' : 'operating'}`] })), format: inrShort }),
-        { legend: [['Operating', C.s1], ['Fixed', C.s3]],
-          table: table([['Category'], ['Kind'], ['Amount', 1], ['Share', 1]], r.categories.map((c) => h('tr', {}, td(c.name), td(c.fixed ? 'Fixed' : 'Operating'), td(c.amount ? rs(c.amount) : '—', true), td(c.share === null ? '—' : `${formatNumber(c.share)}%`, true)))) });
       const bud = r.budget.filter((b) => b.budget);
       const budCats = [...new Set(bud.map((b) => b.category))];
       const sumBy = (c, f) => bud.filter((b) => b.category === c).reduce((s, b) => s + (b[f] || 0), 0);
@@ -203,10 +174,10 @@ export async function renderMis(outlet) {
         } catch (err) { toast(err.message, 'bad'); } finally { packBtn.disabled = false; packBtn.textContent = label; }
       });
       return [
-        h('div', { class: 'tbl-tools' }, h('p', { class: 's grow' }, `Compared with ${formatDate(r.previous.from)} – ${formatDate(r.previous.to)}.`, r.scope ? h('span', { class: 'scope-note' }, ` Counted: ${r.scope.label} of ${r.scope.of}.`) : null), packBtn),
+        h('div', { class: 'tbl-tools' }, h('p', { class: 's grow' }, r.scope ? h('span', { class: 'scope-note' }, ` Counted: ${r.scope.label} of ${r.scope.of}.`) : null), packBtn),
         r.filtered ? h('p', { class: 'status filtered-note' }, 'Filtered: costs not linked to a vehicle (driver salaries, food / overtime / expenses without a vehicle) are left out.') : null,
-        cbPanel(CB.mis(r)), hero, salaryNote(r), changes(k), gauges, small, monthTable(r.trend, r.to),
-        h('div', { class: 'chart-grid' }, trendChart, catChart, budgetChart, topChart, kmplChart, dailyChart),
+        ...execSection(r), salaryNote(r), monthTable(r.trend, r.to),
+        h('div', { class: 'chart-grid' }, trendChart, budgetChart, topChart, kmplChart, dailyChart),
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Vehicle-wise cost, mileage and utilization', h('small', {}, ' highest overall cost first · click a vehicle for its entries')), csv),
         vehicles,
         odo.length ? h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Odometer to check', h('small', {}, ` ${formatNumber(odo.length)} fuel fill${odo.length === 1 ? '' : 's'} left out of KM per litre · correct them in Daily Entry › Fuel`)), odoCsv) : null,
