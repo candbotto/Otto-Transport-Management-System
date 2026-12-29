@@ -71,7 +71,7 @@ const GUIDES = {
       who: 'For the Manager – Fleet (1st approver) and the Sr. Manager – Admin (2nd approver).',
       parts: [
         ['Know what is waiting', [
-          'The **bell** (top right) shows a red number when a bill or duty plan waits for you. The Dashboard also has a **Waiting for you** card.',
+          'The **bell** (top right) shows a red number when a bill or duty plan waits for you.',
           'Level 2 is told only after Level 1 approves. The Factory Head is told only after both approve.',
         ]],
         ['Approve a monthly bill or duty plan', [
@@ -95,7 +95,7 @@ const GUIDES = {
       who: 'Manager – Fleet (முதல் அனுமதியாளர்), Sr. Manager – Admin (இரண்டாம் அனுமதியாளர்) ஆகியோருக்கு.',
       parts: [
         ['காத்திருப்பதை அறிய', [
-          'உங்களுக்காக பில் அல்லது டியூட்டி பிளான் காத்திருந்தால் மேலே வலதுபுற **மணி (bell)** சிவப்பு எண்ணைக் காட்டும். Dashboard-இலும் **Waiting for you** கார்டு இருக்கும்.',
+          'உங்களுக்காக பில் அல்லது டியூட்டி பிளான் காத்திருந்தால் மேலே வலதுபுற **மணி (bell)** சிவப்பு எண்ணைக் காட்டும்.',
           'நிலை 1 அனுமதித்த பிறகே நிலை 2-க்குத் தெரிவிக்கப்படும். இருவரும் அனுமதித்த பிறகே Factory Head-க்குத் தெரிவிக்கப்படும்.',
         ]],
         ['மாத பில் / டியூட்டி பிளான் அனுமதிக்க', [
