@@ -214,3 +214,25 @@ test('Approver role: dashboard and approvals only', async () => {
   assert.ok(p.includes('dashboard:read') && p.includes('approvals:approve') && p.includes('overtime:approve'));
   for (const no of ['trips:create', 'trips:read', 'reports:read', 'users:read', 'fuel:update']) assert.equal(hasPermission('APPROVER', no), false, no);
 });
+
+test('ADMIN_GOOGLE_ONLY: Super Admin and Admin sign in with Google only; others keep passwords', async () => {
+  const f = createAuthFixture();
+  const google = async (c) => ({ email: c });
+  const make = (on, g = google) => createAuthService({ db: f.db, config: { ...f.config, auth: { ...f.config.auth, adminGoogleOnly: on } }, clock: f.clock, passwordParams: f.passwordParams, googleVerify: g });
+  await f.addUser({ username: 'test.sa', role: 'SUPER_ADMIN', email: 'test.sa@example.com', password: PW });
+  await f.addUser({ username: 'test.ad', role: 'ADMIN', email: 'test.ad@example.com', password: PW });
+  await f.addUser({ username: 'test.op', role: 'OPERATOR', password: PW });
+  // A password session started before the switch is turned on.
+  const before = await make(false).login({ identifier: 'test.ad', password: PW, meta });
+  const on = make(true);
+  for (const u of ['test.sa', 'test.ad']) await assert.rejects(on.login({ identifier: u, password: PW, meta }), { code: 'FORBIDDEN', message: /sign in with Google/ });
+  // A wrong password still says only "incorrect" – it does not reveal that the account is an admin.
+  await assert.rejects(on.login({ identifier: 'test.sa', password: 'Wrong-pass-999', meta }), { code: 'UNAUTHORIZED' });
+  assert.ok((await on.login({ identifier: 'test.op', password: PW, meta })).accessToken, 'others keep passwords');
+  assert.ok((await on.loginWithGoogle({ credential: 'test.sa@example.com', meta })).accessToken, 'Google works');
+  await assert.rejects(on.refresh({ cookieValue: before.refreshCookie.value, meta }), { message: /sign in with Google/ });
+  assert.ok(f.auditActions().includes('LOGIN_BLOCKED'));
+  // Switch has no effect while Google sign-in is off (no lock-out), and off means passwords work as before.
+  assert.ok((await make(true, null).login({ identifier: 'test.sa', password: PW, meta })).accessToken);
+  assert.ok((await make(false).login({ identifier: 'test.ad', password: PW, meta })).accessToken);
+});

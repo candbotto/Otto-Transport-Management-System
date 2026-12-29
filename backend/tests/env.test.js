@@ -21,7 +21,7 @@ const base = {
 test('valid production config loads and converts \\n in the key', () => {
   const c = loadEnv(base);
   assert.equal(c.port, 10000);
-  assert.deepEqual(c.corsOrigins, ['https://otms-test.example.com']);
+  assert.deepEqual(c.corsOrigins, ['https://otms-test.example.com', 'https://candbotto.github.io', 'https://otms-web.candb-otms.workers.dev']);
   assert.ok(c.sheets.privateKey.includes('\nFAKE-TEST-KEY\n'));
   assert.ok(Object.isFrozen(c));
 });
@@ -98,4 +98,11 @@ test('auth settings: separate auth spreadsheet, Google client ID format, default
   assert.equal(c.auth.accessTtlSeconds, 900);
   assert.equal(c.auth.refreshTtlDays, 7);
   assert.deepEqual(c.auth.googleAllowedDomains, ['example.com', 'test.example.org']);
+});
+
+test('own website addresses always allowed; admin Google-only needs Google sign-in', () => {
+  assert.deepEqual(loadEnv({ ...base, CORS_ORIGINS: 'https://candbotto.github.io' }).corsOrigins, ['https://candbotto.github.io', 'https://otms-web.candb-otms.workers.dev']);
+  assert.equal(loadEnv(base).auth.adminGoogleOnly, false);
+  assert.equal(loadEnv({ ...base, ADMIN_GOOGLE_ONLY: 'yes' }).auth.adminGoogleOnly, false, 'ignored without Google sign-in');
+  assert.equal(loadEnv({ ...base, ADMIN_GOOGLE_ONLY: 'yes', GOOGLE_OAUTH_CLIENT_ID: 'test-123.apps.googleusercontent.com' }).auth.adminGoogleOnly, true);
 });

@@ -105,7 +105,7 @@ jobs:
           files=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
           echo "$files"
           echo "backend=$(echo "$files" | grep -qE '^(backend/|\.github/workflows/(ci|cloudflare)\.yml)' && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "frontend=$(echo "$files" | grep -qE '^(frontend/|\.github/workflows/(ci|pages)\.yml)' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "frontend=$(echo "$files" | grep -qE '^(frontend/|\.github/workflows/(ci|pages|web)\.yml)' && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
   deploy-backend:
     needs: [backend, screens, changes]
@@ -114,8 +114,16 @@ jobs:
     secrets: inherit
 
   deploy-frontend:
+    # GitHub Pages: only while the repository is public (a private repo on the free plan has no Pages).
     needs: [backend, screens, changes]
-    if: needs.changes.outputs.frontend == 'true'
+    if: needs.changes.outputs.frontend == 'true' && github.event.repository.private != true
     permissions:
       contents: write
     uses: ./.github/workflows/pages.yml
+
+  deploy-web:
+    # 30 Dec 2026 (audit priority 4): the same site on Cloudflare – https://otms-web.candb-otms.workers.dev
+    needs: [backend, screens, changes]
+    if: needs.changes.outputs.frontend == 'true'
+    uses: ./.github/workflows/web.yml
+    secrets: inherit

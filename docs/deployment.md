@@ -37,3 +37,25 @@ Settings → Branches → Add rule → branch name `develop`:
 - Require a pull request before merging (0 approvals is fine for a single owner).
 - Require status checks to pass: `backend`, `screens`.
 - Do not allow force pushes; do not allow deletions.
+
+## Website on Cloudflare and admin Google sign-in (30 Dec 2026, audit priority 4)
+
+**Website.** Every change that passes CI on `develop` is published to two places:
+- https://otms-web.candb-otms.workers.dev – Cloudflare (`.github/workflows/web.yml`, Worker `otms-web`, files only,
+  with security headers). This is the address to give staff.
+- https://candbotto.github.io/Otto-Transport-Management-System/ – GitHub Pages, only while the repository is public.
+  Once the repository is made private, CI skips this step by itself.
+
+To make the repository private (owner): GitHub › Settings › General › Danger Zone › Change visibility › Private.
+Do this only after staff use the Cloudflare address. Nothing else needs changing: the deploys use secrets that stay.
+
+**Google sign-in for Super Admin and Admin.** Two Cloudflare variables on the `otms-backend` Worker
+(Cloudflare › Workers & Pages › otms-backend › Settings › Variables and secrets, type Text):
+1. `GOOGLE_OAUTH_CLIENT_ID` – the Client ID of a Google OAuth "Web application" client whose Authorised JavaScript
+   origins are `https://otms-web.candb-otms.workers.dev` and `https://candbotto.github.io`. Not a secret. With this,
+   the sign-in page shows "Sign in with Google" for everyone whose OTMS email matches their Google account.
+2. `ADMIN_GOOGLE_ONLY` = `yes` – only after each Super Admin and Admin has signed in with Google once. From then on
+   their passwords stop working (password sessions end at the next refresh); other roles keep passwords.
+
+Turn on Google 2-Step Verification on those Google accounts. Emergency: delete `ADMIN_GOOGLE_ONLY` (or set `no`) in
+Cloudflare and passwords work again at once. The switch does nothing while Google sign-in is off.

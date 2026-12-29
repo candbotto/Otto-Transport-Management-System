@@ -1,5 +1,7 @@
 'use strict';
 
+const OWN_SITES = Object.freeze(['https://candbotto.github.io', 'https://otms-web.candb-otms.workers.dev']);
+
 const { ConfigError } = require('../utils/errors');
 
 /**
@@ -55,6 +57,9 @@ function loadEnv(source = process.env) {
 
   const corsOrigins = get('CORS_ORIGINS').split(',').map((s) => s.trim().replace(/\/$/, '')).filter(Boolean);
   if (isProd && corsOrigins.length === 0) problems.push('CORS_ORIGINS is required in production');
+  // 30 Dec 2026 (audit priority 4): OTMS's own website addresses are always allowed in production – the GitHub Pages
+  // site (until the repository is made private) and the Cloudflare site that replaces it. Not secrets.
+  if (isProd) for (const own of OWN_SITES) if (!corsOrigins.includes(own)) corsOrigins.push(own);
   for (const origin of corsOrigins) {
     let url;
     try { url = new URL(origin); } catch { problems.push('CORS_ORIGINS contains an invalid URL'); continue; }
@@ -138,6 +143,10 @@ function loadEnv(source = process.env) {
   if (googleClientId && !/^[\w-]+\.apps\.googleusercontent\.com$/.test(googleClientId)) {
     problems.push('GOOGLE_OAUTH_CLIENT_ID must end with .apps.googleusercontent.com');
   }
+  // 30 Dec 2026 (audit priority 4): ADMIN_GOOGLE_ONLY=yes → Super Admin and Admin can sign in only with Google (whose
+  // 2-Step Verification protects the account); their passwords stop working. Off unless set, and only with Google on.
+  // Without Google sign-in it is ignored (never a lock-out, never a server that will not start).
+  const adminGoogleOnly = /^(yes|true|1)$/i.test(get('ADMIN_GOOGLE_ONLY')) && Boolean(googleClientId);
   const googleAllowedDomains = get('GOOGLE_ALLOWED_DOMAINS').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
   if (googleAllowedDomains.some((d) => !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(d))) {
     problems.push('GOOGLE_ALLOWED_DOMAINS must be comma-separated domains like example.com');
@@ -173,8 +182,9 @@ function loadEnv(source = process.env) {
       cookieSameSite: cookieSameSite || null,
       googleClientId: googleClientId || null,
       googleAllowedDomains: Object.freeze(googleAllowedDomains),
+      adminGoogleOnly,
     }),
   });
 }
 
-module.exports = { loadEnv, smsKey, smsConfig };
+module.exports = { loadEnv, smsKey, smsConfig, OWN_SITES };

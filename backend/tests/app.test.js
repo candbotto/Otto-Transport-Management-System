@@ -169,7 +169,7 @@ test('a temporary password blocks everything until changed', { skip }, async () 
 test('auth config tells the login page whether Google sign-in is on', { skip }, async () => {
   await withServer(async ({ call }) => {
     const res = await call('/api/v1/auth/config');
-    assert.deepEqual((await res.json()).data, { googleEnabled: false, googleClientId: null });
+    assert.deepEqual((await res.json()).data, { googleEnabled: false, googleClientId: null, adminGoogleOnly: false });
     const g = await call('/api/v1/auth/google', { method: 'POST', body: { credential: 'x'.repeat(30) } });
     assert.equal(g.status, 400);
     assert.equal((await g.json()).error.code, 'GOOGLE_LOGIN_DISABLED');

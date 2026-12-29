@@ -83,7 +83,8 @@ export function renderLogin(container, { onSignedIn, message } = {}) {
       },
     });
     googleBox.classList.remove('hidden');
-    mount(googleBox, h('div', { class: 'or' }, h('span', {}, 'or')), h('div', { id: 'google-btn' }));
+    mount(googleBox, h('div', { class: 'or' }, h('span', {}, 'or')), h('div', { id: 'google-btn' }),
+      cfg.adminGoogleOnly ? h('p', { class: 'login-help' }, 'Super Admin and Admin: sign in with Google.') : null);
     window.google.accounts.id.renderButton(googleBox.querySelector('#google-btn'), {
       theme: 'outline', size: 'large', text: 'signin_with', shape: 'rectangular', width: 300,
     });
