@@ -8,9 +8,6 @@ name: Publish frontend to Cloudflare
 on:
   workflow_call:
   workflow_dispatch:
-  push: # TEMPORARY (removed before merging): first publish from the review branch, to check the token can do it
-    branches: ['audit/priority-4']
-    paths: ['.github/workflows/web.yml']
 
 permissions:
   contents: read
