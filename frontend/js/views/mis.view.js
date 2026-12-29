@@ -251,6 +251,7 @@ export async function renderAlerts(outlet) {
 export async function renderDrivers(outlet) {
   await periodScreen(outlet, {
     name: 'Driver Scorecard',
+    entryCheck: ['trips', 'cleaning'],
     how: [['Score /100', 'on time 35 + days driven ÷ rostered 30 + cleaning OK 20 + no accident 10 + alcohol check 5'], 'A part with no data is left out and the rest scaled.',
       ['Rostered days', 'working days set in Cleaning amount, else all days but Sundays'], ['Overtime', 'approved, after the daily cap']],
     draw: async (state) => {
@@ -287,6 +288,7 @@ export async function renderDrivers(outlet) {
 export async function renderBudget(outlet) {
   await periodScreen(outlet, {
     name: 'Budget vs Actual',
+    entryCheck: ['fuel', 'maintenance', 'fastag', 'food', 'overtime', 'other'],
     extraFilters: filterSelects(['branch']),
     how: [['Variance', 'actual − budget'], ['Variance %', 'variance ÷ budget'], 'A part month gets the same part of its budget.', ['Suggested budget', 'last 3-month average − 5%']],
     draw: async (state) => {

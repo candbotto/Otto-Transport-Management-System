@@ -1002,3 +1002,17 @@ p.empty, td.empty { text-align: center; color: var(--muted); padding: 66px 12px 
 .top-sub a { display: flex; align-items: center; gap: 9px; }
 .top-sub a svg { width: 16px; height: 16px; flex: none; fill: none; stroke: #2e7d4f; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .top-sub a.on svg { stroke: var(--ink); }
+
+/* 30 Dec 2026 (audit priority 3, accessibility). On screen only – printed pages keep their sizes so they still fit.
+   1) Small grey help text, table headers, labels and notes go from 10.5–11.5px to 12px.
+   2) Orange, red and green words on their light backgrounds are a shade darker so they pass the 4.5:1 reading-contrast
+      rule (orange was 3.3:1, red 3.9:1, green 4.3:1). Backgrounds, borders and the logo colours do not change. */
+@media screen {
+  .nav-section, td .s, .s, .tile .k, .tile .s, .tile .t, .sec-title small, h2 small, th, .pill, .status-red,
+  .field .s, .field-error, .form-grid .field .s, .note, .pager, .prod-chip, .src, .gauge .s, #user-btn .who small,
+  .sheet-tabs .sheet-part, .top-sub-part, .xk-tone, .xk-hint, table.list-cards td::before { font-size: 12px; }
+  .pill.warn, .toast.warn, .status, .status.warn-note, .score.warn, .tile .v.tone-warn, .km-note,
+  table.kv td.tone-warn, table.kv td.num.tone-warn, .combo-list li b { color: #8a5f0a; }
+  .pill.bad { color: #a8342b; }
+  .pill.good { color: #276b43; }
+}

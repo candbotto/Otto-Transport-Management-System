@@ -294,6 +294,8 @@ function createApp({
     const mainTracking = { s: trackingService.summary, v: trackingService.vehicle };
     trackingService.summary = (q) => (needsArchive(q) ? allTracking.summary(q) : mainTracking.s(q));
     trackingService.vehicle = (q) => (needsArchive(q) ? allTracking.vehicle(q) : mainTracking.v(q));
+    const mainStatus = trackingService.entryStatus;
+    trackingService.entryStatus = (q) => (needsArchive(q) ? allTracking.entryStatus(q) : mainStatus(q));
     overtimeService.report = (q) => (needsArchive(q) ? allOvertime.report(q) : main.ot.call(overtimeService, q));
     cleaningService.summary = (month) => (`${month}-01` < keptFrom() ? allCleaning.summary(month) : main.cs.call(cleaningService, month));
     cleaningService.months = () => allCleaning.months();

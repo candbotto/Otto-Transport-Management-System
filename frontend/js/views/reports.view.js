@@ -62,8 +62,10 @@ export function periodScreen(outlet, opts) {
       const out = await draw(state, ctx);
       first = false;
       if (out === null) return;
+      // 30 Dec 2026 (audit priority 3): warn when a module this report uses is not fully entered for the period.
+      const gaps = opts.entryCheck ? await entryGaps(state, opts.entryCheck) : null;
       // 28 Dec 2026: which vehicles the report counts (Masters › Vehicles › Count in Reports).
-      if (mine === seq) { mount(body, ctx.scope ? [scopeNote(ctx.scope), ...[].concat(out)] : out); pruneTables(body); }
+      if (mine === seq) { mount(body, [gaps, ctx.scope ? scopeNote(ctx.scope) : null, ...[].concat(out)]); pruneTables(body); }
     } catch (err) { if (mine === seq) { mount(body, h('div', { class: 'status error' }, err.message)); toast(err.message, 'bad'); } } finally { if (mine === seq) busy.hidden = true; }
   }
   // PDF and one-file download of every table, on every report tab.
@@ -82,6 +84,14 @@ export function periodScreen(outlet, opts) {
     title ? h('h2', { class: 'sec-title' }, title) : null, body, how ? howBox(how) : note ? h('p', { class: 'note' }, note) : null);
   return load();
 }
+/** Yellow note above a report: modules not fully entered for the period (same rule as the Fleet MIS). */
+async function entryGaps(state, modules) {
+  const r = await api.get(`/api/v1/reports/entry-status?${new URLSearchParams({ from: state.from, to: state.to, modules: modules.join(',') })}`).catch(() => null);
+  if (!r || !r.gaps || !r.gaps.length) return null;
+  return h('div', { class: 'xm-gap', role: 'note' }, h('b', {}, 'Not fully entered for this period: '),
+    r.gaps.map((g, i) => [i ? ' · ' : '', h('b', {}, g.label), g.status === 'missing' ? ` – nothing entered (last entry ${formatDate(g.last)})` : ` – entered only up to ${formatDate(g.last)}`]),
+    '. These figures will change when the rest is entered.');
+}
 export const qs = (state, extra = {}) => new URLSearchParams(Object.entries({ ...state, ...extra }).filter(([, v]) => v !== '' && v !== undefined)).toString();
 
 // ---------------------------------------------------------------- Cost summary
@@ -91,6 +101,7 @@ const scopeNote = (sc) => h('p', { class: 'note scope-note', title: 'Change a ve
 export async function renderCosts(outlet) {
   await periodScreen(outlet, {
     name: 'Vehicle Cost Summary',
+    entryCheck: ['fuel', 'maintenance', 'fastag', 'food', 'trips'],
     how: [['Total', 'fuel + maintenance + FASTag + food of the vehicle'], ['Cost / KM', 'total ÷ trip KM'], ['Cost / employee', 'total ÷ passengers'], ['KM / L', 'trip KM ÷ fuel litres'],
       ['Low mileage', 'KM / L below 70% of the same type'], ['Fuel lost', 'fuel ₹ × (1 − KM/L ÷ type KM/L)'], ['Over-fill', 'fill above tank size']],
     draw: async (state, ctx) => {
@@ -134,6 +145,7 @@ export async function renderFuel(outlet) {
   const pretty = (p) => ({ DIESEL: 'Diesel', PETROL: 'Petrol', ADBLUE: 'AdBlue', COOLANT: 'Coolant', OIL: 'Oil', LPG: 'LPG', 'DISTILLED WATER': 'Distilled water' }[p] || p);
   await periodScreen(outlet, {
     name: 'Fuel Report',
+    entryCheck: ['fuel', 'trips'],
     how: [['Fuel', 'diesel + petrol + LPG; AdBlue and others shown apart'], ['Bunk rate', 'amount ÷ litres'], ['Paid above cheapest', '(bunk rate − cheapest rate) × litres'],
       ['Heavy user', 'more than 2× a fair share (100% ÷ vehicles)'], '"Every month" covers all dates; the rest only the period.'],
     extraFilters: [(state, reload) => h('select', { 'aria-label': 'Vehicle type', onchange: (e) => { state.vtype = e.target.value; reload(); } }, h('option', { value: '' }, 'All vehicle types'))],
@@ -184,6 +196,7 @@ export async function renderFuel(outlet) {
 export async function renderMaintenance(outlet) {
   await periodScreen(outlet, {
     name: 'Maintenance Report',
+    entryCheck: ['maintenance'],
     how: [['Labour share', 'labour ÷ bill (norm ≤ 30%)'], ['Heavy vehicle', 'cost above 2× the fleet average'], ['Leakage', 'labour above norm + cost above 2× average'], 'By entry date; bills with no master vehicle are one line.'],
     draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/maintenance?${qs(state)}`);
@@ -214,6 +227,7 @@ export async function renderMaintenance(outlet) {
 export async function renderFastag(outlet) {
   await periodScreen(outlet, {
     name: 'FASTag Report',
+    entryCheck: ['fastag'],
     how: [['FASTag expense', 'tolls + corrections + tag fees'], ['Fees and corrections', 'expense − tolls'], ['Parked in tags', 'recharged − spent'], 'Recharges and tag-to-tag transfers are not costs.'],
     draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/fastag?${qs(state)}`);
@@ -305,6 +319,7 @@ export async function renderFood(outlet) {
 export async function renderOvertime(outlet) {
   await periodScreen(outlet, {
     name: 'Overtime Report',
+    entryCheck: ['overtime'],
     how: [['Payable', 'approved OT after the daily cap'], ['Daily cap', 'rules 1–7 per driver-day ≤ the higher of OT_Slab_Master cap or day salary'], ['Top 3 share', 'OT of the 3 highest drivers ÷ all OT (target ≤ 40%)'],
       'Outstation night OT, tea and food are paid in full; pending entries are not in the payable.'],
     draw: async (state, ctx) => {

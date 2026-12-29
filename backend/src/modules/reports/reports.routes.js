@@ -16,6 +16,7 @@ const MODULES = ['fuel', 'maintenance', 'fastag', 'food'];
  *   GET /drivers?from&to                driver performance scorecard
  *   GET /tyres                          tyre KM run and cost per KM
  *   GET /compliance?days                document expiry and compliance
+ *   GET /entry-status?from&to&modules  modules not fully entered in the period (warning on the cost reports)
  *   GET /entry-tracking?from&to         entries per vehicle and module with the latest approval status
  *   GET /entry-tracking/vehicle?vehicle&from&to   every entry of one vehicle
  */
@@ -40,6 +41,7 @@ function reportsRoutes({ service, mis, tracking }) {
   }
   if (tracking) {
     r.get('/entry-tracking', async (req, res) => { res.json({ data: await tracking.summary(req.query) }); });
+    r.get('/entry-status', async (req, res) => { res.json({ data: await tracking.entryStatus(req.query) }); });
     r.get('/entry-tracking/vehicle', async (req, res) => {
       if (!req.query.vehicle) throw new ValidationError('vehicle is required');
       res.json({ data: await tracking.vehicle(req.query) });
