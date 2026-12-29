@@ -75,6 +75,17 @@ test('dashboard: no costs; today, month, alcohol failures and expiry alerts', as
   assert.deepEqual(d.alerts.map((x) => `${x.what}:${x.days}`), ['FC:8', 'Insurance:-21']); // due soon first, then expired
 });
 
+test('dashboard: Day and Period filters; expiry alerts stay against the real today', async () => {
+  const { dash } = setup();
+  const d = await dash.summary({ day: '2026-12-10', from: '2026-12-01', to: '2026-12-15' });
+  assert.deepEqual([d.today, d.now, d.period.from, d.period.to], ['2026-12-10', '2026-12-22', '2026-12-01', '2026-12-15']);
+  assert.deepEqual([d.todayStats.trips, d.todayStats.morning, d.todayStats.evening, d.todayStats.vehiclesWithTrip], [2, 1, 1, 2]);
+  assert.deepEqual([d.month.trips, d.month.cleaningChecks, d.month.alcoholFails], [2, 0, 0]); // 22 Dec trip and 21 Dec check fall outside
+  assert.deepEqual(d.alerts.map((x) => `${x.what}:${x.days}`), ['FC:8', 'Insurance:-21']);
+  const bad = await dash.summary({ day: '2027-05-01', from: 'x', to: '2030-01-01' }); // future / bad dates fall back
+  assert.deepEqual([bad.today, bad.period.from, bad.period.to], ['2026-12-22', '2026-12-01', '2026-12-22']);
+});
+
 test('reports: only Super Admin and Admin get cost totals', () => {
   const out = { data: [1], page: 1, pageSize: 15, pages: 1, total: 1, latestDate: '2026-12-01', summary: { amount: 99, products: ['DIESEL'] }, byVehicle: [{ amount: 99 }] };
   assert.deepEqual(entriesOnly({ user: { role: 'OPERATOR' } }, out), { data: [1], page: 1, pageSize: 15, pages: 1, total: 1, latestDate: '2026-12-01', summary: { products: ['DIESEL'] } });

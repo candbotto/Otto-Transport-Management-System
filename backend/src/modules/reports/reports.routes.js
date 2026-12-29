@@ -46,7 +46,7 @@ function reportsRoutes({ service, mis }) {
 /** /api/v1/dashboard – operational figures for everyone with dashboard:read (no costs). */
 function dashboardRoutes({ service }) {
   const r = express.Router();
-  r.get('/', authorize('dashboard:read'), async (req, res) => { res.json({ data: await service.summary() }); });
+  r.get('/', authorize('dashboard:read'), async (req, res) => { res.json({ data: await service.summary(req.query) }); });
   return r;
 }
 

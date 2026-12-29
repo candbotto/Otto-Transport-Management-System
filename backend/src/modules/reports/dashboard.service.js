@@ -15,11 +15,20 @@ const DOCS = [['Insurance_Expiry', 'Insurance'], ['FC_Expiry', 'FC'], ['Permit_E
 
 function createDashboardService({ db, services, clock = () => new Date() }) {
   return {
-    async summary() {
-      const today = toIstDate(clock());
-      const month = today.slice(0, 7);
+    // 29 Dec 2026: date filters. day = the date for the "Today" tiles (default today);
+    // from / to = the period for the month tiles and alcohol failures (default this month up to today).
+    async summary(query = {}) {
+      const now = toIstDate(clock());
+      const iso = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? String(x) : null);
+      const today = iso(query.day) && iso(query.day) <= now ? iso(query.day) : now;
+      let pFrom = iso(query.from) || `${now.slice(0, 7)}-01`;
+      let pTo = iso(query.to) || now;
+      if (pTo > now) pTo = now;
+      if (pFrom > pTo) [pFrom, pTo] = [pTo, pFrom];
+      const month = pFrom.slice(0, 7);
+      const inPeriod = (d) => !!d && d >= pFrom && d <= pTo;
       const [vehicles, drivers, cleaning] = await Promise.all(['vehicles', 'drivers', 'cleaning'].map((e) => db.repo(e).findAll()));
-      const trips = await services.trips.list({ from: `${month}-01`, to: today, page: 1, pageSize: 1, export: '1' }).catch(() => null);
+      const trips = await services.trips.list({ from: pFrom, to: pTo, page: 1, pageSize: 1, export: '1' }).catch(() => null);
       const tripsToday = await services.trips.list({ from: today, to: today, page: 1, pageSize: 5000, export: '1' }).catch(() => null);
       const active = vehicles.filter((v) => String(v.Status || 'Active') !== 'Inactive');
 
@@ -39,7 +48,7 @@ function createDashboardService({ db, services, clock = () => new Date() }) {
       const s = trips ? trips.summary : null;
       const timed = s ? s.onTime + s.late : 0;
 
-      const monthChecks = cleaning.filter((c) => String(anyDate(c.Cleaning_Date) || '').startsWith(month));
+      const monthChecks = cleaning.filter((c) => inPeriod(anyDate(c.Cleaning_Date)));
       const isOk = (v) => String(v || '').trim().toUpperCase() === 'OK';
       const alcoholFails = monthChecks.filter((c) => !isOk(c.Alcohol_Check));
       const failByDriver = new Map();
@@ -53,7 +62,7 @@ function createDashboardService({ db, services, clock = () => new Date() }) {
       }
 
       const alerts = [];
-      const daysTo = (d) => Math.round((Date.parse(`${d}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY);
+      const daysTo = (d) => Math.round((Date.parse(`${d}T00:00:00Z`) - Date.parse(`${now}T00:00:00Z`)) / DAY);
       for (const v of active) {
         for (const [col, label] of DOCS) {
           const d = anyDate(v[col]);
@@ -74,6 +83,8 @@ function createDashboardService({ db, services, clock = () => new Date() }) {
 
       return {
         today,
+        now,
+        period: { from: pFrom, to: pTo },
         todayStats: {
           activeVehicles: active.length,
           trips: todayRows.length,

@@ -1,7 +1,7 @@
-import { h, mount, formatDate, formatNumber } from '../core/dom.js';
+import { h, mount, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
-import { tiles, toast } from './expense.parts.js';
+import { tiles, toast, filterBar, monthStart } from './expense.parts.js';
 
 /**
  * Dashboard – what needs attention today, for everyone. No cost figures here (those are in Reports).
@@ -34,23 +34,53 @@ function syncLine(sync) {
   return h('p', { class: 'note sync-line' }, text, ' ', btn);
 }
 
+// 29 Dec 2026: date filters – Day (for the "today" tiles) and Period (for the period tiles). Kept while the page is open.
+const pick = { day: '', from: '', to: '' };
+
 export async function render(outlet) {
   const user = auth.user;
+  const today = todayIst();
+  const day = pick.day || today;
+  const from = pick.from === null ? '' : (pick.from || monthStart());
+  const to = pick.to === null ? '' : (pick.to || today);
+  const q = new URLSearchParams({ day, from: from || '2000-01-01', to: to || today }).toString();
   const entryApprover = auth.can('approvals:approve') && user.role !== 'APPROVER';
   const [d, sync, bills, entryCounts] = await Promise.all([
-    api.get('/api/v1/dashboard'), api.get('/api/v1/documents/sync').catch(() => null),
+    api.get(`/api/v1/dashboard?${q}`), api.get('/api/v1/documents/sync').catch(() => null),
     auth.can('bills:read') ? api.get('/api/v1/bills?view=all', { full: true }).catch(() => null) : null,
     entryApprover ? api.get('/api/v1/approvals/count').catch(() => null) : null,
   ]);
   const t = d.todayStats;
   const m = d.month;
-  const monthLabel = new Date(`${m.month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const p = d.period || { from: `${m.month}-01`, to: d.today };
+  const [py, pm] = p.from.split('-').map(Number);
+  const wholeMonth = p.from.endsWith('-01') && (p.to === new Date(Date.UTC(py, pm, 0)).toISOString().slice(0, 10) || (p.to === today && p.from.slice(0, 7) === today.slice(0, 7)));
+  const monthLabel = !from ? 'All dates'
+    : wholeMonth ? new Date(`${p.from}T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+      : `${formatDate(p.from)} – ${formatDate(p.to)}`;
+  const isToday = d.today === today;
+  const dayWord = isToday ? 'today' : `on ${formatDate(d.today)}`;
+
+  const again = () => render(outlet);
+  const dayIn = h('input', { type: 'date', value: day, max: today, 'aria-label': 'Day',
+    onchange: (e) => { pick.day = e.target.value && e.target.value !== today ? e.target.value : ''; again(); } });
+  const fromIn = h('input', { type: 'date', id: 'f-from', value: from, max: today, 'aria-label': 'From date', onchange: (e) => { pick.from = e.target.value || null; again(); } });
+  const toIn = h('input', { type: 'date', id: 'f-to', value: to, max: today, 'aria-label': 'To date', onchange: (e) => { pick.to = e.target.value || null; again(); } });
+  const filters = h('div', { class: 'filters' },
+    h('label', {}, h('b', {}, 'From '), fromIn), h('label', {}, h('b', {}, 'To '), toIn),
+    h('label', { class: 'f-day' }, h('b', {}, 'Day '), dayIn),
+    pick.day || pick.from || pick.to ? h('button', { class: 'btn small', type: 'button', onclick: () => { pick.day = ''; pick.from = ''; pick.to = ''; again(); } }, 'Today') : null);
+  const bar = h('header', { class: 'filter-bar' }, filterBar(filters, (a, b) => {
+    pick.from = a === monthStart() ? '' : (a || null);
+    pick.to = b === today ? '' : (b || null);
+    again();
+  }));
 
   const todayTiles = h('div', { class: 'tiles' });
   tiles(todayTiles, [
-    ['Trips entered today', formatNumber(t.trips), `${formatNumber(t.morning)} morning · ${formatNumber(t.evening)} evening`],
-    ['Vehicles with a trip today', `${formatNumber(t.vehiclesWithTrip)} / ${formatNumber(t.activeVehicles)}`, t.activeVehicles - t.vehiclesWithTrip > 0 ? `${formatNumber(t.activeVehicles - t.vehiclesWithTrip)} not entered yet` : 'All entered'],
-    ['Cleaning checks today', formatNumber(t.cleaningChecks)],
+    [`Trips entered ${dayWord}`, formatNumber(t.trips), `${formatNumber(t.morning)} morning · ${formatNumber(t.evening)} evening`],
+    [`Vehicles with a trip ${dayWord}`, `${formatNumber(t.vehiclesWithTrip)} / ${formatNumber(t.activeVehicles)}`, t.activeVehicles - t.vehiclesWithTrip > 0 ? `${formatNumber(t.activeVehicles - t.vehiclesWithTrip)} not entered yet` : 'All entered'],
+    [`Cleaning checks ${dayWord}`, formatNumber(t.cleaningChecks)],
     ['Alerts', formatNumber(d.alerts.length), 'Documents / licences expired or due in 30 days'],
   ]);
   const monthTiles = h('div', { class: 'tiles' });
@@ -70,10 +100,10 @@ export async function render(outlet) {
   if (entryCounts && entryCounts.maintenance) todo.push(h('li', {}, h('b', {}, `${entryCounts.maintenance} maintenance job card${entryCounts.maintenance === 1 ? '' : 's'}`), ' to approve ', h('a', { href: '#/approvals/maintenance' }, 'Open')));
   const sentBack = bills && auth.can('bills:create') ? bills.data.filter((b) => b.stage === 'Rejected') : [];
   if (sentBack.length) todo.push(h('li', {}, h('span', { class: 'pill bad' }, 'Sent back'), ' ', sentBack.slice(0, 6).map((b) => `${b.label} ${monthName(b.month)}${b.rejected ? ` (${b.rejected.reason})` : ''}`).join('; '), ' – fix and send again ', h('a', { href: '#/bills/status' }, 'Open')));
-  const lastMonth = (() => { const [y, m] = d.today.split('-').map(Number); return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7); })();
-  const unsent = bills && auth.can('bills:create') && Number(d.today.slice(8, 10)) >= 3 ? bills.data.filter((b) => b.month === lastMonth && b.stage === 'None' && b.entries) : [];
+  const lastMonth = (() => { const [y, m] = today.split('-').map(Number); return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7); })();
+  const unsent = bills && auth.can('bills:create') && Number(today.slice(8, 10)) >= 3 ? bills.data.filter((b) => b.month === lastMonth && b.stage === 'None' && b.entries) : [];
   if (unsent.length) todo.push(h('li', {}, h('b', {}, `${monthName(lastMonth)} bills not sent yet: `), unsent.map((b) => b.label).join(', '), ' ', h('a', { href: '#/bills/status' }, 'Send')));
-  if (auth.can('trips:create') && t.missingToday && t.missingToday.length) todo.push(h('li', {}, h('b', {}, `${t.missingToday.length} vehicle${t.missingToday.length === 1 ? '' : 's'} with no trip entered today `), h('span', { class: 's' }, '(ran in the last 7 days): '), t.missingToday.slice(0, 20).join(', '), t.missingToday.length > 20 ? ' …' : ''));
+  if (auth.can('trips:create') && t.missingToday && t.missingToday.length) todo.push(h('li', {}, h('b', {}, `${t.missingToday.length} vehicle${t.missingToday.length === 1 ? '' : 's'} with no trip entered ${dayWord} `), h('span', { class: 's' }, '(ran in the last 7 days): '), t.missingToday.slice(0, 20).join(', '), t.missingToday.length > 20 ? ' …' : ''));
   const todoCard = todo.length ? h('div', { class: 'card todo-card' }, h('h2', {}, 'Waiting for you'), h('ul', { class: 'todo-list' }, todo)) : null;
 
   const quick = [
@@ -102,10 +132,11 @@ export async function render(outlet) {
   const alcohol = h('div', { class: 'card' }, h('h2', {}, 'Alcohol check failures', h('small', {}, ` ${monthLabel}`)),
     d.alcohol.length ? h('div', { class: 'tbl-wrap scroll' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Driver', 'Vehicle', 'Failures', 'Last'].map((x, i) => h('th', { class: i === 2 ? 'num' : null }, x)))),
-      h('tbody', {}, d.alcohol.map((x) => h('tr', {}, h('td', {}, h('b', {}, x.Driver_Name)), h('td', {}, x.Vehicle_No || ''), h('td', { class: 'num' }, h('span', { class: 'status-red' }, formatNumber(x.count))), h('td', { class: 'nowrap' }, formatDate(x.last))))))) : h('p', { class: 'empty' }, 'No failures this month.'));
+      h('tbody', {}, d.alcohol.map((x) => h('tr', {}, h('td', {}, h('b', {}, x.Driver_Name)), h('td', {}, x.Vehicle_No || ''), h('td', { class: 'num' }, h('span', { class: 'status-red' }, formatNumber(x.count))), h('td', { class: 'nowrap' }, formatDate(x.last))))))) : h('p', { class: 'empty' }, `No failures in ${monthLabel === 'All dates' ? 'any period' : monthLabel}.`));
 
   mount(outlet,
-    h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, `Today · ${formatDate(d.today)}`, h('small', {}, ` Welcome, ${user.displayName}`)), quick),
+    h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, `${isToday ? 'Today' : 'Day'} · ${formatDate(d.today)}`, h('small', {}, ` Welcome, ${user.displayName}`)), quick),
+    bar,
     todoCard,
     todayTiles,
     h('h2', { class: 'sec-title' }, monthLabel),
