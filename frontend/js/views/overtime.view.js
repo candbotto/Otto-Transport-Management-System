@@ -109,9 +109,11 @@ export async function render(outlet) {
   const busy = h('div', { class: 'progress', hidden: true }, h('i'));
   const qs = (extra = {}) => new URLSearchParams(Object.entries({ ...state, ...extra }).filter(([, v]) => v !== '' && v !== undefined)).toString();
 
+  // Kept before filterBar() moves the date boxes; the screen may not be on the page yet when the first load jumps to the latest month.
+  const fromBox = filters.querySelector('#f-from'); const toBox = filters.querySelector('#f-to');
   function setRange(from, to) {
     state.from = from; state.to = to; state.page = 1;
-    document.getElementById('f-from').value = from; document.getElementById('f-to').value = to;
+    fromBox.value = from; toBox.value = to;
     load();
   }
   let first = true;
