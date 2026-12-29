@@ -24,7 +24,10 @@ export function searchable(select, { placeholder = 'Type to search…', minOptio
   select.classList.add('ss-hidden');
   select.tabIndex = -1;
   // A <label for="select-id"> now points at the visible box.
-  if (select.id) document.querySelectorAll(`label[for="${select.id}"]`).forEach((l) => l.setAttribute('for', id));
+  let labelled = false;
+  if (select.id) document.querySelectorAll(`label[for="${select.id}"]`).forEach((l) => { l.setAttribute('for', id); labelled = true; });
+  // 30 Dec 2026 (accessibility): a box with no label (filter bars) is named for screen readers.
+  if (!labelled && !select.closest('label')) input.setAttribute('aria-label', select.getAttribute('aria-label') || select.title || placeholder);
 
   let shown = []; let active = -1;
   const opts = () => [...select.options];

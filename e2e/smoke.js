@@ -41,8 +41,22 @@ async function visit(page, errors, who, route) {
   const ms = Date.now() - t0;
   const state = await page.evaluate(() => {
     const err = [...document.querySelectorAll('main .status.error, main [role=alert].error')].filter((x) => x.offsetParent && x.textContent.trim()).map((x) => x.textContent.trim().slice(0, 120));
-    return { err, sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth, title: document.getElementById('page-title').textContent };
+    // 30 Dec 2026 (audit priority 3): basic accessibility – every visible box has a label or name, every button and
+    // link has a name, every image has alt text, the page states its language.
+    const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length) && getComputedStyle(e).visibility !== 'hidden';
+    const named = (e) => (e.getAttribute('aria-label') || e.getAttribute('title') || (e.getAttribute('aria-labelledby') && (document.getElementById(e.getAttribute('aria-labelledby')) || {}).textContent) || '').trim();
+    const a11y = [];
+    for (const e of document.querySelectorAll('input:not([type=hidden]), select, textarea')) {
+      if (vis(e) && !((e.id && document.querySelector(`label[for="${CSS.escape(e.id)}"]`)) || e.closest('label') || named(e))) a11y.push(`box without a label (${e.placeholder || e.name || e.className || e.tagName})`);
+    }
+    for (const e of document.querySelectorAll('button, a[href], [role=button], [role=tab]')) {
+      if (vis(e) && !e.textContent.trim() && !named(e)) a11y.push(`button without a name (${e.outerHTML.slice(0, 60)})`);
+    }
+    for (const e of document.querySelectorAll('img:not([alt])')) a11y.push(`image without alt (${e.src.split('/').pop()})`);
+    if (!document.documentElement.lang) a11y.push('page has no language');
+    return { err, a11y: [...new Set(a11y)], sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth, title: document.getElementById('page-title').textContent };
   });
+  if (state.a11y.length) fail(who, route, `accessibility: ${state.a11y.slice(0, 5).join(' | ')}`);
   if (errors.length > before) fail(who, route, `script error: ${errors.slice(before).join(' | ')}`);
   if (state.err.length) fail(who, route, `error shown: ${state.err.join(' | ')}`);
   if (state.sideways > 2) fail(who, route, `page scrolls sideways by ${state.sideways}px`);

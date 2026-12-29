@@ -71,3 +71,18 @@ test('entry tracking: entries up to Nov 2026 with no monthly bill count as appro
   const tracking = require('../src/modules/reports/tracking.service');
   assert.equal(tracking.BILLS_FROM, '2026-12');
 });
+
+// 30 Dec 2026 (audit priority 3): cost reports warn when a module is not fully entered.
+test('entry status: missing and partly entered modules for a period', async () => {
+  const svc = setup();
+  const dec = await svc.entryStatus({ from: '2026-12-01', to: '2026-12-31' });
+  const by = Object.fromEntries(dec.gaps.map((g) => [g.module, g]));
+  assert.deepEqual([by.trips.status, by.trips.last], ['partial', '2026-12-02']); // last trip 2 Dec, today 29 Dec
+  assert.deepEqual([by.fuel.status, by.fuel.last], ['missing', '2026-11-11']);
+  assert.equal(by.maintenance.status, 'missing');
+  assert.equal(by.fastag, undefined); // never used → nothing to say
+  const only = await svc.entryStatus({ from: '2026-12-01', to: '2026-12-31', modules: 'fuel' });
+  assert.deepEqual(only.gaps.map((g) => g.module), ['fuel']);
+  const early = await svc.entryStatus({ from: '2026-11-01', to: '2026-11-14' });
+  assert.equal(early.gaps.find((g) => g.module === 'maintenance'), undefined); // last bill 14 Nov = end of period
+});

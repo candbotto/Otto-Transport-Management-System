@@ -170,7 +170,37 @@ function createTrackingService({ db, clock = () => new Date() }) {
     return out;
   }
 
-  return { summary, vehicle, amounts };
+  /**
+   * 30 Dec 2026 (audit priority 3): is each module fully entered for the period? Same rule as the Fleet MIS:
+   *   missing – nothing dated in the period, but entries before it (so the module is in use);
+   *   partial – the last entry in the period is more than 7 days before the period's end (or before today, when the
+   *             period runs to today or later).
+   * A module never used gives nothing. Reports show a warning instead of treating the gap as ₹0.
+   */
+  async function entryStatus(query = {}) {
+    const { from, to } = period(query);
+    const today = toIstDate(clock());
+    const end = to < today ? to : today;
+    const want = String(query.modules || '').split(',').map((x) => x.trim()).filter(Boolean);
+    const list = MODULES.filter((m) => !want.length || want.includes(m.key));
+    const addD = (d, n) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+    const out = [];
+    for (const m of list) {
+      const dates = (await rowsOf(m.repo)).map((r) => anyDate(r[m.date])).filter(Boolean); // eslint-disable-line no-await-in-loop
+      if (!dates.length) continue;
+      const inside = dates.filter((d) => d >= from && d <= to);
+      const lastAll = dates.filter((d) => d <= to).reduce((a, d) => (d > a ? d : a), '');
+      if (!inside.length) {
+        if (lastAll) out.push({ module: m.key, label: m.label, status: 'missing', last: lastAll });
+        continue;
+      }
+      const last = inside.reduce((a, d) => (d > a ? d : a), '');
+      if (last < addD(end, -7)) out.push({ module: m.key, label: m.label, status: 'partial', last });
+    }
+    return { from, to, gaps: out };
+  }
+
+  return { summary, vehicle, amounts, entryStatus };
 }
 
 module.exports = { createTrackingService, MODULES, BILLS_FROM };
