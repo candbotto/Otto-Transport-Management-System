@@ -91,7 +91,8 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
     if (body.mode !== undefined) {
       const m = String(body.mode).toLowerCase() === 'live' ? 'live' : 'test';
       if (m === 'live' && cur.mode !== 'live' && user.role !== 'SUPER_ADMIN') throw new ForbiddenError('Only the Super Admin can switch SMS to live.');
-      if (m === 'live' && !client.configured) throw new ValidationError(`Add the ${secretName} secret on the server before going live.`);
+      // 29 Dec 2026: no gateway key needed – live means the Google Messages button holds the real keypad numbers
+      // (and, if a gateway is ever connected again, that it sends to the employees).
       want[SETTING_KEYS.mode] = m;
     }
     if (body.testTo !== undefined) {

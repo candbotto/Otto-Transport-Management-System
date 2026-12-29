@@ -319,3 +319,10 @@ test('keypad users from my phone: no gateway SMS, Messages link numbers (test mo
   assert.match(ev.Notes, /Keypad SMS from phone: 2 user\(s\) – sent \d\d:\d\d/);
   assert.match(ev.Notes, /WhatsApp channel: 1 Android user\(s\) – to post/);
 });
+
+test('sms: live mode can be switched on without a gateway key (Google Messages from the phone)', async () => {
+  const { service } = setup({ noKey: true, settings: { smsTestTo: '9000000001' } });
+  const st = await service.saveSettings({ mode: 'live' }, { id: 'USR-1', role: 'SUPER_ADMIN' });
+  assert.equal(st.mode, 'live');
+  assert.equal(st.configured, false);
+});

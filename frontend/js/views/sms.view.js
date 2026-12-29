@@ -352,7 +352,7 @@ export async function renderSmsSetup(outlet) {
     const execIn = h('textarea', { rows: 2, placeholder: 'Name:mobile; Name:mobile' }, st.executives.map((x) => `${x.name}:${x.phone.replace(/\s/g, '')}`).join('; '));
     const channelIn = h('input', { type: 'url', value: st.channelLink || '', placeholder: 'https://whatsapp.com/channel/…' });
     const save = async () => {
-      if (modeSel.value === 'live' && st.mode !== 'live' && !await confirmDialog('Switch SMS to live?', 'From now on breakdown messages go to the employees’ mobiles from the gateway phone.', 'Go live')) return;
+      if (modeSel.value === 'live' && st.mode !== 'live' && !await confirmDialog('Switch SMS to live?', 'From now on the Google Messages button opens with the real keypad numbers of the route (not only the test number). You still press send on your phone.', 'Go live')) return;
       try { await api.put('/api/v1/sms/settings', { mode: modeSel.value, testTo: testIn.value.trim(), dailyLimit: Number(limitIn.value), executives: execIn.value, channelLink: channelIn.value.trim() }); toast('SMS settings saved'); drawStatus(); } catch (err) { toast(err.message, 'bad'); }
     };
     mount(settingsBox, h('div', { class: 'card' },
