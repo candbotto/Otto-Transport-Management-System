@@ -97,7 +97,8 @@ function salaryNote(r) {
 export async function renderMis(outlet) {
   await periodScreen(outlet, {
     name: 'Fleet MIS',
-    noPpt: true, // 29 Dec 2026: Fleet MIS PowerPoint = the 3-slide executive deck only
+    noPpt: true,
+    startLastMonth: true, // 29 Dec 2026: Fleet MIS PowerPoint = the 3-slide executive deck only
     extraFilters: filterSelects(),
     how: [['Variance', 'current − previous'], ['Variance %', 'variance ÷ previous × 100 (N/A when previous is 0)'], ['Contribution %', 'expense ÷ operating cost × 100'],
       ['Fixed', 'driver salary + EMI + insurance, tax, permit (yearly ÷ 12)'], ['Vehicle KM / L (table)', 'odometer KM between fills ÷ litres'],

@@ -26,6 +26,8 @@ export const td = (v, isNum) => h('td', { class: isNum ? 'num' : null }, v);
 export function periodScreen(outlet, opts) {
   const { name = 'Report', title, note, how, draw, extraFilters = [] } = opts;
   const state = { from: monthStart(), to: todayIst() };
+  // 29 Dec 2026: Fleet MIS opens on the last full month – the current month is usually not fully entered yet.
+  if (opts.startLastMonth) { const [y, m] = todayIst().split('-').map(Number); [state.from, state.to] = monthRange(new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10)); }
   const link = linkParams(); // Ask OTMS: open on the dates (and vehicle) in the link
   if (link.from) { state.from = link.from; state.to = link.to > todayIst() ? todayIst() : link.to; }
   if (link.vehicle) state.openVehicle = link.vehicle;

@@ -31,14 +31,14 @@ function kpiCard(x) {
   return h('div', { class: `xk ${x.tone}` },
     h('div', { class: 'xk-k' }, x.label),
     h('div', { class: 'xk-v' }, fmt(x.cur, x.unit)),
-    x.cur === null && x.na ? h('div', { class: 'xk-na' }, x.na) : h('div', { class: 'xk-cmp' },
+    x.gap ? h('div', { class: 'xk-na' }, 'Not comparable – some expenses not fully entered for this period') : x.cur === null && x.na ? h('div', { class: 'xk-na' }, x.na) : h('div', { class: 'xk-cmp' },
       h('span', {}, `Prev ${fmt(x.prev, x.unit)}`),
       h('span', { class: 'xk-chg' }, `${arrow(x)} ${diffTxt(x, x.unit)} (${pctTxt(x)})`),
       x.tone !== 'neutral' && x.diff !== null ? h('span', { class: 'xk-tone' }, toneWord[x.tone]) : null),
     h('div', { class: 'xk-hint' }, x.hint));
 }
 
-const tbl = (head, rows, foot) => h('div', { class: 'tbl-wrap scroll' }, h('table', {},
+const tbl = (head, rows, foot) => h('div', { class: 'tbl-wrap scroll' }, h('table', { 'data-keep': '' }, // every column always shown
   h('thead', {}, h('tr', {}, head.map(([t, num]) => h('th', { class: num ? 'num' : null }, t)))), h('tbody', {}, rows, foot || null)));
 const td = (v, num, cls) => h('td', { class: [num ? 'num' : '', cls || ''].join(' ').trim() || null }, v);
 const toneCell = (x) => td(x.tone === 'neutral' || x.diff === null ? '—' : h('span', { class: `pill ${x.tone === 'good' ? 'good' : 'bad'}` }, toneWord[x.tone]));
@@ -54,14 +54,20 @@ export function execSection(r) {
     h('div', { class: 's' }, e.comparable),
     h('div', { class: 's' }, h('b', {}, 'Basis: '), e.basis ? e.basis.text : '',
       e.basis && (e.basis.pending || e.basis.rejected) ? ` Separately: pending ${fmt(e.basis.pending, 'inr')} · rejected ${fmt(e.basis.rejected, 'inr')} (maintenance, food, overtime).` : ''),
-    e.summary ? h('div', { class: 'xm-sum' }, e.summary) : null);
+    e.summary ? h('div', { class: 'xm-sum' }, e.summary) : null,
+    (e.incomplete || []).length ? h('div', { class: 'xm-gap' }, h('b', {}, 'Not fully entered for this period: '),
+      e.incomplete.map((x) => `${x.name} – ${x.note}`).join(' · '), '. Choose Last month for a complete comparison.') : null);
 
   // Expense analysis
   const ex = e.expenses; const tot = e.expenseTotal;
   const exTable = tbl([['Expense'], ['Current', 1], ['Previous', 1], ['Variance', 1], ['Variance %', 1], ['Share of cost', 1], ['']],
-    ex.map((x) => h('tr', {}, td([h('b', {}, x.name), h('div', { class: 's' }, x.hint)]), td(fmt(x.cur, 'inr'), 1), td(fmt(x.prev, 'inr'), 1),
-      td(`${arrow(x)} ${diffTxt(x, 'inr')}`, 1, `t-${x.tone}`), td(pctTxt(x), 1, `t-${x.tone}`), td(x.share === null ? '—' : `${n1.format(x.share)}%`, 1), toneCell(x))),
-    h('tr', { class: 'total' }, td(tot.name), td(fmt(tot.cur, 'inr'), 1), td(fmt(tot.prev, 'inr'), 1), td(`${arrow(tot)} ${diffTxt(tot, 'inr')}`, 1, `t-${tot.tone}`), td(pctTxt(tot), 1, `t-${tot.tone}`), td(tot.share === null ? '—' : '100%', 1), toneCell(tot)));
+    ex.map((x) => h('tr', {}, td([h('b', {}, x.name), h('div', { class: 's' }, x.hint)]),
+      td(x.gap === 'missing' ? h('span', { class: 'warn-text' }, 'Not entered') : fmt(x.cur, 'inr'), 1), td(fmt(x.prev, 'inr'), 1),
+      x.gap ? td(h('span', { class: 'warn-text' }, x.gapNote), 1) : td(`${arrow(x)} ${diffTxt(x, 'inr')}`, 1, `t-${x.tone}`),
+      x.gap ? td('N/A', 1) : td(pctTxt(x), 1, `t-${x.tone}`), td(x.share === null ? '—' : `${n1.format(x.share)}%`, 1), toneCell(x))),
+    h('tr', { class: 'total' }, td(tot.name), td(fmt(tot.cur, 'inr'), 1), td(fmt(tot.prev, 'inr'), 1),
+      tot.gap ? td(h('span', { class: 'warn-text' }, tot.gapNote), 1) : td(`${arrow(tot)} ${diffTxt(tot, 'inr')}`, 1, `t-${tot.tone}`),
+      tot.gap ? td('N/A', 1) : td(pctTxt(tot), 1, `t-${tot.tone}`), td(tot.share === null ? '—' : '100%', 1), toneCell(tot)));
   const cmpChart = chartCard('Expense comparison', 'current vs previous',
     groupedColumns({ labels: ex.map((x) => x.name), series: [{ name: 'Previous', color: C.s3, values: ex.map((x) => x.prev || 0) }, { name: 'Current', color: C.s1, values: ex.map((x) => x.cur || 0) }], format: inrShort }),
     { legend: [['Previous', C.s3], ['Current', C.s1]] });

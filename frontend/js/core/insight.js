@@ -31,7 +31,7 @@ export function howBox(lines) {
 const EMPTY = /^(—|-|N\/A|0|₹0(\.00)?|0 L|)$/;
 export function pruneTables(root) {
   if (!root) return;
-  root.querySelectorAll('table').forEach((tbl) => {
+  root.querySelectorAll('table:not([data-keep])').forEach((tbl) => {
     const body = [...tbl.querySelectorAll('tbody tr')].filter((tr) => !tr.classList.contains('total') && !tr.classList.contains('sub') && !tr.querySelector('td[colspan]'));
     if (!body.length) return;
     const head = tbl.querySelectorAll('thead th');

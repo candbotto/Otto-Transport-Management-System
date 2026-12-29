@@ -54,18 +54,57 @@ function buildExecutive({ cur, prev, curRange, prevRange, partial, records, aler
     card('fastagPerKm', 'FASTag cost per KM', 'financial', 'perkm', 'lower', r2(ratio(tagC, k.totalKm)), r2(ratio(tagP, p.totalKm)), 'Total FASTag expense ÷ total KM travelled', 'No trip KM in the period'),
     card('totalKm', 'Total distance travelled', 'operational', 'km', 'neutral', k.totalKm, p.totalKm, 'Sum of trip KM (closing KM − opening KM)'),
     card('fuelLitres', 'Total fuel consumption', 'operational', 'litre', 'neutral', k.fuelLitres, p.fuelLitres, 'Sum of diesel / petrol / LPG litres'),
-    card('kmpl', 'Overall fleet KMPL', 'operational', 'kmpl', 'higher', r2(ratio(k.totalKm, k.fuelLitres)), r2(ratio(p.totalKm, p.fuelLitres)), 'Total KM ÷ total litres (weighted, not an average of vehicles)', 'No fuel litres in the period'),
+    // 29 Dec 2026: odometer KM between fills ÷ litres, whole fleet (weighted). Trip KM ÷ litres gave wrong figures
+    // (e.g. 1.99) whenever trips or fills were not fully entered for the month.
+    card('kmpl', 'Overall fleet KMPL', 'operational', 'kmpl', 'higher', k.kmpl, p.kmpl, 'Odometer KM between fills ÷ litres, whole fleet (weighted, not an average of vehicles)', 'No fills with odometer readings in the period'),
     card('utilization', 'Vehicle utilization %', 'operational', 'pct', 'higher', k.dayUtilization, p.dayUtilization, 'Days with a trip ÷ available vehicle days (days − workshop days) × 100', 'No active vehicle'),
     card('availability', 'Fleet availability %', 'operational', 'pct', 'higher', k.availability, p.availability, 'Available vehicle days ÷ total vehicle days × 100', 'Workshop in / out dates not entered'),
   ];
 
+  // ---- Data completeness (29 Dec 2026): a module with nothing entered for the period (or entered only part of it)
+  // is shown as "not entered yet" – never as ₹0 / −100% favourable.
+  const addD = (d, n) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  const dates = {
+    Fuel: (records.Fu || []).map((x) => x.d),
+    Maintenance: [...(records.M || []).filter((x) => !x.shared).map((x) => x.d), ...(records.Ty || []).map((x) => x.fitted).filter(Boolean)],
+    FASTag: (records.G || []).map((x) => x.d),
+    'Food / halt': (records.Fo || []).map((x) => x.d),
+    'Other operating': [...(records.O || []).map((x) => x.d), ...(records.A || []).map((x) => x.d)],
+  };
+  const fmtD = (d) => { const [y, m, dd] = d.split('-'); return `${Number(dd)} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m) - 1]} ${y}`; };
+  function completeness(name) {
+    const all = (dates[name] || []).filter(Boolean);
+    if (!all.length) return null; // never used – nothing to say
+    const inCur = all.filter((d) => d >= curRange.from && d <= curRange.to);
+    const before = all.filter((d) => d < curRange.from);
+    const lastCur = inCur.reduce((m, d) => (d > m ? d : m), '');
+    const lastAll = all.filter((d) => d <= curRange.to).reduce((m, d) => (d > m ? d : m), '');
+    if (!inCur.length && before.length) return { status: 'missing', note: `Not entered yet – last entry ${fmtD(lastAll)}` };
+    if (inCur.length && lastCur < addD(curRange.to, -7)) return { status: 'partial', note: `Entered only up to ${fmtD(lastCur)}` };
+    // Previous window misses entries dated just after it (e.g. bills dated on the last day of the month).
+    const inPrev = all.filter((d) => d >= prevRange.from && d <= prevRange.to);
+    const sameMonthAfter = all.filter((d) => d > prevRange.to && d.slice(0, 7) === prevRange.to.slice(0, 7));
+    if (!inPrev.length && sameMonthAfter.length) return { status: 'prev', note: `Previous period has no entries – bills are dated ${fmtD(sameMonthAfter[0])}` };
+    return null;
+  }
+
   // ---- Expense analysis
   const totalC = k.operatingCost || 0;
+  const NA = { diff: null, pct: null, dir: '', tone: 'neutral' };
   const expenses = GROUPS.map(([name, cats, hint]) => {
     const c = groupAmt(cur, cats); const pv = groupAmt(prev, cats);
-    return { name, hint, share: totalC ? r2((c / totalC) * 100) : null, ...compare(c, pv, 'lower') };
+    const gap = completeness(name);
+    return { name, hint, share: totalC ? r2((c / totalC) * 100) : null, ...compare(c, pv, 'lower'), ...(gap ? { ...NA, gap: gap.status, gapNote: gap.note } : {}) };
   });
-  const expenseTotal = { name: 'Total operating cost', share: totalC ? 100 : null, ...compare(totalC, p.operatingCost || 0, 'lower') };
+  const incomplete = expenses.filter((x) => x.gap).map((x) => ({ name: x.name, note: x.gapNote }));
+  const expenseTotal = { name: 'Total operating cost', share: totalC ? 100 : null, ...compare(totalC, p.operatingCost || 0, 'lower'), ...(incomplete.length ? { ...NA, gap: 'incomplete', gapNote: 'Not comparable – some expenses not fully entered' } : {}) };
+  // Cost KPIs that include an incomplete expense are not compared either.
+  const fuelGap = expenses.find((x) => x.name === 'Fuel').gap;
+  const touched = new Set(incomplete.length ? ['operatingCost', 'overallCost', 'costPerKm', 'costPerEmployee'] : []);
+  if (fuelGap) { touched.add('fuelPerKm'); touched.add('fuelLitres'); }
+  if (expenses.find((x) => x.name === 'Maintenance').gap) touched.add('maintPerKm');
+  if (expenses.find((x) => x.name === 'FASTag').gap) touched.add('fastagPerKm');
+  for (const c of kpis) if (touched.has(c.key)) Object.assign(c, NA, { gap: true, na: '' });
 
   // ---- Cost drivers
   const moved = expenses.filter((e) => e.diff);
@@ -143,7 +182,8 @@ function buildExecutive({ cur, prev, curRange, prevRange, partial, records, aler
   // ---- One-line summaries (numbers only)
   const tc = expenseTotal;
   const money = (v) => `₹${Math.round(Math.abs(v)).toLocaleString('en-IN')}`;
-  const summary = tc.diff === null ? 'No previous period to compare.'
+  const summary = incomplete.length ? `Operating cost so far ${money(tc.cur)} – not comparable yet: ${incomplete.map((x) => `${x.name} (${x.note.replace(/^Not entered yet – /, '').replace(/^Entered only /, '')})`).join(', ')}.`
+    : tc.diff === null ? 'No previous period to compare.'
     : `Operating cost ${money(tc.cur)} – ${tc.diff >= 0 ? 'up' : 'down'} ${money(tc.diff)} (${tc.pct === null ? 'N/A' : `${Math.abs(tc.pct)}%`}) vs ${money(tc.prev)}.`
       + (up[0] ? ` Biggest rise: ${up[0].name} +${money(up[0].diff)}.` : '') + (down[0] ? ` Biggest fall: ${down[0].name} −${money(down[0].diff)}.` : '');
   const insight = largest && largest.cur ? `${largest.name} is ${largest.share}% of operating cost${up[0] ? `; ${up[0].name} added ${money(up[0].diff)}` : ''}${vehicleMoves[0] ? `; top vehicle rise ${vehicleMoves[0].vehicle} +${money(vehicleMoves[0].diff)}${vehicleMoves[0].mainPart ? ` (${vehicleMoves[0].mainPart})` : ''}` : ''}.` : '';
@@ -151,7 +191,7 @@ function buildExecutive({ cur, prev, curRange, prevRange, partial, records, aler
   return {
     current: curRange, previous: prevRange, partial,
     comparable: partial ? `Month to date compared with the same ${partial} days of the previous month` : 'Full period compared with the previous period of the same length',
-    basis, kpis, expenses, expenseTotal,
+    basis, kpis, expenses, expenseTotal, incomplete,
     drivers: { up, down, largest: largest ? { name: largest.name, share: largest.share } : null, vehicles: vehicleMoves, verified, investigate },
     leaks, leakTotal, summary, insight,
   };
