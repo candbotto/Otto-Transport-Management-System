@@ -3,6 +3,8 @@ import { reportButtons, printTable, wholeMonth } from './report.out.js';
 import { api } from '../core/api.js';
 import {
   money, monthStart, monthRange, tiles, vehicleTable, downloadCsv, toast, filterBar, linkParams } from './expense.parts.js';
+import { cbPanel, howBox, pruneTables } from '../core/insight.js';
+import * as CB from '../core/report.insights.js';
 
 /**
  * Reports – every cost figure, for Super Admin and Admin only (the server refuses everyone else).
@@ -22,7 +24,7 @@ export const td = (v, isNum) => h('td', { class: isNum ? 'num' : null }, v);
 
 /** Period filter (This month / Last month / … / Custom) shared by the report tabs. */
 export function periodScreen(outlet, opts) {
-  const { name = 'Report', title, note, draw, extraFilters = [] } = opts;
+  const { name = 'Report', title, note, how, draw, extraFilters = [] } = opts;
   const state = { from: monthStart(), to: todayIst() };
   const link = linkParams(); // Ask OTMS: open on the dates (and vehicle) in the link
   if (link.from) { state.from = link.from; state.to = link.to > todayIst() ? todayIst() : link.to; }
@@ -59,7 +61,7 @@ export function periodScreen(outlet, opts) {
       first = false;
       if (out === null) return;
       // 28 Dec 2026: which vehicles the report counts (Masters › Vehicles › Count in Reports).
-      if (mine === seq) mount(body, ctx.scope ? [scopeNote(ctx.scope), ...[].concat(out)] : out);
+      if (mine === seq) { mount(body, ctx.scope ? [scopeNote(ctx.scope), ...[].concat(out)] : out); pruneTables(body); }
     } catch (err) { if (mine === seq) { mount(body, h('div', { class: 'status error' }, err.message)); toast(err.message, 'bad'); } } finally { if (mine === seq) busy.hidden = true; }
   }
   // PDF and one-file download of every table, on every report tab.
@@ -75,19 +77,20 @@ export function periodScreen(outlet, opts) {
   }
   const out = h('div', { class: 'tbl-tools report-out' }, h('span', { class: 'grow' }), ...buttons);
   mount(outlet, h('header', { class: 'filter-bar' }, filterBar(filters, setRange, { years: true })), out, busy,
-    title ? h('h2', { class: 'sec-title' }, title) : null, body, note ? h('p', { class: 'note' }, note) : null);
+    title ? h('h2', { class: 'sec-title' }, title) : null, body, how ? howBox(how) : note ? h('p', { class: 'note' }, note) : null);
   return load();
 }
 export const qs = (state, extra = {}) => new URLSearchParams(Object.entries({ ...state, ...extra }).filter(([, v]) => v !== '' && v !== undefined)).toString();
 
 // ---------------------------------------------------------------- Cost summary
 /** "Counted: Bus, Gv & Tanker – 69 vehicles" line above a report (28 Dec 2026). */
-const scopeNote = (sc) => h('p', { class: 'note scope-note' }, h('b', {}, 'Counted: '), `${sc.label} of ${sc.of}. Change a vehicle in Masters › Vehicles › Count in Reports.`);
+const scopeNote = (sc) => h('p', { class: 'note scope-note', title: 'Change a vehicle in Masters › Vehicles › Count in Reports' }, h('b', {}, 'Counted: '), `${sc.label} of ${sc.of}.`);
 
 export async function renderCosts(outlet) {
   await periodScreen(outlet, {
     name: 'Vehicle Cost Summary',
-    note: 'Total = fuel + maintenance + FASTag (tolls, corrections, tag fees) + food linked to the vehicle. KM from trips (Closing − Start). Cost per employee = total ÷ passengers carried. KM per litre = trip KM ÷ diesel/petrol/LPG litres. Low mileage = below 70% of the average for the same vehicle type. Toll without trip = days with a toll but no trip entered. Over-fill = a fill above the tank size set in the vehicle master.',
+    how: [['Total', 'fuel + maintenance + FASTag + food of the vehicle'], ['Cost / KM', 'total ÷ trip KM'], ['Cost / employee', 'total ÷ passengers'], ['KM / L', 'trip KM ÷ fuel litres'],
+      ['Low mileage', 'KM / L below 70% of the same type'], ['Fuel lost', 'fuel ₹ × (1 − KM/L ÷ type KM/L)'], ['Over-fill', 'fill above tank size']],
     draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/vehicle-costs?${qs(state)}`);
       if (ctx.latest(r.latestDate)) return null;
@@ -117,8 +120,8 @@ export async function renderCosts(outlet) {
         td(`${t.lowMileage} low · ${t.tollNoTrip} toll days · ${t.overFill} over-fill`)) : null;
       const exportBtn = h('button', { class: 'btn', onclick: () => downloadCsv(`otms-vehicle-costs-${r.from || 'all'}-to-${r.to}.csv`,
         ['Vehicle_No', 'Vehicle_Type', 'trips', 'km', 'passengers', 'fuel', 'fuelLitres', 'maintenance', 'fastag', 'food', 'total', 'costPerKm', 'costPerEmployee', 'kmPerLitre', 'lowMileage', 'tollNoTrip', 'overFill'], r.rows) }, 'Export');
-      return [tileBox,
-        h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Cost by vehicle', h('small', {}, ' vehicle master vehicles, highest cost first')), exportBtn),
+      return [cbPanel(CB.costs(r)), tileBox,
+        h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Cost by vehicle', h('small', {}, ' highest first')), exportBtn),
         table([['Vehicle'], ['Type'], ['Trips', 1], ['KM', 1], ['Passengers', 1], ['Fuel', 1], ['Maintenance', 1], ['FASTag', 1], ['Food', 1], ['Total', 1], ['Cost / KM', 1], ['Cost / employee', 1], ['KM / L', 1], ['Checks']], rows, foot)];
     },
   });
@@ -129,7 +132,8 @@ export async function renderFuel(outlet) {
   const pretty = (p) => ({ DIESEL: 'Diesel', PETROL: 'Petrol', ADBLUE: 'AdBlue', COOLANT: 'Coolant', OIL: 'Oil', LPG: 'LPG', 'DISTILLED WATER': 'Distilled water' }[p] || p);
   await periodScreen(outlet, {
     name: 'Fuel Report',
-    note: 'Vehicle master vehicles only, except "Every month" (all dates). Fuel = diesel / petrol / LPG; AdBlue and the other products are shown separately.',
+    how: [['Fuel', 'diesel + petrol + LPG; AdBlue and others shown apart'], ['Bunk rate', 'amount ÷ litres'], ['Paid above cheapest', '(bunk rate − cheapest rate) × litres'],
+      ['Heavy user', 'more than 2× a fair share (100% ÷ vehicles)'], '"Every month" covers all dates; the rest only the period.'],
     extraFilters: [(state, reload) => h('select', { 'aria-label': 'Vehicle type', onchange: (e) => { state.vtype = e.target.value; reload(); } }, h('option', { value: '' }, 'All vehicle types'))],
     draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/fuel?${qs(state)}`);
@@ -139,6 +143,7 @@ export async function renderFuel(outlet) {
       if (typeSel && typeSel.options.length === 1) (r.summary.vehicleTypes || []).forEach((t) => typeSel.appendChild(h('option', { value: t }, t)));
       const P = r.byProduct;
       const prod = h('div', { class: 'product-cards' }, [['Diesel', P.DIESEL, 'diesel'], ['Petrol', P.PETROL, 'petrol'], ['AdBlue', P.ADBLUE, 'adblue'], ['Coolant', P.COOLANT, 'coolant'], ['Other products', P.OTHER, 'other']]
+        .filter(([, g]) => g && g.amount) // products with nothing bought are left out
         .map(([name, g, cls]) => h('div', { class: `tile product ${cls}` }, h('div', { class: 'k' }, name), h('div', { class: 'v' }, money(g.amount)),
           h('div', { class: 'pq' }, h('span', {}, L(g.litres)), h('span', { class: 's' }, `${formatNumber(g.fills)} fills`)),
           cls === 'other' && g.products && g.products.length ? h('div', { class: 's' }, g.products.join(', ')) : null)));
@@ -160,13 +165,13 @@ export async function renderFuel(outlet) {
       const bTot = r.byBunk.reduce((a, b) => a + b.amount, 0);
       const bunks = table([['Bunk'], ['Fills', 1], ['Litres', 1], ['Amount', 1], ['Share', 1]],
         r.byBunk.map((b) => h('tr', {}, td(h('b', {}, b.bunk)), td(formatNumber(b.fills), true), td(formatNumber(b.litres), true), td(money(b.amount), true), td(share(b.amount, bTot), true))));
-      return [h('h2', { class: 'sec-title' }, 'By product'), prod,
+      return [cbPanel(CB.fuel(r)), h('h2', { class: 'sec-title' }, 'By product'), prod,
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Fuel by vehicle'),
           h('button', { class: 'btn', onclick: () => downloadCsv('otms-fuel-by-vehicle.csv', ['Vehicle_No', 'Vehicle_Type', 'Fuel_Type', 'fuelFills', 'fuelLitres', 'fuelAmount', 'amount', 'share'], list) }, 'Export')),
         veh,
         h('div', { class: 'two-cards' }, h('div', { class: 'card' }, h('h2', {}, 'Every month', h('small', {}, ' all dates')), months), h('div', { class: 'card' }, h('h2', {}, 'Bunk-wise expense'), bunks)),
-        h('h2', { class: 'sec-title' }, 'Fuel card fills', h('small', {}, ' GV outstation trips – pool cards')),
-        table([['Card'], ['Fills', 1], ['Litres', 1], ['Amount', 1], ['GVs that used it']],
+        (r.byCard || []).length ? h('h2', { class: 'sec-title' }, 'Fuel card fills', h('small', {}, ' GV outstation trips – pool cards')) : null,
+        !(r.byCard || []).length ? null : table([['Card'], ['Fills', 1], ['Litres', 1], ['Amount', 1], ['GVs that used it']],
           (r.byCard || []).map((c) => h('tr', {}, td(h('b', {}, c.card)), td(formatNumber(c.fills), true), td(formatNumber(c.litres), true), td(money(c.amount), true), td(c.vehicles.join(', ')))),
           (r.byCard || []).length ? h('tr', { class: 'total' }, td('Total'), td(formatNumber(r.byCard.reduce((a, c) => a + c.fills, 0)), true), td(formatNumber(r2(r.byCard.reduce((a, c) => a + c.litres, 0))), true), td(money(r2(r.byCard.reduce((a, c) => a + c.amount, 0))), true), td('')) : null)];
     },
@@ -177,7 +182,7 @@ export async function renderFuel(outlet) {
 export async function renderMaintenance(outlet) {
   await periodScreen(outlet, {
     name: 'Maintenance Report',
-    note: 'Vehicle master vehicles; by entry date. Bills not linked to a master vehicle are shown in one line.',
+    how: [['Labour share', 'labour ÷ bill (norm ≤ 30%)'], ['Heavy vehicle', 'cost above 2× the fleet average'], ['Leakage', 'labour above norm + cost above 2× average'], 'By entry date; bills with no master vehicle are one line.'],
     draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/maintenance?${qs(state)}`);
       if (ctx.latest(r.latestDate)) return null;
@@ -194,7 +199,7 @@ export async function renderMaintenance(outlet) {
         r.byVendor.map((v) => h('tr', {}, td([h('b', {}, v.vendor), v.Vendor_ID ? null : h('span', { class: 'pill muted' }, 'not in master')]), td(formatNumber(v.jobs), true), td(money(v.total), true), td(`${v.share.toFixed(1)}%`, true))));
       const months = table([['Month'], ['Vehicles', 1], ['Bills', 1], ['Spares', 1], ['Labour', 1], ['Total', 1]],
         r.byMonth.map((m) => h('tr', {}, td(monthName(m.month)), td(formatNumber(m.vehicles), true), td(formatNumber(m.jobs), true), td(money(m.spares), true), td(money(m.labour), true), td(money(m.total), true))));
-      return [tileBox,
+      return [cbPanel(CB.maintenance(r)), tileBox,
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Maintenance by vehicle'),
           h('button', { class: 'btn', onclick: () => downloadCsv('otms-maintenance-by-vehicle.csv', ['Vehicle_No', 'Vehicle_Type', 'jobs', 'spares', 'labour', 'total', 'share'], r.byVehicle) }, 'Export')),
         veh,
@@ -207,7 +212,7 @@ export async function renderMaintenance(outlet) {
 export async function renderFastag(outlet) {
   await periodScreen(outlet, {
     name: 'FASTag Report',
-    note: 'FASTag expense = tolls + toll corrections + tag fees; recharges and transfers between tags are not costs.',
+    how: [['FASTag expense', 'tolls + corrections + tag fees'], ['Fees and corrections', 'expense − tolls'], ['Parked in tags', 'recharged − spent'], 'Recharges and tag-to-tag transfers are not costs.'],
     draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/fastag?${qs(state)}`);
       if (ctx.latest(r.latestDate)) return null;
@@ -217,7 +222,7 @@ export async function renderFastag(outlet) {
       tiles(tileBox, [['FASTag expense', money(s.expense), 'Tolls + corrections + tag fees'], ['Toll crossings', formatNumber(s.crossings), `Tolls ${money(s.tolls)}`], ['Vehicles', formatNumber(s.vehicles)], ['Recharged', money(s.recharged), 'Not an expense']]);
       const box = h('div');
       vehicleTable(box, { list: r.byVehicle, outside: r.outside, countLabel: 'Crossings', showOutside: true, onPick: () => {} });
-      return [tileBox, h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'FASTag expense by vehicle'),
+      return [cbPanel(CB.fastag(r)), tileBox, h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'FASTag expense by vehicle'),
         h('button', { class: 'btn', onclick: () => downloadCsv('otms-fastag-by-vehicle.csv', ['Vehicle_No', 'count', 'amount'], r.byVehicle) }, 'Export')), box];
     },
   });
@@ -298,7 +303,8 @@ export async function renderFood(outlet) {
 export async function renderOvertime(outlet) {
   await periodScreen(outlet, {
     name: 'Overtime Report',
-    note: 'Approved overtime only. Daily cap: on each day, a driver\'s OT under the capped rules (S.No 1–7 of the OT sheet) is limited to the cap in OT_Slab_Master or the day salary typed on that day\'s entries, whichever is higher. Outstation night OT, tea and food are paid in full. Pending entries are shown separately and are not in the payable.',
+    how: [['Payable', 'approved OT after the daily cap'], ['Daily cap', 'rules 1–7 per driver-day ≤ the higher of OT_Slab_Master cap or day salary'], ['Top 3 share', 'OT of the 3 highest drivers ÷ all OT (target ≤ 40%)'],
+      'Outstation night OT, tea and food are paid in full; pending entries are not in the payable.'],
     draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/overtime/report?${qs(state)}&misOnly=1`);
       ctx.scope = r.scope;
@@ -324,12 +330,12 @@ export async function renderOvertime(outlet) {
         capped.map((d) => h('tr', {}, td(formatDate(d.OT_Date)), td(d.Driver_Name), td(formatNumber(d.entries), true), td(money(d.capped), true), td(money(d.cap), true),
           td(money(d.capCut), true), td(d.other ? money(d.other) : dash(), true), td(money(d.payable), true))));
       const csvRows = r.drivers.map((d) => ({ ...d, from: r.from, to: r.to }));
-      return [tileBox,
+      return [cbPanel(CB.overtime(r)), tileBox,
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Overtime payable by driver', h('small', {}, ` ${formatDate(r.from)} – ${formatDate(r.to)}`)),
           h('button', { class: 'btn', onclick: () => downloadCsv(`otms-overtime-${r.from}-to-${r.to}.csv`, ['from', 'to', 'Driver_ID', 'Employee_ID', 'Driver_Name', 'days', 'entries', 'gross', 'capCut', 'payable', 'pendingCount', 'pendingAmount', 'rejectedCount'], csvRows) }, 'Export')),
         drivers,
         h('h2', { class: 'sec-title' }, 'By OT rule', h('small', {}, ' approved, before the cap')), rules,
-        h('h2', { class: 'sec-title' }, 'Days cut by the cap', h('small', {}, capped.length ? ` ${formatNumber(capped.length)} driver-days` : ' none')), days];
+        capped.length ? h('h2', { class: 'sec-title' }, 'Days cut by the cap', h('small', {}, ` ${formatNumber(capped.length)} driver-days`)) : null, capped.length ? days : null];
     },
   });
 }

@@ -5,6 +5,8 @@ import { tiles, downloadCsv, toast } from './expense.parts.js';
 import { insights } from '../core/mis.insights.js';
 import { auth } from '../core/auth.js';
 import { periodScreen, table, td, qs } from './reports.view.js';
+import { cbPanel, howBox, pruneTables } from '../core/insight.js';
+import * as CB from '../core/report.insights.js';
 import { experience } from '../core/dates.js';
 import { C, inrShort, inrFull, numShort, gauge, chartCard, lineChart, hBars, groupedColumns, stackedColumns } from '../core/charts.js';
 
@@ -50,7 +52,9 @@ function fillFilters(outlet, options) {
   for (const [key, , , list] of FILTERS) {
     const sel = outlet.querySelector(`select[data-filter="${key}"]`);
     if (!sel || sel.options.length > 1) continue;
-    list(options).forEach(([v, t]) => sel.appendChild(h('option', { value: v }, t)));
+    const items = list(options);
+    items.forEach(([v, t]) => sel.appendChild(h('option', { value: v }, t)));
+    if (!items.length) sel.hidden = true; // nothing to choose (e.g. no branch set yet)
   }
 }
 
@@ -93,7 +97,10 @@ export async function renderMis(outlet) {
   await periodScreen(outlet, {
     name: 'Fleet MIS',
     extraFilters: filterSelects(),
-    note: 'Operating cost = fuel (incl. AdBlue) + maintenance + tyres fitted + tolls + food allowance + approved overtime (after the daily cap) + accidents (net of settled claims) + other variable expenses. Fixed cost = EMI + insurance, road tax and permit (yearly ÷ 12, or spread over the months entered) + driver salary and benefits; part months by days. Overall = fixed + operating. Employee cost = salary + benefits + overtime + food + driver allowances – part of the overall cost, not added again. Per KM = cost ÷ trip KM; fleet figures are totals ÷ totals. KM per litre = KM between fuel fills by the odometer on the bills ÷ their litres (trip KM only when a vehicle has no odometer readings); full-tank KM per litre = KM between two full fills ÷ litres added. Targets come from Reports › Budgets and the vehicle master (target KM, benchmark KM per litre). Click a vehicle to see its entries. N/A = the base is zero or the input is not filled yet.',
+    how: [['Operating', 'fuel + maintenance + tyres + tolls + food + OT (after cap) + accidents (net of claims) + other'],
+      ['Fixed', 'EMI + insurance, tax, permit (yearly ÷ 12) + driver salary and benefits'], ['Overall', 'fixed + operating'], ['Per KM', 'cost ÷ trip KM'],
+      ['KM / L', 'odometer KM between fills ÷ litres'], ['Excess fuel', '(litres − KM ÷ benchmark KM/L) × rate'], ['Idle fixed cost', 'fixed × (85% − days used %)'],
+      'Targets: Reports › Budgets and Masters › Vehicles. N/A = input not filled yet. Click a vehicle for its entries.'],
     draw: async (state, ctx) => {
       const r = await api.get(`/api/v1/reports/mis?${qs(state)}`);
       if (ctx.latest(r.latestDate)) return null;
@@ -107,12 +114,13 @@ export async function renderMis(outlet) {
         kpi('Employee cost / KM', or(k.employeeCostPerKm.value, perKm), { change: delta(k.employeeCostPerKm, true, perKm), sub: `Employee cost ${inrShort(k.employeeCost.value)}` }));
 
       const kmplPct = k.kmpl.value !== null && k.benchmarkKmpl.value ? (k.kmpl.value / k.benchmarkKmpl.value) * 100 : null;
-      const gauges = h('div', { class: 'gauges' },
+      const gauges = h('div', { class: 'gauges' }, [
         gauge({ label: 'Vehicle utilization', value: k.dayUtilization.value, target: 85, sub: 'Days run ÷ days available' }),
         gauge({ label: 'KM vs target', value: k.kmUtilization.value, max: Math.max(120, Math.ceil((k.kmUtilization.value || 0) / 10) * 10), target: 100, sub: t.totalKm ? `Target ${numShort(t.totalKm)} KM · vehicles with a target` : 'Set monthly target KM in Masters › Vehicles' }),
         gauge({ label: 'Availability', value: k.availability.value, target: 95, sub: k.downtimeDays.value === null ? 'Needs workshop in / out dates' : `${formatNumber(k.downtimeDays.value)} days in the workshop` }),
         gauge({ label: 'KM per litre vs benchmark', value: kmplPct === null ? null : Math.round(kmplPct * 10) / 10, max: 120, target: 100, sub: k.kmpl.value === null ? 'No odometer readings on fuel bills yet' : `${k.kmpl.value} vs ${k.benchmarkKmpl.value ?? '—'} KM/L` }),
-        gauge({ label: 'Dead KM', value: k.deadKmPct.value, max: 50, target: 20, good: 'low', sub: 'Empty KM ÷ total KM' }));
+        gauge({ label: 'Dead KM', value: k.deadKmPct.value, max: 50, target: 20, good: 'low', sub: 'Empty KM ÷ total KM' })]
+        .filter((g, i) => [k.dayUtilization.value, k.kmUtilization.value, k.availability.value, kmplPct, k.deadKmPct.value][i] !== null)); // N/A gauges go to "Figures waiting for data"
 
       const small = h('div', { class: 'tiles' });
       tiles(small, [
@@ -172,8 +180,9 @@ export async function renderMis(outlet) {
         ['Vehicle_No', 'Vehicle_Type', 'Branch', 'trips', 'km', 'passengers', 'fuel', 'adblue', 'fuelLitres', 'maintenance', 'tyres', 'tolls', 'food', 'overtime', 'accidents', 'otherVariable', 'emi', 'insuranceTaxPermit', 'salaryExpenses', 'operating', 'fixed', 'overall',
           'costPerKm', 'operatingPerKm', 'costPerTrip', 'kmpl', 'fullTankKmpl', 'benchmark', 'expectedLitres', 'excessLitres', 'excessCost', 'dayUtilization', 'kmUtilization', 'deadKmPct', 'repairDays', 'availability'], r.vehicles) }, 'Export');
       const bar = (part, whole) => h('span', { class: 'bar', 'aria-hidden': 'true' }, h('i', { style: { width: `${whole > 0 ? Math.max(0, Math.min(100, (part / whole) * 100)) : 0}%` } }));
+      const missingInputs = r.inputs.filter((i) => (i.of === null ? !i.filled : i.filled < i.of));
       const inputs = table([['Input'], ['Where to fill'], ['Filled', 1], [''], ['Completes']],
-        r.inputs.map((i) => h('tr', {}, td(h('b', {}, i.field)), td(i.where), td(i.of === null ? formatNumber(i.filled) : `${formatNumber(i.filled)} of ${formatNumber(i.of)}`, true), h('td', { class: 'bar-cell' }, i.of === null ? null : bar(i.filled, i.of)), td(h('span', { class: 's' }, i.needed)))));
+        missingInputs.map((i) => h('tr', {}, td(h('b', {}, i.field)), td(i.where), td(i.of === null ? formatNumber(i.filled) : `${formatNumber(i.filled)} of ${formatNumber(i.of)}`, true), h('td', { class: 'bar-cell' }, i.of === null ? null : bar(i.filled, i.of)), td(h('span', { class: 's' }, i.needed)))));
 
       // 28 Dec 2026: fills whose odometer cannot be used (no reading, lower than before, a jump over 1,500 KM).
       const odo = r.odometerChecks || [];
@@ -196,14 +205,13 @@ export async function renderMis(outlet) {
       return [
         h('div', { class: 'tbl-tools' }, h('p', { class: 's grow' }, `Compared with ${formatDate(r.previous.from)} – ${formatDate(r.previous.to)}.`, r.scope ? h('span', { class: 'scope-note' }, ` Counted: ${r.scope.label} of ${r.scope.of}.`) : null), packBtn),
         r.filtered ? h('p', { class: 'status filtered-note' }, 'Filtered: costs not linked to a vehicle (driver salaries, food / overtime / expenses without a vehicle) are left out.') : null,
-        hero, salaryNote(r), changes(k), gauges, small, monthTable(r.trend, r.to),
+        cbPanel(CB.mis(r)), hero, salaryNote(r), changes(k), gauges, small, monthTable(r.trend, r.to),
         h('div', { class: 'chart-grid' }, trendChart, catChart, budgetChart, topChart, kmplChart, dailyChart),
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Vehicle-wise cost, mileage and utilization', h('small', {}, ' highest overall cost first · click a vehicle for its entries')), csv),
         vehicles,
         odo.length ? h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Odometer to check', h('small', {}, ` ${formatNumber(odo.length)} fuel fill${odo.length === 1 ? '' : 's'} left out of KM per litre · correct them in Daily Entry › Fuel`)), odoCsv) : null,
         odo.length ? odoTable : null,
-        h('h2', { class: 'sec-title' }, 'Figures waiting for data', h('small', {}, ' fill these and the N/A figures appear')),
-        h('div', { class: 'mis-inputs' }, inputs),
+        missingInputs.length ? h('details', { class: 'how-box mis-inputs' }, h('summary', {}, `Figures waiting for data – ${formatNumber(missingInputs.length)} input${missingInputs.length === 1 ? '' : 's'} to fill`), inputs) : null,
       ];
     },
   });
@@ -213,6 +221,7 @@ export async function renderMis(outlet) {
 /** What moved against the last period, worst first, each with where to improve. */
 function changes(k) {
   const list = insights(k, { money: inrShort, perKm, num: (v) => formatNumber(Math.round(v)) });
+  if (!list.length) return null; // nothing moved – the C&B view already says so
   return h('div', { class: 'card mis-changes' }, h('h2', {}, 'What changed vs last period', h('small', {}, ' and where to improve')),
     list.length ? h('ul', { class: 'chg-list' }, list.map((x) => h('li', { class: x.tone },
       h('span', { class: `chg-ico ${x.tone}` }, x.tone === 'bad' ? '▲' : '✓'), h('b', {}, x.text), h('div', { class: 's' }, x.hint))))
@@ -239,25 +248,14 @@ function monthTable(trend, to = '') {
 }
 
 // ---------------------------------------------------------------- Alerts
-const LIMITS = [
-  ['kmplBelowPct', 'Mileage below benchmark by %'], ['costAbovePct', 'Cost / KM above 3-month average by %'], ['idleDays', 'Idle for more than (days)'],
-  ['deadKmPct', 'Dead KM above %'], ['docDays', 'Documents expiring within (days)'], ['repeatRepairDays', 'Same repair again within (days)'],
-  ['odometerGapKm', 'Odometer gap above (KM)'], ['serviceDueDays', 'Service due within (days)'],
-];
 export async function renderAlerts(outlet) {
-  const limits = {};
-  const limitInputs = (state, reload) => h('details', { class: 'wide' }, h('summary', {}, 'Alert limits'),
-    h('div', { class: 'alert-limits' }, LIMITS.map(([key, label]) => h('label', {}, label,
-      h('input', { type: 'number', min: 0, max: 100000, step: 1, 'data-limit': key, onchange: (e) => { limits[key] = e.target.value; Object.assign(state, limits); reload(); } }))),
-    h('div', { class: 's' }, 'For this view only. To change them for everyone, use Admin › Alert settings.')));
   const sev = { high: ['bad', 'High'], medium: ['warn', 'Medium'], low: ['muted', 'Low'] };
   await periodScreen(outlet, {
     name: 'Fleet Alerts',
-    note: 'Mileage is compared with the benchmark in Masters › Vehicles, or with the average of the same vehicle type when no benchmark is set. Idle = no trip for more than the limit (up to 60 days; longer = parked). Documents come from the expiry dates synced from the Otto Reminder Sheet (30, 15 and 7-day levels). Repeat repair = the same work category, or two breakdowns, within the limit. Service due needs a service interval in Masters › Vehicles and a Preventive maintenance bill. Over budget needs Reports › Budgets. Rupee impact is an estimate from this period\'s figures.',
-    extraFilters: [limitInputs],
+    how: [['Mileage', 'vs benchmark in Masters › Vehicles, else the type average'], ['Idle', 'no trip for more than the limit (up to 60 days)'], ['Documents', 'Otto Reminder Sheet (30 / 15 / 7 days)'],
+      ['Repeat repair', 'same work, or two breakdowns, within the limit'], ['Rupee impact', 'estimate from this period'], 'Limits: Admin › Alert settings.'],
     draw: async (state) => {
       const r = await api.get(`/api/v1/reports/alerts?${qs(state)}`);
-      outlet.querySelectorAll('input[data-limit]').forEach((i) => { if (!i.value) i.placeholder = String(r.limits[i.dataset.limit] ?? ''); });
       const tileBox = h('div', { class: 'tiles' });
       tiles(tileBox, [
         ['High', h('span', { class: r.counts.high ? 'delta bad' : '' }, formatNumber(r.counts.high)), 'act today'],
@@ -265,15 +263,12 @@ export async function renderAlerts(outlet) {
         ['Low', formatNumber(r.counts.low), 'keep an eye'],
         ['Estimated rupee impact', short(r.impact), 'excess fuel, cost rise, idle fixed cost, repairs, over budget'],
       ]);
-      const types = [...new Set(r.alerts.map((a) => a.type))];
-      const byType = types.map((ty) => ({ label: ty, value: r.alerts.filter((a) => a.type === ty).length })).sort((a, b) => b.value - a.value);
       const rows = r.alerts.map((a) => h('tr', {},
         td(h('span', { class: `pill ${sev[a.severity][0]}` }, sev[a.severity][1])), td(h('b', {}, a.type)), td(a.vehicle || '—'),
         td([h('div', {}, a.problem), h('div', { class: 's' }, `Action: ${a.action}`)]),
         td(a.impact === null ? h('span', { class: 's' }, '—') : short(a.impact), true)));
       const csv = h('button', { class: 'btn', onclick: () => downloadCsv(`otms-alerts-${r.from}-to-${r.to}.csv`, ['severity', 'type', 'vehicle', 'problem', 'action', 'impact', 'due'], r.alerts) }, 'Export');
-      return [tileBox,
-        byType.length ? h('div', { class: 'chart-grid' }, chartCard('Alerts by type', `${formatNumber(r.alerts.length)} in all`, hBars({ rows: byType, format: (v) => formatNumber(v), color: C.s3 }))) : null,
+      return [cbPanel(CB.alerts(r)), tileBox,
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Alerts', h('small', {}, ` ${formatNumber(r.alerts.length)} · highest first`)), csv),
         table([['Level'], ['Alert'], ['Vehicle / driver'], ['What is wrong and what to do'], ['Impact', 1]], rows)];
     },
@@ -284,7 +279,8 @@ export async function renderAlerts(outlet) {
 export async function renderDrivers(outlet) {
   await periodScreen(outlet, {
     name: 'Driver Scorecard',
-    note: 'Score out of 100: on-time arrivals 35 · days driven ÷ rostered days 30 · cleaning OK 20 · no accident 10 · alcohol check passed 5 (a part with no data is left out and the rest scaled). Rostered days = the month\'s working days set in Reports › Cleaning amount, else every day except Sundays. Overtime is approved, after the daily cap.',
+    how: [['Score /100', 'on time 35 + days driven ÷ rostered 30 + cleaning OK 20 + no accident 10 + alcohol check 5'], 'A part with no data is left out and the rest scaled.',
+      ['Rostered days', 'working days set in Cleaning amount, else all days but Sundays'], ['Overtime', 'approved, after the daily cap']],
     draw: async (state) => {
       const r = await api.get(`/api/v1/reports/drivers?${qs(state)}`);
       const scoreTag = (s) => (s === null ? na() : h('span', { class: `score ${s >= 80 ? 'good' : s >= 60 ? 'warn' : 'bad'}` }, String(s)));
@@ -308,7 +304,7 @@ export async function renderDrivers(outlet) {
         td(or(d.onTimePct, pct), true), td(or(d.cleanPct, pct), true), td(d.alcoholFail ? h('span', { class: 'status-red' }, String(d.alcoholFail)) : '0', true),
         td(plain(d.accidents), true), td(d.overtime ? rs(d.overtime) : '—', true), td(d.food ? rs(d.food) : '—', true)));
       const csv = h('button', { class: 'btn', onclick: () => downloadCsv(`otms-driver-scorecard-${r.from}-to-${r.to}.csv`, ['Driver_Name', 'Employee_ID', 'joiningDate', 'experience', 'score', 'daysDriven', 'utilization', 'trips', 'km', 'passengers', 'onTime', 'late', 'onTimePct', 'checks', 'cleanPct', 'alcoholFail', 'uniformPct', 'accidents', 'accidentCost', 'overtime', 'food'], r.rows) }, 'Export');
-      return [tileBox, chart,
+      return [cbPanel(CB.drivers(r)), tileBox, chart,
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Driver performance', h('small', {}, ' highest score first')), csv),
         table([['Driver'], ['Emp no'], ['Joined · experience at Otto'], ['Score'], ['Days driven', 1], ['Utilization', 1], ['Trips', 1], ['KM', 1], ['On time', 1], ['Cleaning OK', 1], ['Alcohol fails', 1], ['Accidents', 1], ['Overtime', 1], ['Food', 1]], rows)];
     },
@@ -320,12 +316,12 @@ export async function renderBudget(outlet) {
   await periodScreen(outlet, {
     name: 'Budget vs Actual',
     extraFilters: filterSelects(['branch']),
-    note: 'Budgets are entered in Reports › Budgets (month, branch, category). A part month gets the same part of its budget. Variance % = (actual − budget) ÷ budget × 100; red = over budget.',
+    how: [['Variance', 'actual − budget'], ['Variance %', 'variance ÷ budget'], 'A part month gets the same part of its budget.', ['Suggested budget', 'last 3-month average − 5%']],
     draw: async (state) => {
       const r = await api.get(`/api/v1/reports/mis?${qs(state)}`);
       fillFilters(outlet, r.options);
       const bud = r.budget;
-      if (!bud.some((b) => b.budget)) return [h('div', { class: 'card' }, h('p', { class: 'empty' }, 'No budgets for this period yet. Add them in Reports › Budgets – one line per month and category (and branch, if you use branches).'))];
+      if (!bud.some((b) => b.budget)) return [cbPanel(CB.budget(r, {}))];
       const cats = [...new Set(bud.filter((b) => b.budget).map((b) => b.category))];
       const sumBy = (c, f) => bud.filter((b) => b.category === c).reduce((s, b) => s + (b[f] || 0), 0);
       const tb = sumBy('Overall', 'budget') || cats.filter((c) => c !== 'Overall').reduce((s, c) => s + sumBy(c, 'budget'), 0);
@@ -338,7 +334,7 @@ export async function renderBudget(outlet) {
       const chart = chartCard('Budget vs actual by category', '', groupedColumns({ labels: cats, series: [{ name: 'Budget', color: C.s3, values: cats.map((c) => sumBy(c, 'budget')) }, { name: 'Actual', color: C.s1, values: cats.map((c) => sumBy(c, 'actual')) }], format: inrShort }), { legend: [['Budget', C.s3], ['Actual', C.s1]], wide: true });
       const rows = bud.map((b) => h('tr', {}, td(monthName(b.month)), td(h('b', {}, b.category)), td(b.budget ? rs(b.budget) : '—', true), td(rs(b.actual), true),
         td(b.variance === null ? '—' : h('span', { class: b.variance > 0 ? 'delta bad' : 'delta good' }, rs(b.variance)), true), td(or(b.variancePct, pct), true)));
-      return [tileBox, h('div', { class: 'chart-grid' }, chart),
+      return [cbPanel(CB.budget(r, { budgetTotal: tb, actualTotal: ta })), tileBox, h('div', { class: 'chart-grid' }, chart),
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'By month and category'), h('button', { class: 'btn', onclick: () => downloadCsv(`otms-budget-vs-actual-${r.from}-to-${r.to}.csv`, ['month', 'category', 'budget', 'actual', 'variance', 'variancePct'], bud) }, 'Export')),
         table([['Month'], ['Category'], ['Budget', 1], ['Actual', 1], ['Variance', 1], ['Variance %', 1]], rows)];
     },
@@ -359,11 +355,12 @@ export async function renderTyreReport(outlet) {
   const rows = r.rows.map((t) => h('tr', {}, td(h('b', {}, t.Serial_No)), td(t.Brand || '—'), td(t.Vehicle_No || '—'), td(t.Position || '—'), td(t.Status || '—'),
     td(t.fitted ? formatDate(t.fitted) : '—'), td(t.fittedKm === null ? '—' : plain(t.fittedKm), true), td(t.endKm === null ? '—' : plain(t.endKm), true),
     td(t.km === null ? na() : plain(t.km), true), td(plain(t.retreads), true), td(rs(t.cost), true), td(t.costPerKm === null ? na() : `₹${t.costPerKm}`, true)));
-  mount(outlet, tileBox, chart,
-    h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Tyre life and cost per KM', h('small', {}, ' KM run = removed KM, or the vehicle\'s latest KM, − fitted KM')),
+  mount(outlet, cbPanel(CB.tyres(r)), tileBox, chart,
+    h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Tyre life and cost per KM'),
       h('button', { class: 'btn', onclick: () => downloadCsv('otms-tyres.csv', ['Serial_No', 'Brand', 'Vehicle_No', 'Position', 'Status', 'fitted', 'fittedKm', 'endKm', 'km', 'retreads', 'cost', 'costPerKm'], r.rows) }, 'Export')),
     table([['Serial no'], ['Brand'], ['Vehicle'], ['Position'], ['Status'], ['Fitted'], ['Fitted KM', 1], ['KM now / removed', 1], ['KM run', 1], ['Retreads', 1], ['Cost', 1], ['₹ / KM', 1]], rows),
-    h('p', { class: 'note' }, 'Tyres are entered in Monthly Bills › Tyres. Tyre cost per KM = (tyre cost + retread cost) ÷ KM run by the tyre.'));
+    howBox([['KM run', 'removed KM (or vehicle\'s latest KM) − fitted KM'], ['₹ / KM', '(tyre + retread cost) ÷ KM run'], ['Paid above best brand', '(brand ₹/KM − best ₹/KM) × KM'], 'Entered in Monthly Bills › Tyres.']));
+  pruneTables(outlet);
 }
 
 // ---------------------------------------------------------------- Compliance
@@ -386,10 +383,10 @@ export async function renderCompliance(outlet) {
   const worst = (v) => Math.min(...Object.values(v.docs).map((x) => order[x.state]));
   const vRows = r.vehicles.slice().sort((a, b) => worst(a) - worst(b)).map((v) => h('tr', {}, td(h('b', {}, v.Vehicle_No)), td(v.Vehicle_Type || '—'), ...r.documents.map((d) => td(pillFor(v.docs[d])))));
   const dRows = r.drivers.slice().sort((a, b) => order[a.state] - order[b.state]).map((d) => h('tr', {}, td(h('b', {}, d.Driver_Name)), td(d.License_No || '—'), td(pillFor(d))));
-  mount(outlet, tileBox,
+  mount(outlet, cbPanel(CB.compliance(r)), tileBox,
     h('h2', { class: 'sec-title' }, 'Vehicle documents', h('small', {}, ' most urgent first')),
     table([['Vehicle'], ['Type'], ...r.documents.map((d) => [d])], vRows),
     h('h2', { class: 'sec-title' }, 'Driving licences'),
     table([['Driver'], ['Licence no'], ['Expiry']], dRows),
-    h('p', { class: 'note' }, 'Dates come from the Otto Reminder Sheet (synced every morning) and the vehicle / driver masters. "22-Jun-2099" there means not applicable.'));
+    howBox(['Dates: Otto Reminder Sheet (synced every morning) and the masters.', '"22-Jun-2099" there = not applicable.']));
 }

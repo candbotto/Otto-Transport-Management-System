@@ -8,6 +8,7 @@ import { downloadCsv } from './expense.parts.js';
 import { inrShort, inrFull } from '../core/charts.js';
 import { experience, toIso } from '../core/dates.js';
 import { isAdminRole } from '../core/export.js';
+import { cbPanel } from '../core/insight.js';
 
 const DAY = 24 * 3600 * 1000;
 
@@ -66,6 +67,7 @@ export async function render(outlet, { route }) {
     h('option', { value: 'missing' }, `${cfg.expiry.label}: no date`)) : null;
 
   const tiles = h('div', { class: 'tiles' });
+  const cbBox = h('div'); // 29 Dec 2026: C&B view on the Reports registers (Budgets, Savings, Accidents) – costs, so Admin only
   const tbody = h('tbody');
   const pager = h('div', { class: 'pager' });
 
@@ -82,6 +84,7 @@ export async function render(outlet, { route }) {
   }
 
   function drawTiles() {
+    if (cfg.insight && showCost) mount(cbBox, cbPanel(cfg.insight(state.rows, todayIst())));
     const active = state.rows.filter((r) => r.Status !== 'Inactive').length;
     const items = cfg.noStatus ? [['Total', state.rows.length]] : [
       ['Total', state.rows.length], ['Active', active], ['Inactive', state.rows.length - active],
@@ -266,7 +269,7 @@ export async function render(outlet, { route }) {
   }
 
   mount(outlet,
-    tiles,
+    cbBox, tiles,
     h('div', { class: 'tbl-tools' }, search, cfg.noStatus ? null : statusSel, expirySel, h('span', { class: 'grow' }),
       h('button', { class: 'btn', onclick: exportCsv, title: 'Download the filtered list – Excel or PDF' }, 'Export'),
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),

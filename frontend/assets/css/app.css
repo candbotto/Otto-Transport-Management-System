@@ -538,7 +538,7 @@ table.view-kv th { background: var(--brand-soft); color: var(--ink); border-bott
 .kpi-hero .tile .v { font-size: 30px; }
 .tile .t { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
 .tile .t b { color: var(--ink); }
-.gauges { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.gauges { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .gauge { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 12px; text-align: center; }
 .gauge .g-k { font-size: 12.5px; font-weight: 600; color: var(--ink); text-align: left; }
 .gauge svg { width: 100%; max-width: 200px; height: auto; display: block; margin: 2px auto 0; outline: none; }
@@ -921,3 +921,31 @@ select.dp-bus-sel { min-width: 140px; padding: 4px 6px; font: inherit; font-size
 .ask-form { display: flex; gap: 6px; padding: 8px 12px 12px; }
 .ask-form input { flex: 1; min-width: 0; }
 @media print { .ask-wrap { display: none !important; } }
+
+/* ---- C&B view on every report (29 Dec 2026): Objective · Gap · Leakage · Recommendation ---- */
+th[hidden], td[hidden] { display: none; }
+.cb-view { margin: 8px 0 12px; padding: 12px 14px; }
+.cb-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; border-bottom: 2px solid var(--brand); padding-bottom: 6px; margin-bottom: 8px; }
+.cb-view .cb-head h2 { margin: 0; border: 0; padding: 0; font-size: 15px; }
+.cb-obj { font-size: 12.5px; color: var(--muted); }
+.cb-obj b { color: var(--ink); }
+.cb-grid { display: grid; grid-template-columns: 1fr 1fr 1.25fr; gap: 14px; }
+.cb-col h3 { margin: 0 0 6px; font-size: 12.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.cb-total { color: var(--bad); text-transform: none; letter-spacing: 0; font-size: 13px; }
+.cb-col ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cb-gap, .cb-leak { display: grid; grid-template-columns: minmax(78px, auto) 1fr; gap: 8px; align-items: baseline; padding: 4px 8px; border-radius: 6px; background: #f6f7f8; }
+.cb-num { font-weight: 700; font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cb-lbl { font-size: 12px; color: var(--muted); }
+.cb-lbl b { color: var(--ink); }
+.cb-gap.bad .cb-num, .cb-leak.bad .cb-num { color: var(--bad); }
+.cb-gap.warn .cb-num { color: var(--brand-deep, #b07d18); }
+.cb-gap.good .cb-num, .cb-leak.good .cb-num { color: var(--good); }
+.cb-leak.info .cb-num { color: var(--ink); }
+.cb-reco ol { margin: 0; padding-left: 18px; display: grid; gap: 5px; font-size: 12.5px; }
+.cb-reco li::marker { color: var(--brand-deep, #b07d18); font-weight: 700; }
+.how-box { margin: 10px 0; font-size: 12px; color: var(--muted); }
+.how-box summary { cursor: pointer; font-weight: 700; color: var(--ink); }
+.how-box ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; }
+.how-box b { color: var(--ink); }
+@media (max-width: 900px) { .cb-grid { grid-template-columns: 1fr; } }
+@media print { .how-box:not([open]) { display: none; } }

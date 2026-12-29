@@ -11,6 +11,8 @@
  *   vehicle – pick from active vehicles
  * `expiry` – a date column shown as Valid / Expiring / Expired, with a filter.
  */
+import { accidentsRegister, budgetsRegister, savingsRegister } from './core/report.insights.js';
+
 export const MASTER_SCREENS = {
   vehicles: {
     path: 'vehicles', perm: 'vehicles', title: 'Vehicles', singular: 'vehicle', idField: 'Vehicle_ID', nameField: 'Vehicle_No',
@@ -209,6 +211,7 @@ export const MASTER_SCREENS = {
   accidents: {
     path: 'accidents', perm: 'accidents', title: 'Accidents', singular: 'accident', idField: 'Accident_ID', nameField: 'Vehicle_No', noStatus: true, newestFirst: 'Accident_Date',
     countTiles: [['Claims open', (r) => r.Claim_Status === 'Claimed'], ['Not claimed', (r) => !r.Claim_Status || r.Claim_Status === 'Not claimed']],
+    insight: accidentsRegister,
     columns: [
       { key: 'Accident_ID', label: 'ID' },
       { key: 'Accident_Date', label: 'Date', date: true },
@@ -235,6 +238,7 @@ export const MASTER_SCREENS = {
   budgets: {
     path: 'budgets', perm: 'budgets', title: 'Budgets', singular: 'budget', idField: 'Budget_ID', nameField: 'Category', noStatus: true, newestFirst: 'Month',
     sumTiles: [['Total budget', 'Budget_Amount']],
+    insight: budgetsRegister,
     columns: [
       { key: 'Budget_ID', label: 'ID' },
       { key: 'Month', label: 'Month', strong: true },
@@ -255,6 +259,7 @@ export const MASTER_SCREENS = {
     path: 'savings', perm: 'savings', title: 'Savings tracker', singular: 'saving', idField: 'Saving_ID', nameField: 'Issue', noStatus: true,
     countTiles: [['Open', (r) => r.Status !== 'Done'], ['Done', (r) => r.Status === 'Done']],
     sumTiles: [['Expected saving', 'Expected_Saving'], ['Actual saving', 'Actual_Saving']],
+    insight: savingsRegister,
     columns: [
       { key: 'Saving_ID', label: 'ID' },
       { key: 'Issue', label: 'Issue', strong: true },
