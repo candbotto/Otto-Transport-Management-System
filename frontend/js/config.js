@@ -10,6 +10,7 @@ const API_BY_HOST = {
   localhost: 'http://localhost:3000',
   '127.0.0.1': 'http://localhost:3000',
   'candbotto.github.io': 'https://otms-backend.candb-otms.workers.dev',
+  'otms-web.candb-otms.workers.dev': 'https://otms-backend.candb-otms.workers.dev', // Cloudflare site (30 Dec 2026)
 };
 
 const meta = document.querySelector('meta[name="otms-api"]');

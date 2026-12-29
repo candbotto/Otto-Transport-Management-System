@@ -180,7 +180,8 @@ export default {
   return { code: parts.join('\n'), count: modules.size };
 }
 
-const VARS = ['SPREADSHEET_ID', 'AUTH_SPREADSHEET_ID', 'REMINDER_SHEET_ID', 'ARCHIVE_SPREADSHEET_ID', 'CORS_ORIGINS', 'GOOGLE_SERVICE_ACCOUNT_EMAIL'];
+const VARS = ['SPREADSHEET_ID', 'AUTH_SPREADSHEET_ID', 'REMINDER_SHEET_ID', 'ARCHIVE_SPREADSHEET_ID', 'CORS_ORIGINS', 'GOOGLE_SERVICE_ACCOUNT_EMAIL',
+  'GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_ALLOWED_DOMAINS', 'ADMIN_GOOGLE_ONLY']; // the last three: Google sign-in for admins (30 Dec 2026)
 
 function main() {
   const { code, count } = bundle();

@@ -1,0 +1,106 @@
+name: Publish frontend to Cloudflare
+
+# 30 Dec 2026 (audit priority 4): the website on Cloudflare, so the GitHub repository can be made private.
+# Site: https://otms-web.candb-otms.workers.dev  – a Cloudflare Worker that only serves the files in frontend/
+# (static assets, no code runs there). Same deploy token as the backend (CLOUDFLARE_API_TOKEN); the frontend holds
+# no secrets. CI calls this only after every test and the screen tests have passed on develop; it can also be
+# started by hand (Actions tab).
+on:
+  workflow_call:
+  workflow_dispatch:
+  push: # TEMPORARY (removed before merging): first publish from the review branch, to check the token can do it
+    branches: ['audit/priority-4']
+    paths: ['.github/workflows/web.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: cloudflare-web
+      cancel-in-progress: true
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      SITE: https://otms-web.candb-otms.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the deploy token
+        id: gate
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "No CLOUDFLARE_API_TOKEN secret – nothing published."; echo "go=no" >> "$GITHUB_OUTPUT"; else echo "go=yes" >> "$GITHUB_OUTPUT"; fi
+      # The scripts of the last 5 publishes are kept, so a page that was open before this publish still loads its
+      # screens (it asks for js-<old>/views/…) instead of failing until the user refreshes.
+      - name: Scripts of earlier publishes
+        if: steps.gate.outputs.go == 'yes'
+        uses: actions/cache/restore@v4
+        with:
+          path: web-old
+          key: web-${{ github.sha }}
+          restore-keys: web-
+      - name: Build the site folder
+        if: steps.gate.outputs.go == 'yes'
+        run: |
+          set -e
+          V="${GITHUB_SHA::7}"
+          rm -rf dist-web && mkdir -p dist-web && cp -r frontend dist-web/site
+          cd dist-web/site
+          rm -f README.md
+          # Cache-busting, as on GitHub Pages: scripts move to js-<commit>/, stylesheets get ?v=<commit>.
+          mv js "js-$V"
+          sed -i "s#src=\"js/app.js\"#src=\"js-$V/app.js\"#; s#href=\"js/#href=\"js-$V/#g; s#\(href=\"assets/css/[a-z-]*\.css\)\"#\1?v=$V\"#g" index.html
+          grep -q "js-$V/app.js" index.html
+          mkdir -p ../../web-old
+          for d in $(ls -dt ../../web-old/js-* 2>/dev/null | head -5); do b=$(basename "$d"); [ "$b" = "js-$V" ] || cp -r "$d" "./$b"; done
+          rm -rf ../../web-old/js-* && cp -r js-* ../../web-old/
+          # Security headers for every file (stronger than the page's own meta tag), and caching:
+          # the page itself is always checked again; versioned scripts never change, so they are kept.
+          cat > _headers <<'EOF'
+          /*
+            X-Content-Type-Options: nosniff
+            X-Frame-Options: DENY
+            Referrer-Policy: strict-origin-when-cross-origin
+            Permissions-Policy: camera=(), microphone=(), geolocation=()
+            Strict-Transport-Security: max-age=31536000
+          /
+            Cache-Control: no-cache
+          /index.html
+            Cache-Control: no-cache
+          /js-*
+            Cache-Control: public, max-age=31536000, immutable
+          EOF
+          cd ..
+          cat > wrangler.json <<EOF
+          {
+            "name": "otms-web",
+            "compatibility_date": "2026-12-01",
+            "workers_dev": true,
+            "assets": { "directory": "./site", "not_found_handling": "404-page" }
+          }
+          EOF
+          echo "Site folder ready: $(find site -type f | wc -l) files, version $V"
+      - name: Publish
+        if: steps.gate.outputs.go == 'yes'
+        working-directory: dist-web
+        run: npx --yes wrangler@4 deploy --config wrangler.json
+      - name: Keep these scripts for the next publish
+        if: steps.gate.outputs.go == 'yes'
+        uses: actions/cache/save@v4
+        with:
+          path: web-old
+          key: web-${{ github.sha }}
+      - name: Live check after publish
+        if: steps.gate.outputs.go == 'yes'
+        run: |
+          V="${GITHUB_SHA::7}"
+          for i in $(seq 1 18); do
+            if curl -fsS "$SITE/index.html?nocache=$i$V" | grep -q "js-$V/app.js"; then
+              curl -fsS -o /dev/null "$SITE/js-$V/app.js" && curl -fsS -o /dev/null "$SITE/assets/css/app.css" && { echo "Site serves $V."; curl -sI "$SITE/" | grep -i "x-frame-options"; exit 0; }
+            fi
+            sleep 10
+          done
+          echo "::error::The Cloudflare site did not serve version $V within 3 minutes"; exit 1

@@ -73,6 +73,11 @@ function createAuthService({
     };
   }
 
+  // 30 Dec 2026 (audit priority 4): with ADMIN_GOOGLE_ONLY on, Super Admin and Admin sign in with Google only.
+  const GOOGLE_ONLY_ROLES = new Set(['SUPER_ADMIN', 'ADMIN']);
+  const googleOnly = (user) => Boolean(config.auth.adminGoogleOnly && googleVerify && GOOGLE_ONLY_ROLES.has(normalizeRole(user.Role)));
+  const GOOGLE_ONLY_MSG = 'Super Admin and Admin sign in with Google. Use the "Sign in with Google" button.';
+
   async function findUserByIdentifier(identifier) {
     const key = lower(identifier);
     if (!key) return null;
@@ -145,6 +150,10 @@ function createAuthService({
     const code = cred ? String(cred.Reset_Code ?? '').trim() : '';
     if (user && cred && code && isActive(user) && code.length >= 8 && /[A-Za-z]/.test(code) && /\d/.test(code) && safeEqual(String(password), code)) {
       if (!normalizeRole(user.Role)) throw new ForbiddenError('Your account has no valid role. Contact an administrator.');
+      if (googleOnly(user)) {
+        await audit('LOGIN_BLOCKED', user.User_ID, { method: 'reset_code', reason: 'google_only', ip: meta.ip }, meta);
+        throw new ForbiddenError(GOOGLE_ONLY_MSG);
+      }
       const hash = await hashPassword(code, passwordParams);
       const updatedCred = await updateLatest(credentials, user.User_ID, () => ({
         Password_Hash: hash, Password_Updated_At: nowIso(), Must_Change_Password: true, Failed_Attempts: 0, Locked_Until: '',
@@ -183,6 +192,13 @@ function createAuthService({
     if (!normalizeRole(user.Role)) {
       await audit('LOGIN_FAILED', user.User_ID, { method: 'password', reason: 'no_valid_role' }, meta);
       throw new ForbiddenError('Your account has no valid role. Contact an administrator.');
+    }
+
+    if (googleOnly(user)) {
+      // Checked only after the right password, so it does not tell a stranger which usernames are admins.
+      await updateLatest(credentials, user.User_ID, () => ({ Failed_Attempts: 0, Locked_Until: '' }), { userId: user.User_ID, requestId: meta.requestId });
+      await audit('LOGIN_BLOCKED', user.User_ID, { method: 'password', reason: 'google_only', ip: meta.ip }, meta);
+      throw new ForbiddenError(GOOGLE_ONLY_MSG);
     }
 
     const upgrade = needsRehash(cred.Password_Hash, passwordParams) ? await hashPassword(password, passwordParams) : null;
@@ -241,6 +257,11 @@ function createAuthService({
     if (!user) {
       await revokeSession(session.Session_ID, 'user_inactive', meta);
       throw new UnauthorizedError('Your account is not active.');
+    }
+    if (googleOnly(user) && session.Auth_Method !== 'google') {
+      // A session started with a password before the switch was turned on ends: sign in again with Google.
+      await revokeSession(session.Session_ID, 'google_only', meta);
+      throw new UnauthorizedError(GOOGLE_ONLY_MSG);
     }
 
     const token = newRefreshToken();

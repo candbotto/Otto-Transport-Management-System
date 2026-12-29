@@ -51,7 +51,7 @@ function authRoutes({ authService, config }) {
 
   router.get('/config', (req, res) => {
     // Public: lets the login page know which sign-in buttons to show.
-    res.json({ data: { googleEnabled: authService.googleEnabled, googleClientId: config.auth.googleClientId || null } });
+    res.json({ data: { googleEnabled: authService.googleEnabled, googleClientId: config.auth.googleClientId || null, adminGoogleOnly: Boolean(config.auth.adminGoogleOnly && authService.googleEnabled) } });
   });
 
   router.post('/refresh', requireAppHeader, async (req, res) => {
