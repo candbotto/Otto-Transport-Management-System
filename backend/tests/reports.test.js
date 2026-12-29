@@ -90,6 +90,9 @@ test('reports: only Super Admin and Admin get cost totals', () => {
   const out = { data: [1], page: 1, pageSize: 15, pages: 1, total: 1, latestDate: '2026-12-01', summary: { amount: 99, products: ['DIESEL'] }, byVehicle: [{ amount: 99 }] };
   assert.deepEqual(entriesOnly({ user: { role: 'OPERATOR' } }, out), { data: [1], page: 1, pageSize: 15, pages: 1, total: 1, latestDate: '2026-12-01', summary: { products: ['DIESEL'] } });
   assert.equal(entriesOnly({ user: { role: 'ADMIN' } }, out).byVehicle.length, 1);
-  for (const role of ['MANAGER', 'SUPERVISOR', 'OPERATOR', 'VIEWER']) assert.equal(hasPermission(role, 'reports:read'), false, role);
+  for (const role of ['CB_ADMIN', 'MANAGER', 'SUPERVISOR', 'OPERATOR', 'APPROVER', 'VIEWER']) {
+    for (const p of ['reports:read', 'reports:export', 'budgets:read', 'savings:read']) assert.equal(hasPermission(role, p), false, `${role} ${p}`);
+  }
+  assert.deepEqual(entriesOnly({ user: { role: 'CB_ADMIN' } }, out).byVehicle, undefined); // C&B Admin: no cost totals in entry lists either
   for (const role of ['SUPER_ADMIN', 'ADMIN']) assert.equal(hasPermission(role, 'reports:read'), true, role);
 });

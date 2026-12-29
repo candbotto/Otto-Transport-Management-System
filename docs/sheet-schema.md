@@ -419,7 +419,7 @@ dashboard ran the whole trip calculation twice per open. Nothing in the sheets, 
   dashboard, reports, after saves, a delete and Refresh) – all identical.
 
 ## Storage and archive (24 Dec 2026)
-- **New role `CB_ADMIN` (C&B Admin)**: everything Admin has, plus `storage:read` / `storage:manage`. The Storage
+- **New role `CB_ADMIN` (C&B Admin)**: everything Admin has, plus `storage:read` / `storage:manage` – except costs: since 29 Dec 2026 no Reports, budgets, savings or cost totals (costs only for Super Admin and Admin). The Storage
   menu shows only for Super Admin and C&B Admin – never the client's Admin. Assign it in Admin → Users.
 - **Storage page** (`GET /api/v1/storage`): cells used per tab and in total for the main and archive spreadsheets
   (Google's limit: 20 million cells per spreadsheet since Sept 2026, 10 million before), rows with data and date
@@ -687,7 +687,7 @@ sheets (cleaning, food) list the month's bill approvals under the table. Prints 
 
 ## 28 Dec 2026 – Downloads by role (no sheet change)
 - Lists (trips, fuel, FASTag, maintenance, food, cleaning, overtime, masters) and bills: one **Export** button → Excel or PDF
-  for everyone; **Excel with working** and **CSV** for Admin, C&B Admin and Super Admin.
+  for everyone; **Excel with working** and **CSV** for Admin and Super Admin (C&B Admin removed 29 Dec 2026 – costs only for Super Admin and Admin).
 - Report tabs: Download Excel, PDF, PPT; admins also Excel with working (live SUM / ratio formulas, recalculated on open,
   plus a "How it is worked out" sheet) and CSV (UTF-8, plain numbers).
 - Admin › Audit log: Export (Super Admin only). Backups stay in Admin › Storage.

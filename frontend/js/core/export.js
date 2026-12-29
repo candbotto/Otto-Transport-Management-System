@@ -7,7 +7,7 @@ import { auth } from './auth.js';
  *   Admin, C&B Admin, Super Admin: also "Excel with working" (live formulas + a "How it is worked out" sheet) and CSV.
  * Report tabs keep their PPT button; Super Admin also has the backups (Admin › Storage) and the Audit log export.
  */
-const ADMIN_ROLES = new Set(['SUPER_ADMIN', 'ADMIN', 'CB_ADMIN']);
+const ADMIN_ROLES = new Set(['SUPER_ADMIN', 'ADMIN']); // 29 Dec 2026: costs (Excel with working totals) only for Super Admin and Admin
 export const isAdminRole = () => ADMIN_ROLES.has((auth.user || {}).role);
 
 /**

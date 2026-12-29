@@ -218,7 +218,8 @@ const COMMON = {
 
 function roleGuide(role) {
   const r = String(role || '').toUpperCase();
-  if (['SUPER_ADMIN', 'ADMIN', 'CB_ADMIN'].includes(r)) return 'admin';
+  if (['SUPER_ADMIN', 'ADMIN'].includes(r)) return 'admin';
+  if (r === 'CB_ADMIN') return 'manager'; // 29 Dec 2026: no cost reports for C&B Admin, so the guide without them
   if (r === 'APPROVER') return 'head';
   if (r === 'MANAGER') return 'manager';
   return 'entry';

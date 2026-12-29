@@ -13,7 +13,7 @@
  * client's ADMIN.
  *
  * Costs: every cost summary (by vehicle, by driver, monthly, cost per KM, cleaning amount…)
- * is behind reports:read, which only SUPER_ADMIN, CB_ADMIN and ADMIN have. Entry screens show the
+ * is behind reports:read, which only SUPER_ADMIN and ADMIN have (29 Dec 2026). Entry screens show the
  * entries themselves (an operator types the bill amount) but no totals.
  */
 const MODULES = Object.freeze([
@@ -32,7 +32,7 @@ const TRANSACTIONS = ['trips', 'fuel', 'maintenance', 'fastag', 'food', 'cleanin
   'otherExpenses', 'tyres', 'accidents',
   // Bus allocation and the weekly duty plan (26 Dec 2026).
   'busAllocations', 'duties'];
-// Cost planning and control – Super Admin, C&B Admin and Admin only (costs stay with them).
+// Cost planning and control – Super Admin and Admin only (costs stay with them).
 const COST_ADMIN = ['budgets', 'savings', 'monthLocks', 'settings'];
 const APPROVABLE = ['trips', 'fuel', 'maintenance', 'food', 'cleaning', 'overtime'];
 // Monthly bills (27 Dec 2026): read = see status; create = send for approval; approve = act at your level (see bills.service).
@@ -62,16 +62,17 @@ const ROLES = Object.freeze({
   },
   CB_ADMIN: {
     label: 'C&B Admin',
-    description: 'Everything an Admin has, plus Storage (sheet size, archive) – for C&B Consulting & Beyond only',
+    description: 'All transport data, approvals and Storage (sheet size, archive) – no cost reports; for C&B Consulting & Beyond only',
     permissions: [
       ...BILLS_ALL,
       'dashboard:read', 'users:read', 'audit:read',
       ...each([...MASTERS, ...TRANSACTIONS], ['read', 'create', 'update', 'delete', 'manage']),
       ...each(APPROVABLE, ['approve']),
-      'approvals:read', 'approvals:approve', 'reports:read', 'reports:export',
+      // 29 Dec 2026 (owner's rule): costs only for Super Admin and Admin – no Reports, budgets or savings here.
+      'approvals:read', 'approvals:approve',
       'storage:read', 'storage:manage', 'cleanup:read', 'cleanup:manage',
       'sms:read', 'sms:create', 'sms:manage',
-      ...each(COST_ADMIN, ['read', 'create', 'update', 'delete', 'manage']),
+      ...each(['monthLocks', 'settings'], ['read', 'create', 'update', 'delete', 'manage']),
     ],
   },
   MANAGER: {
