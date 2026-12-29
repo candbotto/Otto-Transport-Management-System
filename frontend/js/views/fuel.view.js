@@ -6,8 +6,7 @@ import { searchable } from '../core/searchselect.js';
 import { auth } from '../core/auth.js';
 import { confirmDialog } from '../core/dialog.js';
 import {
-  money, monthStart, pager, downloadCsv, toast, autoLatestMonth, entryForm, filterBar,
-} from './expense.parts.js';
+  money, monthStart, pager, downloadCsv, toast, autoLatestMonth, entryForm, filterBar, linkParams } from './expense.parts.js';
 
 /** Fuel: fills list with add / edit. Cost totals are in Reports (Super Admin / Admin). */
 export async function render(outlet) {
@@ -17,6 +16,10 @@ export async function render(outlet) {
     api.get('/api/v1/vendors').catch(() => []), api.get('/api/v1/fuel-cards').catch(() => []),
   ]);
   const state = { from: monthStart(), to: todayIst(), vehicle: '', vtype: '', product: '', scope: 'all', q: '', page: 1 };
+  const link = linkParams(); // Ask OTMS: open on the vehicle and dates in the link
+  if (link.from) { state.from = link.from; state.to = link.to; }
+  if (link.vehicle) state.vehicle = link.vehicle;
+  const fromLink = Boolean(link.from || link.vehicle);
   const cardRef = (id) => (cards.find((c) => c.Card_ID === id) || {}).Card_Reference || id;
   const isGv = (type) => /^g\.?\s*v$|goods/i.test(String(type || '').trim());
 
@@ -30,7 +33,7 @@ export async function render(outlet) {
     h('select', { 'aria-label': 'Vehicles', onchange: change('scope') },
       h('option', { value: 'all' }, 'All vehicles and generator'), h('option', { value: 'master' }, 'Vehicle master only'), h('option', { value: 'outside' }, 'Only not in the master')),
     h('select', { 'aria-label': 'Vehicle', onchange: change('vehicle'), id: 'f-vehicle' }, h('option', { value: '' }, 'Every vehicle'),
-      vehicles.map((v) => h('option', { value: v.Vehicle_ID }, v.Vehicle_No))),
+      vehicles.map((v) => h('option', { value: v.Vehicle_ID, selected: state.vehicle === v.Vehicle_ID }, v.Vehicle_No))),
     typeSel,
     productSel,
     h('input', { type: 'search', placeholder: 'Search bill no, bunk, remarks…', 'aria-label': 'Search', oninput: (e) => { clearTimeout(t); t = setTimeout(() => change('q')(e), 400); } }));
@@ -47,7 +50,7 @@ export async function render(outlet) {
     fromBox.value = from; toBox.value = to;
     load();
   }
-  let first = true;
+  let first = !fromLink;
   let seq = 0;
   async function load() {
     const mine = ++seq;

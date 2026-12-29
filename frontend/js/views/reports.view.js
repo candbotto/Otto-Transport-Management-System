@@ -2,8 +2,7 @@ import { h, mount, formatNumber, formatDate, todayIst } from '../core/dom.js';
 import { reportButtons, printTable, wholeMonth } from './report.out.js';
 import { api } from '../core/api.js';
 import {
-  money, monthStart, monthRange, tiles, vehicleTable, downloadCsv, toast, filterBar,
-} from './expense.parts.js';
+  money, monthStart, monthRange, tiles, vehicleTable, downloadCsv, toast, filterBar, linkParams } from './expense.parts.js';
 
 /**
  * Reports – every cost figure, for Super Admin and Admin only (the server refuses everyone else).
@@ -25,6 +24,9 @@ export const td = (v, isNum) => h('td', { class: isNum ? 'num' : null }, v);
 export function periodScreen(outlet, opts) {
   const { name = 'Report', title, note, draw, extraFilters = [] } = opts;
   const state = { from: monthStart(), to: todayIst() };
+  const link = linkParams(); // Ask OTMS: open on the dates (and vehicle) in the link
+  if (link.from) { state.from = link.from; state.to = link.to > todayIst() ? todayIst() : link.to; }
+  if (link.vehicle) state.openVehicle = link.vehicle;
   const body = h('div');
   const busy = h('div', { class: 'progress', hidden: true }, h('i'));
   // Keep the date boxes themselves: the filter bar moves them, so looking them up inside `filters` later fails.
@@ -40,7 +42,7 @@ export function periodScreen(outlet, opts) {
     load();
   };
   let seq = 0;
-  let first = true;
+  let first = !link.from;
   // On first open: when this month has nothing yet, show the latest month that has data.
   const latest = (latestDate) => {
     if (!first || !latestDate || latestDate >= state.from) return false;

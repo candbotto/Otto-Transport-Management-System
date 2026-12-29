@@ -4,7 +4,7 @@ import { wireVehicleDriver } from '../core/vehicle-driver.js';
 import { viewButton } from './entry.view.js';
 import { auth } from '../core/auth.js';
 import { dialog, confirmDialog } from '../core/dialog.js';
-import { autoLatestMonth, filterBar, downloadCsv } from './expense.parts.js';
+import { autoLatestMonth, filterBar, downloadCsv, linkParams } from './expense.parts.js';
 import { searchable } from '../core/searchselect.js';
 
 const PAGE = 15;
@@ -159,6 +159,12 @@ export async function render(outlet) {
   ]);
   const activeVehicles = vehicles.filter((v) => v.Status !== 'Inactive');
   const state = { from: monthStart(), to: todayIst(), vehicle: '', driver: '', route: '', type: '', shift: '', arrival: '', load: '', q: '', page: 1, result: null };
+  // A link with a vehicle and dates (Ask OTMS) opens on exactly those, without jumping to another month.
+  const link = linkParams();
+  if (link.from) { state.from = link.from; state.to = link.to; }
+  if (link.vehicle) state.vehicle = link.vehicle;
+  const fromLink = Boolean(link.from || link.vehicle);
+  if (fromLink) prefetched = null;
 
   // ---------- filters ----------
   const input = (attrs, key, debounce = 0) => {
@@ -203,7 +209,7 @@ export async function render(outlet) {
     fromBox.value = from; toBox.value = to;
     load();
   }
-  let first = true;
+  let first = !fromLink;
   let seq = 0;
   async function load() {
     const mine = ++seq;

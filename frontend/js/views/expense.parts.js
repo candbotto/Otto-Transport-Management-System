@@ -134,6 +134,17 @@ export function periodButtons(set) {
  * On first load: if nothing is in the current month but there is older data,
  * jump to the latest month that has data (e.g. statements end last month).
  */
+/**
+ * 29 Dec 2026: options carried in the link, e.g. #/daily/trips?vehicle=VEH-0012&from=2026-11-01&to=2026-11-30
+ * (Ask OTMS answers link straight to the screen with the same vehicle and dates).
+ */
+export function linkParams() {
+  const q = new URLSearchParams(window.location.hash.split('?')[1] || '');
+  const iso = (k) => (/^\d{4}-\d{2}-\d{2}$/.test(q.get(k) || '') ? q.get(k) : '');
+  const from = iso('from'); const to = iso('to');
+  return { from: from && to ? (from <= to ? from : to) : '', to: from && to ? (from <= to ? to : from) : '', day: iso('day'), vehicle: (q.get('vehicle') || '').trim(), q: (q.get('q') || '').trim() };
+}
+
 export function autoLatestMonth(res, state, set) {
   if (res.total || !res.latestDate || !state.from || res.latestDate >= state.from) return false;
   const [f, t] = monthRange(res.latestDate);

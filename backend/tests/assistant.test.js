@@ -59,6 +59,7 @@ test('assistant: without AI the word match answers trips for one vehicle from th
   const a = await bot.ask({ question: 'How many trips did TEST 0001 run this month?', user: ENTRY });
   assert.equal(a.topic, 'trips'); assert.equal(a.via, 'words');
   assert.match(a.lines[0], /TEST 0001 .*2 trips, 550 KM, 40 passengers/);
+  assert.equal(a.links[0].route, '#/daily/trips?vehicle=VEH-9001&from=2026-12-01&to=2026-12-22'); // opens the same vehicle and dates
 });
 
 test('assistant: AI only sorts the question – figures still come from OTMS; last 4 digits find the vehicle', async () => {
@@ -69,16 +70,32 @@ test('assistant: AI only sorts the question – figures still come from OTMS; la
   assert.ok(a.lines.some((l) => /Fuel cost: ₹22,000/.test(l))); // admin sees the cost
 });
 
-test('assistant: costs only for Super Admin and Admin', async () => {
+test('assistant: costs only for Super Admin and Admin – others see no cost figure, link, example or mention', async () => {
   const bot = setup()(null);
+  for (const role of ['DATA_ENTRY', 'CB_ADMIN', 'MANAGER', 'APPROVER', 'VIEWER']) {
+    const who = { id: `USR-${role}`, role };
+    const no = await bot.ask({ question: 'total cost this month', user: who });
+    assert.match(no.lines[0], /only answer questions about OTMS data/, role);
+    assert.equal(/₹|cost|Admin/i.test(JSON.stringify(no.lines)), false, role);
+    const fuelOnly = await bot.ask({ question: 'diesel of TEST 0002 this month', user: who });
+    assert.equal(JSON.stringify(fuelOnly).includes('₹'), false, role);
+    assert.equal(fuelOnly.links.some((l) => l.route.startsWith('#/reports')), false, role);
+    assert.equal(bot.samples(who).some((x) => /cost/i.test(x)), false, role);
+    const help = await bot.ask({ question: 'how do I export a report?', user: who });
+    assert.equal(help.links.some((l) => l.route.startsWith('#/reports')), false, role);
+  }
+  assert.ok(setup()(null).samples(ADMIN).some((x) => /Costliest/.test(x)));
+  assert.ok(setup()(null).samples({ id: 'S', role: 'SUPER_ADMIN' }).some((x) => /Costliest/.test(x)));
   const no = await bot.ask({ question: 'total cost this month', user: ENTRY });
-  assert.match(no.lines[0], /only for Super Admin and Admin/);
   assert.equal(JSON.stringify(no).includes('₹'), false);
   const fuel = await bot.ask({ question: 'diesel litres of TEST 0002 this month', user: ENTRY });
   assert.equal(JSON.stringify(fuel).includes('₹'), false); // no fuel cost for data entry
   const yes = await bot.ask({ question: 'total cost this month', user: ADMIN });
   assert.match(yes.lines[0], /total ₹34,500/);
   assert.doesNotMatch(yes.lines[0], /object Object/);
+  assert.equal(yes.links[0].route, '#/reports/mis?from=2026-12-01&to=2026-12-22');
+  const one = await bot.ask({ question: 'cost of TEST 0001 last month', user: ADMIN });
+  assert.equal(one.links[0].route, '#/reports/mis?vehicle=VEH-9001&from=2026-11-01&to=2026-11-30');
 });
 
 test('assistant: off-topic and broken AI replies stay inside OTMS', async () => {
@@ -95,6 +112,7 @@ test('assistant: periods, missing trips, help and the hourly limit', async () =>
   assert.deepEqual(last.period, { from: '2026-11-01', to: '2026-11-30' });
   const miss = await bot.ask({ question: 'vehicles with no trip today', user: ENTRY });
   assert.match(miss.lines[0], /22 Dec 2026: 1 of 2 vehicles/);
+  assert.deepEqual(miss.links.map((l) => l.route), ['#/dashboard?day=2026-12-22', '#/daily/trips?from=2026-12-22&to=2026-12-22']);
   const help = await bot.ask({ question: 'How do I send a monthly bill?', user: ENTRY });
   assert.match(help.lines[0], /Monthly Bills › Bills › Open & send/);
   let a;

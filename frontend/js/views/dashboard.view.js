@@ -1,7 +1,7 @@
 import { h, mount, formatDate, formatNumber, todayIst } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
-import { tiles, toast, filterBar, monthStart } from './expense.parts.js';
+import { tiles, toast, filterBar, monthStart, linkParams } from './expense.parts.js';
 
 /**
  * Dashboard – what needs attention today, for everyone. No cost figures here (those are in Reports).
@@ -40,6 +40,12 @@ const pick = { day: '', from: '', to: '' };
 export async function render(outlet) {
   const user = auth.user;
   const today = todayIst();
+  const link = linkParams(); // Ask OTMS: #/dashboard?day=… or ?from=…&to=… – used once, then the link is cleaned
+  if (link.day || link.from) {
+    pick.day = link.day && link.day !== today ? link.day : '';
+    if (link.from) { pick.from = link.from; pick.to = link.to; }
+    history.replaceState(null, '', '#/dashboard');
+  }
   const day = pick.day || today;
   const from = pick.from === null ? '' : (pick.from || monthStart());
   const to = pick.to === null ? '' : (pick.to || today);

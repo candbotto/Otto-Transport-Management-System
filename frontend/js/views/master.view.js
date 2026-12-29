@@ -44,12 +44,13 @@ export async function render(outlet, { route }) {
   ]);
   // Registers with a date (expenses, accidents) list the newest first.
   const order = (list) => (cfg.newestFirst ? list.slice().sort((a, b) => String(b[cfg.newestFirst] || '').localeCompare(String(a[cfg.newestFirst] || '')) || String(b[cfg.idField]).localeCompare(String(a[cfg.idField]), 'en', { numeric: true })) : list);
-  const state = { rows: order(rows), q: '', status: '', expiry: '', page: 1 };
+  const linkQ = new URLSearchParams(window.location.hash.split('?')[1] || '').get('q') || ''; // Ask OTMS: open on one vehicle
+  const state = { rows: order(rows), q: linkQ.toLowerCase().trim(), status: '', expiry: '', page: 1 };
 
   const reload = async () => { state.rows = order(await api.get(`/api/v1/${cfg.path}`)); draw(); };
 
   // ---------- toolbar ----------
-  const search = h('input', { type: 'search', placeholder: `Search ${cfg.title.toLowerCase()}`, 'aria-label': `Search ${cfg.title}`,
+  const search = h('input', { type: 'search', value: linkQ, placeholder: `Search ${cfg.title.toLowerCase()}`, 'aria-label': `Search ${cfg.title}`,
     oninput: (e) => { state.q = e.target.value.toLowerCase().trim(); state.page = 1; draw(); } });
   const statusSel = h('select', { 'aria-label': 'Filter by status', onchange: (e) => { state.status = e.target.value; state.page = 1; draw(); } },
     h('option', { value: '' }, 'All statuses'), h('option', { value: 'Active' }, 'Active'), h('option', { value: 'Inactive' }, 'Inactive'));

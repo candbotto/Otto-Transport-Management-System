@@ -141,6 +141,11 @@ export async function renderMis(outlet) {
         { legend: [['Running', C.good], ['Under repair', C.bad], ['Idle', C.none]],
           table: r.daily.length ? table([['Date'], ['Running', 1], ['Under repair', 1], ['Idle', 1]], r.daily.map((d) => h('tr', {}, td(formatDate(d.date)), td(plain(d.running), true), td(plain(d.repair), true), td(plain(d.idle), true)))) : null });
 
+      if (state.openVehicle) { // a link for one vehicle (Ask OTMS): show its entries once
+        const want = state.openVehicle; delete state.openVehicle;
+        const v = r.vehicles.find((x) => x.Vehicle_ID === want);
+        if (v) setTimeout(() => openVehicle(v, state), 300);
+      }
       const vehRows = r.vehicles.map((v) => h('tr', { class: 'click', title: 'Click to see the entries', onclick: () => openVehicle(v, state) },
         td(h('b', {}, v.Vehicle_No)), td(v.Vehicle_Type || '—'),
         td(plain(v.trips), true), td(plain(v.km), true), td(rs(v.operating), true), td(v.fixed ? rs(v.fixed) : h('span', { class: 's' }, '—'), true), td(h('b', {}, rs(v.overall)), true),

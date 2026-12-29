@@ -28,7 +28,7 @@ export async function render(outlet, { name }) {
       b.tabIndex = k === key ? 0 : -1;
     });
     const url = `#/masters/${key}`;
-    if (window.location.hash !== url) history.replaceState(null, '', url);
+    if (window.location.hash.split('?')[0] !== url) history.replaceState(null, '', url); // keeps ?q=… from an Ask OTMS link
     document.getElementById('page-title').textContent = `Masters · ${MASTER_SCREENS[key].title}`;
     document.title = `Masters · ${MASTER_SCREENS[key].title} · OTMS`;
     mount(area, h('p', { class: 'note' }, 'Loading…'));
