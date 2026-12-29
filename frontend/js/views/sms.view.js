@@ -43,7 +43,8 @@ async function statusBanner() {
 // ====================================================================== Breakdown SMS
 export async function renderBreakdown(outlet) {
   const [vehicles, banner] = await Promise.all([api.get('/api/v1/vehicles').catch(() => []), statusBanner()]);
-  const buses = vehicles.filter((v) => v.Status !== 'Inactive' && ['bus', 'gv', 'tanker'].includes(String(v.Vehicle_Type || '').toLowerCase()))
+  // 29 Dec 2026: only buses are allocated at a breakdown – both lists show buses only.
+  const buses = vehicles.filter((v) => v.Status !== 'Inactive' && String(v.Vehicle_Type || '').trim().toLowerCase() === 'bus')
     .sort((a, b) => String(a.Vehicle_No).localeCompare(String(b.Vehicle_No)));
   let templates = await api.get('/api/v1/sms/templates').catch(() => []);
   templates = templates.filter((t) => t.Status !== 'Inactive' && t.Event_Type !== 'General');
