@@ -64,6 +64,23 @@ function monthsCovered(from, to) {
   return total;
 }
 
+/** The months a period touches, each with the share of it inside the period (by days): [{ month: '2026-11', share: 0.5 }]. */
+function monthParts(from, to) {
+  const out = [];
+  if (!from || !to || to < from) return out;
+  let y = Number(from.slice(0, 4)); let m = Number(from.slice(5, 7));
+  for (;;) {
+    const mm = String(m).padStart(2, '0');
+    const dim = daysInMonth(y, m);
+    const mStart = `${y}-${mm}-01`; const mEnd = `${y}-${mm}-${String(dim).padStart(2, '0')}`;
+    if (mStart > to) break;
+    const a = from > mStart ? from : mStart; const b = to < mEnd ? to : mEnd;
+    out.push({ month: `${y}-${mm}`, share: daysBetween(a, b) / dim, end: mEnd });
+    m += 1; if (m > 12) { m = 1; y += 1; }
+  }
+  return out;
+}
+
 /** Fixed cost of one vehicle per month: EMI / lease / hire + (insurance + road tax + permit) ÷ 12. */
 function vehicleMonthlyFixed(v) {
   const emi = num(v.EMI_Lease_Monthly) || 0;
@@ -190,4 +207,5 @@ function availability(totalDays, repair) { return percent((num(totalDays) || 0) 
 module.exports = {
   num, round2, ratio, percent, change, daysBetween, monthsCovered,
   MAX_FILL_GAP_KM, vehicleMonthlyFixed, driverMonthly, fullTankKmpl, odometerKmpl, expectedLitres, excessFuelCost, repairDays, availability, spreadAmount, tyreCostPerKm,
+  monthParts,
 };

@@ -78,8 +78,23 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
 
   /** Reads every tab once and turns rows into plain records with ISO dates and numbers. */
   async function load() {
-    const names = ['vehicles', 'drivers', 'trips', 'fuel', 'maintenance', 'fastag', 'food', 'otherExpenses', 'tyres', 'accidents', 'budgets', 'settings', 'cleaning', 'cleaningMonths'];
-    const [allVehicles, drivers, trips, fuel, maint, tags, food, other, tyres, accidents, budgets, settings, cleaning, cleaningMonths] = await Promise.all(names.map(rowsOf));
+    const names = ['vehicles', 'drivers', 'trips', 'fuel', 'maintenance', 'fastag', 'food', 'otherExpenses', 'tyres', 'accidents', 'budgets', 'settings', 'cleaning', 'cleaningMonths', 'driverSalary'];
+    const [allVehicles, drivers, trips, fuel, maint, tags, food, other, tyres, accidents, budgets, settings, cleaning, cleaningMonths, salaryRows] = await Promise.all(names.map(rowsOf));
+    // 29 Dec 2026: driver salary by month from the salary registers (Driver_Salary). byMonth: month → driver → figures.
+    const salary = { byMonth: new Map(), latestFixed: new Map(), first: '', last: '' };
+    for (const s of salaryRows) {
+      const mt = String(s.Salary_Month || '').trim().match(/^(\d{4})-(\d{1,2})/);
+      const drv = key(s.Driver_ID);
+      if (!mt || !drv) continue;
+      const ym = `${mt[1]}-${mt[2].padStart(2, '0')}`;
+      const fixed = F.num(s.Fixed_Gross) || 0; const earned = F.num(s.Earned_Gross) || 0;
+      if (!salary.byMonth.has(ym)) salary.byMonth.set(ym, new Map());
+      const book = salary.byMonth.get(ym); const prev = book.get(drv);
+      book.set(drv, { fixed: (prev ? prev.fixed : 0) + fixed, earned: (prev ? prev.earned : 0) + earned });
+      const lf = salary.latestFixed.get(drv);
+      if (fixed > 0 && (!lf || ym > lf.month)) salary.latestFixed.set(drv, { month: ym, fixed });
+      if (earned > 0 || fixed > 0) { if (!salary.first || ym < salary.first) salary.first = ym; if (ym > salary.last) salary.last = ym; }
+    }
     // 28 Dec 2026: Reports count only vehicles with Include_In_MIS = Yes (Bus, Gv, Tanker by default) – see config/mis-scope.js.
     const vehicles = allVehicles.filter(inMis);
     const misIds = misVehicleIds(allVehicles);
@@ -130,7 +145,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     for (const s of settings) { const n = F.num(s.Setting_Value); if (s.Setting_Key && n !== null) limits[s.Setting_Key] = n; }
     return {
       vehicles, drivers, T: T.filter(mine(false)), Fu: Fu.filter(mine(false)), M: M.filter(mine(false)), G: G.filter(mine(false)),
-      Fo: Fo.filter(mine(true)), O: O.filter(mine(true)), Ty: Ty.filter(mine(false)), A: A.filter(mine(false)), C, budgets, working, limits,
+      Fo: Fo.filter(mine(true)), O: O.filter(mine(true)), Ty: Ty.filter(mine(false)), A: A.filter(mine(false)), C, budgets, working, limits, salary,
       misIds, scope: scopeLabel(allVehicles),
     };
   }
@@ -220,13 +235,35 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       else put('otherVar', 'var');
     }
 
-    // Employee fixed cost: drivers active in the period (joined on or before its end). Not linked to a vehicle.
+    // Employee fixed cost (29 Dec 2026), month by month, not linked to a vehicle:
+    //   a month with a salary register in Driver_Salary → every driver's Earned Gross that month (what was really paid);
+    //   a month after the last register (not uploaded yet) → each active driver's latest Fixed Gross, as an estimate;
+    //   otherwise → Monthly salary + benefits from the driver master (the old way).
+    // Part months by days. Earned Gross has no OT or food – those are counted on their own.
     let salaries = 0;
+    const salaryBasis = { earned: [], estimated: [], master: [] };
     if (!filtered) {
-      for (const d of drivers) {
-        if (d.Status === 'Inactive') continue;
-        const j = anyDate(d.Joining_Date); if (j && j > to) continue;
-        salaries += F.driverMonthly(d) * months;
+      const book = data.salary || { byMonth: new Map(), latestFixed: new Map(), last: '' };
+      // Reports count buses, Gvs and tankers only, so a driver whose type is only Car (or another non-MIS type) is left out.
+      // A blank type or one that includes Bus / Gv / Tanker counts; a paid driver not in the master counts.
+      const typeOfDriver = new Map(drivers.map((d) => [key(d.Driver_ID), String(d.Driver_Type || '').toLowerCase()]));
+      const countsInMis = (id) => { const t = typeOfDriver.get(id); return t === undefined || !t.trim() || /bus|gv|tanker/.test(t); };
+      for (const part of F.monthParts(from, to)) {
+        const paid = book.byMonth.get(part.month);
+        if (paid && [...paid.values()].some((x) => x.earned > 0)) {
+          let tot = 0; for (const [id, x] of paid) if (countsInMis(id)) tot += x.earned;
+          salaries += tot * part.share; salaryBasis.earned.push(part.month); continue;
+        }
+        const estimate = Boolean(book.last && part.month > book.last);
+        let tot = 0;
+        for (const d of drivers) {
+          if (d.Status === 'Inactive' || !countsInMis(key(d.Driver_ID))) continue;
+          const j = anyDate(d.Joining_Date); if (j && j > part.end) continue;
+          const lf = estimate ? book.latestFixed.get(key(d.Driver_ID)) : null;
+          tot += lf ? lf.fixed : F.driverMonthly(d);
+        }
+        salaries += tot * part.share;
+        if (tot > 0) (estimate ? salaryBasis.estimated : salaryBasis.master).push(part.month);
       }
     }
 
@@ -304,7 +341,8 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     };
     const categories = CATEGORIES.map((name) => ({ name, amount: r2(cat[name]), fixed: FIXED_CATS.has(name), share: r2(F.percent(cat[name], overall)) }));
     const rowsOut = list.map((v) => Object.fromEntries(Object.entries(v).filter(([k]) => !k.startsWith('_')))).sort((a, b) => b.overall - a.overall);
-    return { kpis, categories, cat, vehicles: rowsOut, filtered };
+    kpis.driverSalary = r2(salaries);
+    return { kpis, categories, cat, vehicles: rowsOut, filtered, salaryBasis };
   }
 
   /** What is still empty in the sheets, so the screen can say which inputs would complete the figures. */
@@ -313,7 +351,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     const d = data.drivers.filter((x) => x.Status !== 'Inactive');
     const has = (rows, f) => rows.filter((r) => String(r[f] ?? '').trim() !== '').length;
     return [
-      { field: 'Driver salary / benefits', where: 'Masters › Drivers', filled: Math.max(has(d, 'Monthly_Salary'), has(d, 'Monthly_Benefits')), of: d.length, needed: 'Employee cost per KM, fixed cost' },
+      { field: 'Driver salary', where: 'Driver_Salary sheet (salary registers)', filled: data.salary && data.salary.last ? d.filter((x) => [...data.salary.byMonth.values()].some((b) => b.has(key(x.Driver_ID)))).length : Math.max(has(d, 'Monthly_Salary'), has(d, 'Monthly_Benefits')), of: d.length, needed: 'Employee cost per KM, fixed cost' },
       { field: 'EMI, insurance, road tax, permit cost', where: 'Masters › Vehicles (or Daily Entry › Other expenses)', filled: Math.max(...['EMI_Lease_Monthly', 'Insurance_Annual_Cost', 'Road_Tax_Annual_Cost', 'Permit_Annual_Cost'].map((f) => has(v, f))), of: v.length, needed: 'Fixed and overall cost' },
       { field: 'Benchmark KM per litre', where: 'Masters › Vehicles', filled: has(v, 'Benchmark_KMPL'), of: v.length, needed: 'Expected litres, excess fuel cost, mileage alerts' },
       { field: 'Monthly target KM', where: 'Masters › Vehicles', filled: has(v, 'Monthly_Target_KM'), of: v.length, needed: 'KM utilization %' },
@@ -469,6 +507,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
       kpis, targets, categories: cur.categories, vehicles: cur.vehicles, top10, kmplVsBenchmark, trend, ownership, budget,
       daily: dailyStatus(data, from, to, filters), inputs: inputs(data), minKmForRank: MIN_KM_FOR_RANK, latestDate, scope: data.scope,
       odometerChecks: odometerChecks(data, from, to, filters),
+      salaryBasis: cur.salaryBasis, // 29 Dec 2026: which months used earned gross, an estimate from fixed gross, or the driver master
     };
   }
 

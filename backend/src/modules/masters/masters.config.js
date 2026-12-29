@@ -32,6 +32,8 @@ const SETTING_KEYS = ['kmplBelowPct', 'costAbovePct', 'idleDays', 'deadKmPct', '
 const MASTERS = Object.freeze({
   vehicles: {
     entity: 'vehicles', path: 'vehicles', perm: 'vehicles', label: 'Vehicle',
+    // 29 Dec 2026: cost fields – only Super Admin and Admin (reports:read) see or change them.
+    costFields: ['Purchase_Cost', 'EMI_Lease_Monthly', 'Insurance_Annual_Cost', 'Road_Tax_Annual_Cost', 'Permit_Annual_Cost'],
     fields: {
       Vehicle_No: { type: 'upper', required: true, max: 20, unique: true, pattern: /^[A-Z0-9][A-Z0-9 -]{2,19}$/, patternMessage: 'letters, numbers, spaces and hyphens only' },
       Vehicle_Type: { type: 'text', max: 50 },
@@ -71,6 +73,7 @@ const MASTERS = Object.freeze({
   },
   drivers: {
     entity: 'drivers', path: 'drivers', perm: 'drivers', label: 'Driver',
+    costFields: ['Monthly_Salary', 'Monthly_Benefits'], // 29 Dec 2026: salary only for Super Admin and Admin
     fields: {
       Employee_ID: { type: 'upper', max: 30, unique: true },
       Driver_Name: { type: 'text', required: true, max: 100 },

@@ -74,6 +74,20 @@ async function openVehicle(vehicle, state) {
   dialog(`${vehicle.Vehicle_No} – entries`, body, async () => true, 'Close');
 }
 
+// 29 Dec 2026: where the driver salary in these figures comes from (salary registers, an estimate, or the driver master).
+function salaryNote(r) {
+  const b = r.salaryBasis;
+  if (!b || r.filtered || !(b.earned.length || b.estimated.length || b.master.length)) return null;
+  const name = (ym) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const list = (a) => (a.length > 3 ? `${name(a[0])} – ${name(a[a.length - 1])} (${a.length} months)` : a.map(name).join(', '));
+  const parts = [];
+  if (b.earned.length) parts.push(`earned gross from the salary registers for ${list(b.earned)}`);
+  if (b.estimated.length) parts.push(`${list(b.estimated)} estimated from each driver's latest fixed gross (register not uploaded yet)`);
+  if (b.master.length) parts.push(`${list(b.master)} from the monthly salary in Masters › Drivers`);
+  const total = r.kpis.driverSalary ? ` · ${inrShort(r.kpis.driverSalary.value)} in this period` : '';
+  return h('p', { class: 'note salary-note' }, h('b', {}, 'Driver salary: '), `${parts.join('; ')}${total}. OT and food are counted separately.`);
+}
+
 // ---------------------------------------------------------------- Fleet MIS
 export async function renderMis(outlet) {
   await periodScreen(outlet, {
@@ -182,7 +196,7 @@ export async function renderMis(outlet) {
       return [
         h('div', { class: 'tbl-tools' }, h('p', { class: 's grow' }, `Compared with ${formatDate(r.previous.from)} – ${formatDate(r.previous.to)}.`, r.scope ? h('span', { class: 'scope-note' }, ` Counted: ${r.scope.label} of ${r.scope.of}.`) : null), packBtn),
         r.filtered ? h('p', { class: 'status filtered-note' }, 'Filtered: costs not linked to a vehicle (driver salaries, food / overtime / expenses without a vehicle) are left out.') : null,
-        hero, changes(k), gauges, small, monthTable(r.trend, r.to),
+        hero, salaryNote(r), changes(k), gauges, small, monthTable(r.trend, r.to),
         h('div', { class: 'chart-grid' }, trendChart, catChart, budgetChart, topChart, kmplChart, dailyChart),
         h('div', { class: 'tbl-tools' }, h('h2', { class: 'sec-title grow' }, 'Vehicle-wise cost, mileage and utilization', h('small', {}, ' highest overall cost first · click a vehicle for its entries')), csv),
         vehicles,

@@ -7,6 +7,7 @@ import { MASTER_SCREENS } from '../masters.js';
 import { downloadCsv } from './expense.parts.js';
 import { inrShort, inrFull } from '../core/charts.js';
 import { experience, toIso } from '../core/dates.js';
+import { isAdminRole } from '../core/export.js';
 
 const DAY = 24 * 3600 * 1000;
 
@@ -27,7 +28,11 @@ function csvCell(v) {
 
 /** One screen for every master: list, search, filters, pager, add/edit/delete, CSV. */
 export async function render(outlet, { route }) {
-  const cfg = MASTER_SCREENS[route.master];
+  const base = MASTER_SCREENS[route.master];
+  // 29 Dec 2026: cost fields (vehicle EMI / insurance cost, driver salary) only for Super Admin and Admin – the server
+  // leaves them out for everyone else too.
+  const showCost = isAdminRole();
+  const cfg = { ...base, fields: base.fields.filter((f) => !f.cost || showCost), columns: base.columns.filter((c) => !c.cost || showCost) };
   const can = {
     create: auth.can(`${cfg.perm}:create`),
     update: auth.can(`${cfg.perm}:update`),

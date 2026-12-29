@@ -215,6 +215,37 @@ test('master data: permissions, create, update with version, soft delete', { ski
   });
 });
 
+test('cost fields: vehicle EMI / insurance cost and driver salary only for Super Admin and Admin', { skip }, async () => {
+  await withServer(async ({ login, f, call }) => {
+    await f.addUser({ username: 'test.admin3', role: 'ADMIN', password: PW });
+    await f.addUser({ username: 'test.manager3', role: 'MANAGER', password: PW });
+    await f.addUser({ username: 'test.cb3', role: 'CB_ADMIN', password: PW });
+    const admin = await login('test.admin3'); const mgr = await login('test.manager3'); const cb = await login('test.cb3');
+    const made = await call('/api/v1/drivers', { method: 'POST', token: admin.token, body: { Driver_Name: 'TESTDRIVER SAL', Monthly_Salary: 21000 } });
+    assert.equal(made.status, 201);
+    const d = (await made.json()).data;
+    assert.equal(d.Monthly_Salary, 21000);
+    for (const who of [mgr, cb]) {
+      const list = (await (await call('/api/v1/drivers', { token: who.token })).json()).data;
+      const mine = list.find((x) => x.Driver_ID === d.Driver_ID);
+      assert.equal('Monthly_Salary' in mine, false);
+      assert.equal('Monthly_Benefits' in mine, false);
+      assert.equal('Monthly_Salary' in (await (await call(`/api/v1/drivers/${d.Driver_ID}`, { token: who.token })).json()).data, false);
+    }
+    // A manager's edit cannot change the salary, and the answer does not show it
+    const upd = await call(`/api/v1/drivers/${d.Driver_ID}`, { method: 'PATCH', token: mgr.token, body: { expectedVersion: 1, Monthly_Salary: 1, Mobile: '9876543210' } });
+    assert.equal(upd.status, 200);
+    assert.equal('Monthly_Salary' in (await upd.json()).data, false);
+    assert.equal((await (await call(`/api/v1/drivers/${d.Driver_ID}`, { token: admin.token })).json()).data.Monthly_Salary, 21000);
+    // Vehicles: EMI / insurance cost hidden the same way
+    const veh = await call('/api/v1/vehicles', { method: 'POST', token: admin.token, body: { Vehicle_No: 'TEST 0091', EMI_Lease_Monthly: 30000 } });
+    const vid = (await veh.json()).data.Vehicle_ID;
+    const seen = (await (await call(`/api/v1/vehicles/${vid}`, { token: mgr.token })).json()).data;
+    assert.equal('EMI_Lease_Monthly' in seen, false);
+    assert.equal(seen.Vehicle_No, 'TEST 0091');
+  });
+});
+
 test('trips: permissions, duplicate refused with 409, list totals, import is Super Admin only', { skip }, async () => {
   await withServer(async ({ login, f, call }) => {
     await f.addUser({ username: 'test.manager', role: 'MANAGER', password: PW });

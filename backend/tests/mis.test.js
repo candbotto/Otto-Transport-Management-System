@@ -75,7 +75,7 @@ const NOW = new Date('2026-12-22T05:00:00Z');
 const W = (e) => [...getTab(e).columns, ...SYSTEM_COLUMNS];
 const row = (entity, vals) => { const h = W(entity); const o = Array(h.length).fill(''); Object.entries(vals).forEach(([k, v]) => { o[h.indexOf(k)] = v; }); o[h.indexOf('Is_Deleted')] = 'FALSE'; o[h.indexOf('Version')] = 1; return o; };
 
-function setup({ empty = false } = {}) {
+function setup({ empty = false, salary = null, carDriver = false } = {}) {
   const v = (id, no, extra = {}) => row('vehicles', { Vehicle_ID: id, Vehicle_No: no, Vehicle_Type: 'Bus', Status: 'Active', ...extra });
   const trip = (id, d, veh, s, c, extra = {}) => row('trips', { Trip_ID: id, Trip_Date: d, Vehicle_ID: veh, Start_KM: s, Closing_KM: c, Total_KM: c - s, ...extra });
   const tabs = {
@@ -112,6 +112,8 @@ function setup({ empty = false } = {}) {
       row('food', { Food_ID: 'FOD-2', Allowance_Date: '2026-12-01', Allowance_Amount: 100 }), // not linked to a vehicle
     );
   }
+  if (carDriver) tabs.Driver_Master.push(row('drivers', { Driver_ID: 'DRV-9060', Driver_Name: 'TESTDRIVER CAR', Driver_Type: 'Car', Status: 'Active' })); // not counted: car only
+  if (salary) tabs.Driver_Salary = [W('driverSalary'), ...salary.map((x, i) => row('driverSalary', { Salary_ID: `SAL-${i + 1}`, ...x }))];
   const db = createDb({ client: createFakeSheets(tabs), clock: () => NOW });
   return createMisService({ db, clock: () => NOW });
 }
@@ -399,4 +401,27 @@ test('mis: buses / GV / tankers count as full tank unless marked No; odometer pr
   assert.ok(bus.fullTankKmpl > 0); // computed without any Full_Tank marks
   const finds = r.odometerChecks.filter((c) => c.Vehicle_No === 'BUS 1').map((c) => [c.id, c.finding]);
   assert.deepEqual(finds, [['F3', 'Lower than the fill before'], ['F4', 'Jump of 2,200 KM – a fill may be missing'], ['F5', 'No odometer on the bill']]);
+});
+
+test('mis: driver salary from the salary registers – earned gross, estimate after the last register, master before', async () => {
+  const sal = (m, d, fixed, earned) => ({ Salary_Month: m, Driver_ID: d, Fixed_Gross: fixed, Earned_Gross: earned });
+  const mis = setup({ salary: [sal('2026-10', 'DRV-9001', 20000, 18000), sal('2026-11', 'DRV-9001', 21000, 19000), sal('2026-11', 'DRV-9050', 9000, 5000), sal('2026-11', 'DRV-9060', 15000, 15000)], carDriver: true });
+  // November has a register: every driver paid that month, earned gross (a driver who left still counts)
+  const nov = await mis.summary({ from: '2026-11-01', to: '2026-11-30' });
+  assert.equal(nov.kpis.driverSalary.value, 24000);
+  assert.deepEqual(nov.salaryBasis, { earned: ['2026-11'], estimated: [], master: [] });
+  assert.equal(nov.kpis.employeeCost.value, 24000);
+  // December not uploaded yet: active drivers at their latest fixed gross (21,000), not the old master figure
+  const dec = await mis.summary({ from: '2026-12-01', to: '2026-12-31' });
+  assert.equal(dec.kpis.driverSalary.value, 21000);
+  assert.deepEqual(dec.salaryBasis, { earned: [], estimated: ['2026-12'], master: [] });
+  // Half a month of a register month is half its earned gross
+  const half = await mis.summary({ from: '2026-10-01', to: '2026-10-15' });
+  assert.equal(half.kpis.driverSalary.value, Math.round((18000 * 15 / 31) * 100) / 100);
+  // Before the first register: the driver master figure, as before
+  const sep = await mis.summary({ from: '2026-09-01', to: '2026-09-30' });
+  assert.equal(sep.kpis.driverSalary.value, 15500);
+  assert.deepEqual(sep.salaryBasis.master, ['2026-09']);
+  // Month by month trend uses each month's own salary
+  assert.equal(nov.trend.find((m) => m.month === '2026-11').fixed, 24000 + 32000);
 });

@@ -37,6 +37,8 @@ async function main() {
   for (const n of ['TESTDRIVER ONE', 'TESTDRIVER TWO', 'TESTDRIVER THREE']) drivers.push(await db.repo('drivers').insert({ Driver_Name: n, Status: 'Active', Driver_Type: 'Bus' }, ctx));
   await db.repo('otSlabs').insert({ OT_Category: 'Test', From_Hours: 0, To_Hours: 4, Rate_Type: 'Per Hour', OT_Rate: 50, Currency: 'INR', Effective_From: '2024-01-01', Status: 'Active' }, ctx);
   const last = ym(-1);
+  // Fake salary register rows for last month (Fleet MIS driver salary, 29 Dec 2026) – test drivers only.
+  for (const [i, dr] of drivers.entries()) await db.repo('driverSalary').insert({ Salary_Month: last, Driver_ID: dr.Driver_ID, Driver_Name: dr.Driver_Name, Employee_ID: String(9001 + i), Fixed_Gross: 20000, Earned_Gross: 18000 + i * 1000, Notes: 'Test data' }, ctx);
   const foodRows = [];
   for (let d = 1; d <= 10; d += 1) {
     const v = vehicles[d % 3]; const dr = drivers[d % 3]; const day = `${last}-${String(d).padStart(2, '0')}`;

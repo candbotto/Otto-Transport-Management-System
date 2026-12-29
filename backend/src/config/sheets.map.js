@@ -147,6 +147,14 @@ const TABS = Object.freeze({
     columns: ['Duty_ID', 'Duty_Date', 'Duty', 'Slot', 'Driver_ID', 'Driver_Name', 'Vehicle_No', 'Priority', 'Reason', 'Remarks'],
   },
 
+  // ---------- Driver salary (29 Dec 2026) ----------
+  // One row per driver per month from the salary registers: Fixed Gross and Earned (fixed) Gross, without OT,
+  // bonus or incentive (OT and food are counted on their own in Fleet MIS). Read by Fleet MIS only (Super Admin, Admin).
+  driverSalary: {
+    tab: 'Driver_Salary', kind: 'master', idColumn: 'Salary_ID', idPrefix: 'SAL', idPad: 5,
+    columns: ['Salary_ID', 'Salary_Month', 'Driver_ID', 'Employee_ID', 'Driver_Name', 'Fixed_Gross', 'Earned_Gross', 'Notes'],
+  },
+
   // ---------- Fleet MIS registers (24 Dec 2026) ----------
   otherExpenses: {
     tab: 'Other_Expenses', kind: 'transaction', idColumn: 'Expense_ID', idPrefix: 'OEX', idPad: 6, dateColumn: 'Expense_Date',
