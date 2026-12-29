@@ -6,22 +6,21 @@ name: Deploy backend to Cloudflare
 # added once in the Cloudflare dashboard, and kept across deploys.
 # OpenSMS was disconnected on 29 Dec 2026: each deploy removes OPENSMS_API_KEY from Cloudflare.
 # Traccar SMS Gateway was disconnected on 29 Dec 2026: each deploy removes TRACCAR_SMS_TOKEN from Cloudflare.
+# 30 Dec 2026 (audit, priority 1): no longer runs on its own push. CI calls it only after every test, the dependency
+# audit and the screen tests have passed on develop. It can still be started by hand (Actions tab) to redeploy.
 on:
-  push:
-    branches: [develop]
-    paths: ['backend/**', '.github/workflows/cloudflare.yml']
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: cloudflare-deploy
-  cancel-in-progress: false
-
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    concurrency:
+      group: cloudflare-deploy
+      cancel-in-progress: false
     defaults:
       run:
         working-directory: backend

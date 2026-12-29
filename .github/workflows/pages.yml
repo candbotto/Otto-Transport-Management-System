@@ -5,22 +5,21 @@ name: Publish frontend to GitHub Pages
 # (Settings › Pages › Build and deployment: "Deploy from a branch", branch gh-pages, folder / root.)
 # No secrets are involved: the frontend holds none; the backend runs on Cloudflare.
 
+# 30 Dec 2026 (audit, priority 1): no longer runs on its own push. CI calls it only after every test, the dependency
+# audit and the screen tests have passed on develop. It can still be started by hand (Actions tab) to republish.
 on:
-  push:
-    branches: [develop]
-    paths: ['frontend/**', '.github/workflows/pages.yml']
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: true
-
 jobs:
   publish:
     runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
       - name: Publish frontend/ to gh-pages

@@ -1,0 +1,29 @@
+name: Create the backend lockfile
+
+# 30 Dec 2026 (audit, priority 1): makes backend/package-lock.json once – the exact package versions every build then
+# installs with `npm ci`. Runs on an audit/** branch only while the lockfile is missing; it never touches develop or main.
+on:
+  push:
+    branches: ['audit/**']
+
+permissions:
+  contents: write
+
+jobs:
+  lockfile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Create and commit package-lock.json (only if missing)
+        working-directory: backend
+        run: |
+          if [ -f package-lock.json ]; then echo "Lockfile already there – nothing to do."; exit 0; fi
+          npm install --package-lock-only --no-audit --no-fund
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "Add backend/package-lock.json (exact dependency versions)"
+          git push
