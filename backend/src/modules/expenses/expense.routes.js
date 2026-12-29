@@ -4,6 +4,7 @@ const express = require('express');
 const { authorize } = require('../../middleware/authenticate');
 const { ValidationError } = require('../../utils/errors');
 const { entriesOnly } = require('./expense.access');
+const { hasPermission } = require('../../config/roles');
 
 const metaOf = (req) => ({ userId: req.user.id, requestId: req.id });
 function versionFrom(value) {
@@ -76,6 +77,7 @@ function foodRoutes({ service }) {
  * /api/v1/fuel
  *   GET    /                      list + totals + vehicle-wise fuel expense   fuel:read
  *   POST   /import                { dryRun } import the IMPORT_Fuel_Transactions tab   fuel:manage (Super Admin)
+ *   POST   /import-file           { rows, file, dryRun } fuel bills from a file       fuel:create
  *   DELETE /:id?expectedVersion=N soft delete                                  fuel:delete
  */
 function fuelRoutes({ service }) {
@@ -83,6 +85,14 @@ function fuelRoutes({ service }) {
   r.get('/', authorize('fuel:read'), async (req, res) => { res.json(entriesOnly(req, await service.list(req.query))); });
   r.post('/import', authorize('fuel:manage'), async (req, res) => {
     res.json({ data: await service.importFromTab({ dryRun: !(req.body && req.body.dryRun === false), ...metaOf(req) }) });
+  });
+  // 30 Dec 2026 (audit priority 2): fuel bills from an Excel / CSV file, same checks as the form; preview with dryRun.
+  // The money total is shown only to roles that see costs (Super Admin, Admin).
+  r.post('/import-file', authorize('fuel:create'), async (req, res) => {
+    const b = req.body || {};
+    const out = await service.importFile(b.rows, { dryRun: b.dryRun !== false, file: b.file, ...metaOf(req) });
+    if (!hasPermission(req.user.role, 'reports:read')) delete out.amount;
+    res.json({ data: out });
   });
   r.get('/hints', authorize('fuel:read'), async (req, res) => { res.json({ data: await service.hints(req.query) }); });
   // New bunk typed on the fuel form → Vendor_Master (category Fuel).

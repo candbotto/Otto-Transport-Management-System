@@ -124,7 +124,7 @@ function createApp({
   }));
 
   // Imports send whole statement files as rows; everything else stays small.
-  app.use(['/api/v1/fastag/import', '/api/v1/food/import'], express.json({ limit: '12mb' }));
+  app.use(['/api/v1/fastag/import', '/api/v1/food/import', '/api/v1/trips/import-file', '/api/v1/fuel/import-file'], express.json({ limit: '12mb' }));
   app.use('/api/v1/bills', express.json({ limit: '15mb' }));
   app.use('/api/v1/sms/employees/import', express.json({ limit: '3mb' })); // employee list file (up to 5,000 rows)
   app.use('/api/v1/entry-docs', express.json({ limit: '15mb' })); // entry documents (photos / PDFs up to 10 MB, base64) // bill documents (photos / PDFs up to 10 MB, sent as base64)

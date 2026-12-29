@@ -2,9 +2,11 @@
 
 const express = require('express');
 const { authorize } = require('../../middleware/authenticate');
-const { ValidationError } = require('../../utils/errors');
+const { ValidationError, NotFoundError } = require('../../utils/errors');
+const { hasPermission } = require('../../config/roles');
 
 const metaOf = (req) => ({ userId: req.user.id, requestId: req.id });
+const hasManage = (req) => hasPermission(req.user.role, 'trips:manage');
 
 function versionFrom(value) {
   const v = Number(value);
@@ -48,6 +50,20 @@ function tripsRoutes({ tripsService, importer }) {
     const dryRun = !(req.body && req.body.dryRun === false);
     const job = importer.start({ dryRun }, metaOf(req));
     res.status(202).json({ data: job });
+  });
+
+  // 30 Dec 2026 (audit priority 2): trips from an Excel / CSV file, with the same checks as the trip form (dates,
+  // KM, no duplicate or overlapping KM, locked months). Preview first (dryRun), then import.
+  router.post('/import-file', authorize('trips:create'), async (req, res) => {
+    const b = req.body || {};
+    const job = importer.start({ dryRun: b.dryRun !== false, rows: Array.isArray(b.rows) ? b.rows : [], fileName: b.file }, metaOf(req));
+    res.status(202).json({ data: { ...job, fromFile: undefined } });
+  });
+
+  router.get('/import-file/:jobId', authorize('trips:create'), async (req, res) => {
+    const job = importer.get(req.params.jobId);
+    if (job.startedBy && req.user && job.startedBy !== req.user.id && !hasManage(req)) throw new NotFoundError('Import job not found');
+    res.json({ data: { ...job, fromFile: undefined } });
   });
 
   router.get('/import/:jobId', authorize('trips:manage'), async (req, res) => {
