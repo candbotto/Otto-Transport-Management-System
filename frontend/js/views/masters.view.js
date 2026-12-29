@@ -1,6 +1,7 @@
-import { h, mount } from '../core/dom.js';
+import { h, mount, icon } from '../core/dom.js';
 import { auth } from '../core/auth.js';
 import { MASTER_SCREENS } from '../masters.js';
+import { TAB_ICONS } from '../nav.js';
 import { render as renderMaster } from './master.view.js';
 
 /**
@@ -43,7 +44,7 @@ export async function render(outlet, { name }) {
 
   const bar = h('div', { class: 'sheet-tabs module-tabs', role: 'tablist', 'aria-label': 'Masters' },
     tabs.map((k) => {
-      const b = h('button', { type: 'button', role: 'tab', class: 'sheet-tab', onclick: () => { if (k !== current) show(k); } }, MASTER_SCREENS[k].title);
+      const b = h('button', { type: 'button', role: 'tab', class: 'sheet-tab', onclick: () => { if (k !== current) show(k); } }, [icon(TAB_ICONS.masters[k] || 'database'), h('span', {}, MASTER_SCREENS[k].title)]);
       b.addEventListener('keydown', (e) => {
         if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
         const i = tabs.indexOf(current) + (e.key === 'ArrowRight' ? 1 : -1);

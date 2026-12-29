@@ -102,6 +102,17 @@ export const GROUPS = {
   },
 };
 
+// 30 Dec 2026: a small icon before each tab label (group/key → icon name in core/dom.js).
+export const TAB_ICONS = {
+  daily: { trips: 'bus', fuel: 'fuel', fastag: 'tag', maintenance: 'wrench', food: 'food', cleaning: 'broom', overtime: 'clock', other: 'rupee' },
+  bills: { status: 'doc', 'cleaning-amount': 'broom', food: 'food', overtime: 'clock', tyres: 'tyre' },
+  planning: { 'duty-plan': 'calendar', 'bus-allocation': 'bus', 'breakdown-sms': 'sms', 'sms-history': 'sms' },
+  reports: { mis: 'chart', alerts: 'alert', tracking: 'check', budget: 'budget', budgets: 'budget', savings: 'savings', costs: 'rupee', fuel: 'fuel', maintenance: 'wrench', fastag: 'tag', overtime: 'clock', tyres: 'tyre', drivers: 'user', compliance: 'shield', accidents: 'alert' },
+  approvals: { bills: 'doc', overtime: 'clock', maintenance: 'wrench' },
+  admin: { users: 'users', audit: 'doc', locks: 'lock', 'alert-settings': 'settings', cleanup: 'broom', 'sms-setup': 'sms' },
+};
+TAB_ICONS.masters = { vehicles: 'bus', drivers: 'user', routes: 'route', vendors: 'store', 'fuel-cards': 'card' };
+
 const anyTab = (g) => GROUPS[g].tabs.map((t) => t.perm);
 
 export const NAV = [

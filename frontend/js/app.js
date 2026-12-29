@@ -2,7 +2,7 @@ import { h, mount, icon, toast } from './core/dom.js';
 import { auth } from './core/auth.js';
 import { createRouter } from './core/router.js';
 import { renderLogin } from './views/login.view.js';
-import { NAV, GROUPS, buildRoutes } from './nav.js';
+import { NAV, GROUPS, TAB_ICONS, buildRoutes } from './nav.js';
 import { MASTER_SCREENS } from './masters.js';
 import { API_BASE, COMPANY } from './config.js';
 import { lastConnectionError, api, onSlowRequest } from './core/api.js';
@@ -59,7 +59,8 @@ function openSub(a, subs) {
   mount(subMenu, subs.flatMap((x) => {
     const head = x.part && x.part !== part ? h('div', { class: 'top-sub-part' }, x.part) : null;
     part = x.part || part;
-    const link = h('a', { href: x.href, role: 'menuitem', class: here === x.href ? 'on' : '', onclick: () => closeSub(true) }, x.label);
+    const ic = (TAB_ICONS[x.href.split('/')[1]] || {})[x.key];
+    const link = h('a', { href: x.href, role: 'menuitem', class: here === x.href ? 'on' : '', onclick: () => closeSub(true) }, ic ? icon(ic) : null, h('span', {}, x.label));
     return head ? [head, link] : [link];
   }));
   const r = a.getBoundingClientRect();

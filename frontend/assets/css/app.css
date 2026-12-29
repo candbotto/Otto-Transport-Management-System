@@ -983,3 +983,22 @@ th[hidden], td[hidden] { display: none; }
 .xm-dgrid ul { margin: 0 0 8px; padding-left: 16px; display: grid; gap: 4px; font-size: 12.5px; }
 @media (max-width: 900px) { .xm-dgrid { grid-template-columns: 1fr; } }
 .xm-gap { background: #fff3dc; border: 1px solid #f8a51a; border-radius: 6px; padding: 6px 10px; margin-top: 4px; font-size: 12.5px; }
+
+/* ===== 30 Dec 2026: icons on tabs and dashboard tiles, pictures on empty screens ===== */
+.sheet-tab { display: inline-flex; align-items: center; gap: 6px; }
+.sheet-tab svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: .85; }
+.sheet-tab.active svg { opacity: 1; stroke-width: 2.3; }
+.tile.has-ic { position: relative; padding-right: 46px; }
+.tile-ic { position: absolute; top: 8px; right: 10px; width: 30px; height: 30px; border-radius: 50%; background: var(--band); color: #2e7d4f;
+  display: flex; align-items: center; justify-content: center; }
+.tile-ic svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* Empty screens and empty tables: a small picture above the message (own artwork, C&B colours). */
+p.empty, td.empty { text-align: center; color: var(--muted); padding: 66px 12px 14px;
+  background: no-repeat center 12px / 48px 48px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect x='9' y='6' width='24' height='32' rx='3' fill='%23e6f0e9' stroke='%235f6b7a' stroke-width='2'/%3E%3Cpath d='M15 15h12M15 21h12M15 27h7' stroke='%235f6b7a' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='32' r='7' fill='%23fff3dc' stroke='%23f8a51a' stroke-width='3'/%3E%3Cpath d='M37 37l6 6' stroke='%23f8a51a' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E"); }
+@media print {
+  .tile-ic, .sheet-tab svg { display: none; }
+  p.empty, td.empty { background: none; padding: 8px; }
+}
+.top-sub a { display: flex; align-items: center; gap: 9px; }
+.top-sub a svg { width: 16px; height: 16px; flex: none; fill: none; stroke: #2e7d4f; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.top-sub a.on svg { stroke: var(--ink); }

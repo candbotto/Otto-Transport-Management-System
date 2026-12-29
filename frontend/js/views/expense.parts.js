@@ -1,4 +1,4 @@
-import { h, mount, clear, toast, formatDate, formatNumber, todayIst } from '../core/dom.js';
+import { h, mount, clear, toast, formatDate, formatNumber, todayIst, icon } from '../core/dom.js';
 import { api } from '../core/api.js';
 import { confirmDialog, dialog } from '../core/dialog.js';
 import { searchable } from '../core/searchselect.js';
@@ -12,7 +12,9 @@ export const money = (n) => (n === '' || n === null || n === undefined ? '' : in
 export const monthStart = () => `${todayIst().slice(0, 8)}01`;
 
 export function tiles(el, items) {
-  mount(el, items.map(([k, v, sub]) => h('div', { class: 'tile' }, h('div', { class: 'k' }, k), h('div', { class: 'v' }, v),
+  // 4th item (optional, 30 Dec 2026): icon name shown in a small circle at the top right of the tile.
+  mount(el, items.map(([k, v, sub, ic]) => h('div', { class: ic ? 'tile has-ic' : 'tile' }, ic ? h('span', { class: 'tile-ic', 'aria-hidden': 'true' }, icon(ic)) : null,
+    h('div', { class: 'k' }, k), h('div', { class: 'v' }, v),
     sub ? h('div', { class: 's' }, sub) : null)));
 }
 

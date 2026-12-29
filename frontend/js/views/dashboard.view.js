@@ -81,17 +81,17 @@ export async function render(outlet) {
 
   const todayTiles = h('div', { class: 'tiles' });
   tiles(todayTiles, [
-    [`Trips entered ${dayWord}`, formatNumber(t.trips), `${formatNumber(t.morning)} morning · ${formatNumber(t.evening)} evening`],
-    [`Vehicles with a trip ${dayWord}`, `${formatNumber(t.vehiclesWithTrip)} / ${formatNumber(t.activeVehicles)}`, t.activeVehicles - t.vehiclesWithTrip > 0 ? `${formatNumber(t.activeVehicles - t.vehiclesWithTrip)} not entered yet` : 'All entered'],
-    [`Cleaning checks ${dayWord}`, formatNumber(t.cleaningChecks)],
-    ['Alerts', formatNumber(d.alerts.length), 'Documents / licences expired or due in 30 days'],
+    [`Trips entered ${dayWord}`, formatNumber(t.trips), `${formatNumber(t.morning)} morning · ${formatNumber(t.evening)} evening`, 'bus'],
+    [`Vehicles with a trip ${dayWord}`, `${formatNumber(t.vehiclesWithTrip)} / ${formatNumber(t.activeVehicles)}`, t.activeVehicles - t.vehiclesWithTrip > 0 ? `${formatNumber(t.activeVehicles - t.vehiclesWithTrip)} not entered yet` : 'All entered', 'check'],
+    [`Cleaning checks ${dayWord}`, formatNumber(t.cleaningChecks), null, 'broom'],
+    ['Alerts', formatNumber(d.alerts.length), 'Documents / licences expired or due in 30 days', 'alert'],
   ]);
   const monthTiles = h('div', { class: 'tiles' });
   tiles(monthTiles, [
-    ['Trips', formatNumber(m.trips), `${formatNumber(m.km)} KM · ${formatNumber(m.passengers)} passengers`],
-    ['On time', m.onTimePct === null ? '—' : `${m.onTimePct}%`, `${formatNumber(m.onTime)} on time · ${formatNumber(m.late)} late`],
-    ['Overloaded trips', formatNumber(m.overloaded), 'More passengers than seats'],
-    ['Alcohol check failures', formatNumber(m.alcoholFails), `${formatNumber(m.notEligible)} of ${formatNumber(m.cleaningChecks)} cleaning checks not eligible`],
+    ['Trips', formatNumber(m.trips), `${formatNumber(m.km)} KM · ${formatNumber(m.passengers)} passengers`, 'route'],
+    ['On time', m.onTimePct === null ? '—' : `${m.onTimePct}%`, `${formatNumber(m.onTime)} on time · ${formatNumber(m.late)} late`, 'ontime'],
+    ['Overloaded trips', formatNumber(m.overloaded), 'More passengers than seats', 'people'],
+    ['Alcohol check failures', formatNumber(m.alcoholFails), `${formatNumber(m.notEligible)} of ${formatNumber(m.cleaningChecks)} cleaning checks not eligible`, 'breath'],
   ]);
 
   // 29 Dec 2026: "Waiting for you" card removed at the user's request – the bell and Approvals still show pending items.

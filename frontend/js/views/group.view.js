@@ -1,12 +1,14 @@
-import { h, mount } from '../core/dom.js';
+import { h, mount, icon } from '../core/dom.js';
 import { auth } from '../core/auth.js';
-import { GROUPS } from '../nav.js';
+import { GROUPS, TAB_ICONS } from '../nav.js';
 
 /**
  * A menu group with sheet-style tabs (Daily Entry, Monthly Bills, Approvals, Fleet Planning, Registers, Reports, Admin) – same look as Masters.
  * A tab swaps only the area below it; the address (#/daily/fuel …) follows the tab, so a refresh
  * or a shared link opens the same tab. Tabs the user's role cannot open are not shown.
  */
+export const tabLabel = (name, label) => [name ? icon(name) : null, h('span', {}, label)];
+
 export async function render(outlet, { route, name }) {
   const group = GROUPS[route.group];
   const tabs = group.tabs.filter((t) => auth.can(t.perm));
@@ -48,7 +50,7 @@ export async function render(outlet, { route, name }) {
     tabs.flatMap((t) => {
       const label = t.part && t.part !== lastPart ? h('span', { class: 'sheet-part', 'aria-hidden': 'true' }, t.part) : null;
       lastPart = t.part || lastPart;
-      const b = h('button', { type: 'button', role: 'tab', class: 'sheet-tab', onclick: () => { if (t.key !== current) show(t.key); } }, t.label);
+      const b = h('button', { type: 'button', role: 'tab', class: 'sheet-tab', onclick: () => { if (t.key !== current) show(t.key); } }, tabLabel((TAB_ICONS[route.group] || {})[t.key], t.label));
       b.addEventListener('keydown', (e) => {
         if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
         const i = tabs.findIndex((x) => x.key === current) + (e.key === 'ArrowRight' ? 1 : -1);
