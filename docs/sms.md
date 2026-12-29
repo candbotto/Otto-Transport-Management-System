@@ -61,3 +61,8 @@ App_Settings keys: `smsMode` (test / live), `smsTestTo`, `smsDailyLimit`, `smsEx
 - Breakdown screen: **Keypad users get the SMS from** – "My phone (Google Messages)" (default): the **Copy & open Google
   Messages** button opens Messages with all keypad numbers and the text (`sms:` link); "Mark as sent" records it.
   Android users: **Copy & open WhatsApp channel**, then "Mark as posted". Test mode: Messages opens with the test number only.
+
+## 29 Dec 2026 – OpenSMS disconnected too
+- The deploy removes `OPENSMS_API_KEY` from Cloudflare and no longer copies it (delete the GitHub secret by hand).
+- No automatic gateway: keypad users via Google Messages from the owner's phone, Android users via the WhatsApp channel.
+  The gateway code stays; adding a gateway key again needs the workflow step back.

@@ -35,7 +35,7 @@ async function statusBanner() {
   if (st.error) return { st: null, el: h('div', { class: 'status error' }, st.error) };
   const lines = [];
   if (!st.ready) lines.push(h('div', { class: 'status error' }, 'The SMS tabs are not in the sheet yet – the module will work once C&B finishes the setup.'));
-  if (!st.configured) lines.push(h('div', { class: 'status warn' }, `The ${st.provider} key is not set on the server yet – messages wait in the queue until it is added.`));
+  if (!st.configured) lines.push(h('div', { class: 'status' }, 'No automatic SMS gateway – keypad users get the SMS from your phone (Google Messages button), Android users the WhatsApp channel post.'));
   lines.push(st.mode === 'live'
     ? h('div', { class: 'status sms-live' }, h('b', {}, 'LIVE: '), 'messages go to the employees’ mobiles.')
     : h('div', { class: 'status sms-test' }, h('b', {}, 'TEST MODE: '), st.testTo ? `every message goes only to ${st.testTo} (at most ${st.limits.testPerBatch} per send).` : 'set a test number on Admin › SMS setup first.'));
