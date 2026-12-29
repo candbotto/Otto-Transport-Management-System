@@ -35,12 +35,9 @@ async function statusBanner() {
   if (st.error) return { st: null, el: h('div', { class: 'status error' }, st.error) };
   const lines = [];
   if (!st.ready) lines.push(h('div', { class: 'status error' }, 'The SMS tabs are not in the sheet yet – the module will work once C&B finishes the setup.'));
-  if (!st.configured) lines.push(h('div', { class: 'status' }, 'No automatic SMS gateway – keypad users get the SMS from your phone (Google Messages button), Android users the WhatsApp channel post.'));
-  lines.push(st.mode === 'live'
-    ? h('div', { class: 'status sms-live' }, h('b', {}, 'LIVE: '), 'messages go to the employees’ mobiles.')
-    : h('div', { class: 'status sms-test' }, h('b', {}, 'TEST MODE: '), st.testTo ? `every message goes only to ${st.testTo} (at most ${st.limits.testPerBatch} per send).` : 'set a test number on Admin › SMS setup first.'));
+  // 29 Dec 2026: the "no gateway" note and the test / live mode line are not shown (owner's request).
   if (st.paused) lines.push(h('div', { class: 'status warn' }, `Sending paused: ${st.paused.why}. It starts again by itself.`));
-  return { st, el: h('div', { class: 'sms-banner' }, lines, h('p', { class: 's' }, `Today: ${formatNumber(st.sentToday)} of ${formatNumber(st.dailyLimit)} SMS used · ${formatNumber(st.queued)} queued · ${formatNumber(st.atPhone)} at the phone`)) };
+  return { st, el: h('div', { class: 'sms-banner' }, lines, st.configured ? h('p', { class: 's' }, `Today: ${formatNumber(st.sentToday)} of ${formatNumber(st.dailyLimit)} SMS used · ${formatNumber(st.queued)} queued · ${formatNumber(st.atPhone)} at the phone`) : null) };
 }
 
 // ====================================================================== Breakdown SMS
