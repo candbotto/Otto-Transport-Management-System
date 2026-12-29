@@ -34,7 +34,7 @@ const GROUPS = [
   ['Other operating', ['Overtime', 'Accidents', 'Other variable'], 'Approved overtime + accidents (net of claims) + other variable'],
 ];
 
-function buildExecutive({ cur, prev, curRange, prevRange, partial, strength, records, alerts = [], basis = null }) {
+function buildExecutive({ cur, prev, curRange, prevRange, partial, records, alerts = [], basis = null }) {
   const k = cur.kpis; const p = prev.kpis;
   const groupAmt = (c, names) => names.reduce((t, n) => t + (c.cat[n] || 0), 0);
   const fuelC = groupAmt(cur, ['Fuel', 'AdBlue']); const fuelP = groupAmt(prev, ['Fuel', 'AdBlue']);
@@ -46,8 +46,9 @@ function buildExecutive({ cur, prev, curRange, prevRange, partial, strength, rec
     card('operatingCost', 'Total fleet operating cost', 'financial', 'inr', 'lower', k.operatingCost, p.operatingCost, 'Fuel + Maintenance + Tyres + FASTag + Food + Approved OT + Accidents + Other variable'),
     card('overallCost', 'Total fleet cost (incl. fixed)', 'financial', 'inr', 'lower', k.overallCost, p.overallCost, 'Operating cost + driver salary + EMI + insurance, tax, permit'),
     card('costPerKm', 'Operating cost per KM', 'financial', 'perkm', 'lower', r2(ratio(k.operatingCost, k.totalKm)), r2(ratio(p.operatingCost, p.totalKm)), 'Total fleet operating cost ÷ total KM travelled', 'No trip KM in the period'),
-    card('costPerEmployee', 'Operating cost per employee', 'financial', 'inr', 'lower', strength ? r2(k.operatingCost / strength) : null, strength ? r2(p.operatingCost / strength) : null,
-      strength ? `Total fleet operating cost ÷ ${strength} employees (Transport_Employees, active)` : 'Total fleet operating cost ÷ employee strength', 'Employee strength not set (Transport_Employees)'),
+    // 29 Dec 2026 (owner): per employee = employees travelled on trips (Trip_Transactions › Employees_Travelled).
+    card('costPerEmployee', 'Operating cost per employee travelled', 'financial', 'inr', 'lower', r2(ratio(k.operatingCost, k.passengers)), r2(ratio(p.operatingCost, p.passengers)),
+      'Total fleet operating cost ÷ employees travelled (sum of Employees Travelled in trips)', 'Employees Travelled not entered on trips'),
     card('fuelPerKm', 'Fuel cost per KM', 'financial', 'perkm', 'lower', r2(ratio(fuelC, k.totalKm)), r2(ratio(fuelP, p.totalKm)), 'Total fuel expense ÷ total KM travelled', 'No trip KM in the period'),
     card('maintPerKm', 'Maintenance cost per KM', 'financial', 'perkm', 'lower', r2(ratio(mntC, k.totalKm)), r2(ratio(mntP, p.totalKm)), 'Maintenance + tyres ÷ total KM travelled', 'No trip KM in the period'),
     card('fastagPerKm', 'FASTag cost per KM', 'financial', 'perkm', 'lower', r2(ratio(tagC, k.totalKm)), r2(ratio(tagP, p.totalKm)), 'Total FASTag expense ÷ total KM travelled', 'No trip KM in the period'),

@@ -545,8 +545,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
   /** Executive view of the period (see mis.executive.js). */
   const tracking = createTrackingService({ db, clock });
   async function executiveOf(data, cur, prev, { from, to, pFrom, pTo }, filters = {}) {
-    const [emp, brk] = await Promise.all([rowsOf('transportEmployees'), rowsOf('breakdowns')]);
-    const strength = emp.filter((e) => String(e.Status || 'Active').trim() !== 'Inactive').length || null;
+    const brk = await rowsOf('breakdowns');
     const [mS, mE] = monthBounds(ymOf(from));
     const partial = from === mS && ymOf(to) === ymOf(from) && to !== mE ? F.daysBetween(from, to) : 0;
     let al = [];
@@ -558,7 +557,7 @@ function createMisService({ db, overtime, clock = () => new Date() }) {
     } catch { basis = { text: 'Amounts entered in OTMS (submitted); overtime approved only, after the daily cap.' }; }
     const breakdowns = brk.map((b) => ({ d: anyDate(b.Event_Date), v: key(b.Vehicle_ID) })).filter((b) => b.d);
     return buildExecutive({
-      cur, prev, curRange: { from, to }, prevRange: { from: pFrom, to: pTo }, partial, strength,
+      cur, prev, curRange: { from, to }, prevRange: { from: pFrom, to: pTo }, partial,
       records: { ...data, breakdowns }, alerts: filters.vehicle || filters.vtype || filters.branch || filters.ownership ? [] : al, basis,
     });
   }
