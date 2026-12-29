@@ -22,7 +22,7 @@ const SMALL = ['vehicles', 'drivers', 'routes', 'vendors', 'fuelCards', 'otSlabs
 const ARCHIVE_EVERY_MS = 3 * 60 * 60 * 1000;
 const BIG = ['trips', 'cleaning', 'overtime', 'fuel', 'food', 'maintenance', 'fastag'];
 
-function createWorkerServer(envSource, { makeClient, store = null } = {}) {
+function createWorkerServer(envSource, { makeClient, store = null, ai = null } = {}) {
   const config = loadEnv(envSource);
   const { spreadsheetId, authSpreadsheetId, reminderSheetId, archiveSheetId, clientEmail, privateKey } = config.sheets;
   const mk = makeClient || ((id) => createSheetsClient({ spreadsheetId: id, clientEmail, privateKey, google }));
@@ -34,7 +34,7 @@ function createWorkerServer(envSource, { makeClient, store = null } = {}) {
   // System health (27 Dec 2026): every warning and error logged anywhere is counted; answers are timed.
   const health = createHealth({ store });
   onProblem((level, msg, meta) => health.record(level, msg, meta));
-  const app = createApp({ config, db, logger, reminderClient, archiveClient, store, health });
+  const app = createApp({ config, db, logger, reminderClient, archiveClient, store, health, ai });
   logger.info('server.started', { platform: 'cloudflare', env: config.nodeEnv, serviceAccount: clientEmail });
 
   let warming = null;

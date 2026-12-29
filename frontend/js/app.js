@@ -8,6 +8,7 @@ import { API_BASE, COMPANY } from './config.js';
 import { lastConnectionError, api, onSlowRequest } from './core/api.js';
 import { watchSelects } from './core/segselect.js';
 import { watchListCards } from './core/cardify.js';
+import { showAssistant } from './assistant.js';
 
 /**
  * App start-up: try to continue the session; show the sign-in screen or the
@@ -207,6 +208,7 @@ function setActive({ name, title }) {
 function showShell(user) {
   loginView.classList.add('hidden');
   shell.classList.remove('hidden');
+  showAssistant(true);
   document.body.classList.remove('signed-out');
   $('user-name').textContent = user.displayName;
   $('user-role').textContent = user.roleLabel || user.role;
@@ -218,6 +220,7 @@ function showShell(user) {
 
 function showLogin(message) {
   shell.classList.add('hidden');
+  showAssistant(false);
   loginView.classList.remove('hidden');
   document.body.classList.add('signed-out');
   document.body.classList.remove('forced');

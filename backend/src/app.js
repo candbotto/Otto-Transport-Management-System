@@ -37,6 +37,8 @@ const { createReportsService } = require('./modules/reports/reports.service');
 const { createMisService } = require('./modules/reports/mis.service');
 const { vehicleDriverHandler } = require('./modules/trips/vehicle-driver');
 const { createDashboardService } = require('./modules/reports/dashboard.service');
+const { createAssistantService } = require('./modules/assistant/assistant.service');
+const { assistantRoutes } = require('./modules/assistant/assistant.routes');
 const { reportsRoutes, dashboardRoutes, documentsRoutes } = require('./modules/reports/reports.routes');
 const { createDocumentSync } = require('./modules/reports/documentSync.service');
 const { createFuelService } = require('./modules/fuel/fuel.service');
@@ -76,7 +78,7 @@ const { anyDate } = require('./modules/expenses/expense.common');
  */
 function createApp({
   config, db, logger = defaultLogger, googleVerify, passwordParams, clock, reminderClient = null, archiveClient = null, store = null, health = null, drive: driveOverride = null,
-  smsClient = null,
+  smsClient = null, ai = null,
 }) {
   const verify = googleVerify !== undefined ? googleVerify : createGoogleVerifier({
     clientId: config.auth.googleClientId, allowedDomains: config.auth.googleAllowedDomains,
@@ -240,6 +242,9 @@ function createApp({
   app.use('/api/v1/reports', requireUser, reportsRoutes({ service: reportsService, mis: misService }));
   app.use('/api/v1/dashboard', requireUser, dashboardRoutes({ service: dashboardService }));
   app.locals.dashboardService = dashboardService;
+  // Ask OTMS (29 Dec 2026): read-only help bot – Workers AI only sorts the question; figures come from the services above.
+  const assistant = createAssistantService({ db, services, reports: reportsService, dashboard: dashboardService, clock: clock || (() => new Date()), ai, model: config.assistantModel || undefined, logger });
+  app.use('/api/v1/assistant', requireUser, assistantRoutes({ service: assistant }));
   // Storage and archive (C&B only): sheet sizes; rows older than 5 months move to the archive spreadsheet.
   const now = clock || (() => new Date());
   const archiveTtl = config.archiveCacheTtlMs === undefined ? db.cache.ttlMs : config.archiveCacheTtlMs;

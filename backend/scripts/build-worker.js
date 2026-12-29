@@ -113,7 +113,7 @@ export class OtmsServer extends DurableObject {
           source[k] = v;
         }
         if (!source.NODE_ENV) source.NODE_ENV = 'production';
-        const server = createWorkerServer(source, { store: this.ctx.storage }); // storage: daily backups
+        const server = createWorkerServer(source, { store: this.ctx.storage, ai: this.env.AI || null }); // storage: daily backups
         this.server = server;
         server.warm().catch(() => {});
         await this.keepAwake();
@@ -199,6 +199,7 @@ function main() {
     keep_vars: true,
     observability: { enabled: true },
     durable_objects: { bindings: [{ name: 'OTMS', class_name: 'OtmsServer' }] },
+    ai: { binding: 'AI' }, // Ask OTMS: Workers AI (free daily allowance) sorts questions
     migrations: [{ tag: 'v1', new_sqlite_classes: ['OtmsServer'] }],
     // Every minute, 05:30–00:30 IST: runs the jobs and (re)starts the 5-second keep-awake timer (see OtmsServer.alarm).
     triggers: { crons: ['* 0-18 * * *'] },
