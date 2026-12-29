@@ -131,6 +131,8 @@ const MASTERS = Object.freeze({
   // ---------- Fleet MIS registers (24 Dec 2026) – same screens and rules as the masters ----------
   otherExpenses: {
     entity: 'otherExpenses', path: 'other-expenses', perm: 'otherExpenses', label: 'Expense', noStatus: true,
+    // 29 Dec 2026: no duplicate entries – same date, vehicle, category, amount and bill number is refused.
+    uniqueTogether: [['Expense_Date', 'Vehicle_ID', 'Category', 'Amount', 'Bill_No']],
     fields: {
       Expense_Date: { type: 'date', required: true, notFuture: true },
       Vehicle_ID: { type: 'ref', ref: 'vehicles' },
@@ -174,6 +176,7 @@ const MASTERS = Object.freeze({
   },
   accidents: {
     entity: 'accidents', path: 'accidents', perm: 'accidents', label: 'Accident', noStatus: true,
+    uniqueTogether: [['Accident_Date', 'Vehicle_ID']], // 29 Dec 2026: one accident per vehicle per day
     fields: {
       Accident_Date: { type: 'date', required: true, notFuture: true },
       Vehicle_ID: { type: 'ref', ref: 'vehicles', required: true },
@@ -221,7 +224,7 @@ const MASTERS = Object.freeze({
   savings: {
     entity: 'savings', path: 'savings', perm: 'savings', label: 'Saving', noStatus: true,
     fields: {
-      Issue: { type: 'text', required: true, max: 200 },
+      Issue: { type: 'text', required: true, max: 200, unique: true }, // 29 Dec 2026: no duplicate issues
       Action: { type: 'text', max: 300 },
       Owner: { type: 'text', max: 80 },
       Deadline: { type: 'date' },

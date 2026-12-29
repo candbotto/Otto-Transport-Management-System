@@ -99,6 +99,12 @@ const dupKey = (r) => [
   letters(r.Vehicle_No) + String(r.Vehicle_No || '').replace(/\D/g, ''), anyDate(r.Transaction_Date) || '',
   collapse(r.Invoice_Receipt_No).toUpperCase(), round2(toNum(r.Quantity) || 0), round2(toNum(r.Total_Amount) || 0),
 ].join('|');
+/** Bunk + bill number + vehicle (only when a real bill number is typed). */
+const billKey = (r) => {
+  const inv = collapse(r.Invoice_Receipt_No).toUpperCase();
+  if (!inv || /^(0|-|NA|N\/A|NIL)$/.test(inv)) return '';
+  return [letters(r.Bunk_Vendor_Name), inv, letters(r.Vehicle_No) + String(r.Vehicle_No || '').replace(/\D/g, '')].join('|');
+};
 
 function createFuelService({ db, clock = () => new Date(), logger }) {
   const repo = db.repo('fuel');
@@ -199,6 +205,10 @@ function createFuelService({ db, clock = () => new Date(), logger }) {
     const key = dupKey(merged);
     const other = others.find((r) => dupKey(r) === key);
     if (other) throw new DuplicateEntryError(`This fill is already entered as ${other.Fuel_ID}.`, other.Fuel_ID);
+    // 29 Dec 2026: the same bunk bill number for the same vehicle is a duplicate on any date or amount.
+    const bill = billKey(merged);
+    const sameBill = bill && others.find((r) => r.Fuel_ID !== merged.Fuel_ID && billKey(r) === bill);
+    if (sameBill) throw new DuplicateEntryError(`Bill ${collapse(merged.Invoice_Receipt_No)} of this bunk is already entered for this vehicle as ${sameBill.Fuel_ID} (${anyDate(sameBill.Transaction_Date) || ''}).`, sameBill.Fuel_ID);
   };
 
   return {

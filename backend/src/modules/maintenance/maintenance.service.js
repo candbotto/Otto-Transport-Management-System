@@ -76,6 +76,12 @@ const dupKey = (r) => [
   anyDate(r.Maintenance_Date) || '', letters(r.Vehicle_No) + String(r.Vehicle_No || '').replace(/\D/g, ''),
   collapse(r.Bill_No).toUpperCase(), letters(r._typedVendor || r.Vendor_Name), letters(r.Work_Description), round2(toNum(r.Total_Amount) || 0),
 ].join('|');
+/** Vendor + bill number + vehicle (only when a real bill number is typed). */
+const billKey = (r) => {
+  const bill = collapse(r.Bill_No).toUpperCase();
+  if (!bill || /^(0|-|NA|N\/A|NIL)$/.test(bill)) return '';
+  return [letters(r._typedVendor || r.Vendor_Name), bill, letters(r.Vehicle_No) + String(r.Vehicle_No || '').replace(/\D/g, '')].join('|');
+};
 
 const JOB_CARD_PENDING = Object.freeze({ Approval_Status: 'Pending', Approved_By: '', Approved_At: '', Approval_Comment: '' });
 
@@ -99,6 +105,11 @@ function createMaintenanceService({ db, clock = () => new Date(), logger }) {
     const key = dupKey(merged);
     const other = others.find((r) => dupKey(r) === key);
     if (other) throw new DuplicateEntryError(`This bill is already entered as ${other.Maintenance_ID}.`, other.Maintenance_ID);
+    // 29 Dec 2026: the same vendor bill number for the same vehicle is a duplicate on any date or amount.
+    // (One bill for several vehicles is still allowed – one line per vehicle.)
+    const bill = billKey(merged);
+    const sameBill = bill && others.find((r) => r.Maintenance_ID !== merged.Maintenance_ID && billKey(r) === bill);
+    if (sameBill) throw new DuplicateEntryError(`Bill ${collapse(merged.Bill_No)} of this vendor is already entered for this vehicle as ${sameBill.Maintenance_ID} (${anyDate(sameBill.Maintenance_Date) || ''}).`, sameBill.Maintenance_ID);
   };
   const present = (r) => ({
     ...r,

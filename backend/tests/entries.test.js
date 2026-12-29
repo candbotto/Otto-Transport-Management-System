@@ -145,3 +145,15 @@ test('fuel: a typed bunk is added to the vendor master as a Fuel vendor; a non-f
   const f = await fuel.create({ Transaction_Date: '2026-12-20', Vehicle_ID: 'VEH-9001', Vendor_ID: v.Vendor_ID, Product_Type: 'Diesel', Quantity: 10, Rate_Per_Unit: 90, Odometer_KM: 12000, Invoice_Receipt_No: 'nb1' }, ctx);
   assert.equal(f.Bunk_Vendor_Name, 'TEST NEW BUNK');
 });
+
+test('29 Dec 2026: same bill number for the same vehicle is refused on any date; one bill over several vehicles is fine', async () => {
+  const { fuel, mnt } = setup();
+  const f = { Transaction_Date: '2026-12-01', Vehicle_ID: 'VEH-9001', Vendor_ID: 'VEN-9001', Product_Type: 'Diesel', Quantity: 50, Rate_Per_Unit: 90, Invoice_Receipt_No: 'INV-77', Odometer_KM: 11000 };
+  await fuel.create(f, ctx);
+  await assert.rejects(fuel.create({ ...f, Transaction_Date: '2026-12-15', Quantity: 40, Odometer_KM: 11500 }, ctx), (e) => e.code === 'DUPLICATE_ENTRY' && /INV-77/.test(e.message));
+  await fuel.create({ ...f, Vehicle_ID: 'VEH-9002', Odometer_KM: 5000 }, ctx); // another vehicle
+  const m = { Maintenance_Date: '2026-12-05', Bill_Date: '2026-12-05', Bill_No: 'BML-1', Vendor_ID: 'VEN-9002', Vehicle_ID: 'VEH-9001', Work_Description: 'Test tyre', Spare_Amount: 34200 };
+  await mnt.create(m, ctx);
+  await mnt.create({ ...m, Vehicle_ID: 'VEH-9002' }, ctx); // one bill, several vehicles
+  await assert.rejects(mnt.create({ ...m, Maintenance_Date: '2026-12-20', Work_Description: 'Other text', Spare_Amount: 100 }, ctx), (e) => e.code === 'DUPLICATE_ENTRY' && /BML-1/.test(e.message));
+});
