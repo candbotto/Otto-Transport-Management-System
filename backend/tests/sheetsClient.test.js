@@ -63,3 +63,19 @@ test('retries rate limits, maps permission errors to a config error', async () =
 test('refuses to start without credentials', () => {
   assert.throws(() => createSheetsClient({ spreadsheetId: 'x' }), { code: 'CONFIG_ERROR' });
 });
+
+test('Google down or the network failing: retried, then a plain "try again" answer (503), never the raw error', async () => {
+  // Audit Phase 5 (30 Dec 2026). Google answers 500 every time, then a network reset.
+  for (const fail of [() => Promise.reject(Object.assign(new Error('backendError'), { response: { status: 500 } })),
+    () => Promise.reject(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }))]) {
+    let calls = 0;
+    const { google } = mockGoogle({ get: () => { calls += 1; return fail(); } });
+    const client = createSheetsClient({ ...creds, ...fast, google });
+    await assert.rejects(client.getValues('Trips!A:Z'), (err) => {
+      assert.equal(err.status, 503); assert.equal(err.code, 'UPSTREAM_UNAVAILABLE');
+      assert.match(err.message, /temporarily unavailable/); assert.doesNotMatch(err.message, /backendError|socket/);
+      return true;
+    });
+    assert.ok(calls > 1, 'retried before giving up');
+  }
+});

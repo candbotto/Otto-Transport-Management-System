@@ -304,6 +304,26 @@ $('btn-password').addEventListener('click', () => { setUserMenu(false); window.l
 $('btn-logout').prepend(icon('logout'));
 $('btn-logout').addEventListener('click', async () => { setUserMenu(false); wasSignedIn = false; await auth.logout(); showLogin('You have signed out.'); });
 
+// 30 Dec 2026 (accessibility, audit Phase 4): "Skip to content" for keyboard users (hash routes, so no #main link),
+// and every field error is tied to its box – the box is marked invalid and points to the message, so a screen reader
+// reads the message when the box is reached.
+$('skip-link').addEventListener('click', (e) => { e.preventDefault(); document.getElementById('main').focus(); });
+let errSeq = 0;
+new MutationObserver((changes) => {
+  for (const c of changes) {
+    const el = c.target.nodeType === 1 ? c.target : c.target.parentElement;
+    const err = el && el.closest && el.closest('.field-error');
+    if (!err) continue;
+    const box = err.closest('.field, label, .stack')?.querySelector('input:not([type=hidden]):not(.ss-hidden), select:not(.ss-hidden), textarea');
+    if (!box) continue;
+    if (!err.id) { errSeq += 1; err.id = `field-error-${errSeq}`; }
+    const has = err.textContent.trim() !== '';
+    const ids = (box.getAttribute('aria-describedby') || '').split(/\s+/).filter((x) => x && x !== err.id);
+    if (has) { box.setAttribute('aria-invalid', 'true'); ids.push(err.id); } else box.removeAttribute('aria-invalid');
+    if (ids.length) box.setAttribute('aria-describedby', ids.join(' ')); else box.removeAttribute('aria-describedby');
+  }
+}).observe(document.body, { subtree: true, childList: true, characterData: true });
+
 /** Shown while the first request is in flight (a sleeping server can take a minute to wake). */
 function showConnecting() {
   const slow = h('p', { class: 'compare hidden' }, 'The server is waking up. This can take up to a minute the first time.');

@@ -105,7 +105,7 @@ export async function render(outlet) {
     const src = record || { Cleaning_Date: todayIst(), Cleaning_Status: '', Alcohol_Check: '', Uniform_Check: '' };
     const errs = {};
     const field = (key, label, el, req, hint) => {
-      errs[key] = h('div', { class: 'field-error' });
+      errs[key] = h('div', { class: 'field-error', role: 'alert' });
       return h('div', { class: 'field' }, h('label', { for: el.id }, label, req ? h('span', { class: 'req' }, ' *') : null), el, hint || null, errs[key]);
     };
     const date = h('input', { id: 'c-date', type: 'date', max: todayIst(), value: src.Cleaning_Date || '' });
@@ -157,7 +157,7 @@ export async function render(outlet) {
       field('Route_ID', 'Route', rte),
       // The three checks on one line, each with its tick box below the name.
       h('div', { class: 'wide tick-row' }, CHECKS.map(([k, l]) => {
-        errs[k] = h('div', { class: 'field-error' });
+        errs[k] = h('div', { class: 'field-error', role: 'alert' });
         return h('div', { class: 'tick-cell' }, h('label', { for: `c-${k}` }, l === 'Cleaning' ? 'Cleaning status' : l, h('span', { class: 'req' }, ' *')),
           h('label', { class: 'tick-box' }, selects[k], h('span', {}, 'OK')), errs[k]);
       })),

@@ -201,7 +201,7 @@ export async function render(outlet, { route }) {
       }
       const el = Array.isArray(input) ? input[0] : input;
       inputs[f.key] = el;
-      errs[f.key] = h('div', { class: 'field-error' });
+      errs[f.key] = h('div', { class: 'field-error', role: 'alert' });
       return h('div', { class: 'field' },
         h('label', { for: id }, f.label, f.required ? h('span', { class: 'req', 'aria-hidden': 'true' }, ' *') : null),
         input, f.hint ? h('div', { class: 's' }, f.hint) : null, errs[f.key]);

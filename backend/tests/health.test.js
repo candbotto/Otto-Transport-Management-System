@@ -35,3 +35,22 @@ test('system health: counts errors and Google limits, ignores normal 4xx, times 
   const ok = await h2.check({ lastBackupAt: new Date(now.getTime() - 3600000).toISOString() });
   assert.equal(ok.ok, true);
 });
+
+test('time per screen: IDs, dates and numbers grouped; slowest first; only the last 24 hours', async () => {
+  let now = new Date('2026-12-30T05:00:00Z');
+  const h = createHealth({ clock: () => now });
+  for (const ms of [100, 200, 300]) h.request(ms, 200, 'GET', '/api/v1/trips?from=2026-12-01');
+  h.request(4000, 200, 'GET', '/api/v1/reports/mis-pack?month=2026-11');
+  h.request(50, 200, 'PATCH', '/api/v1/trips/TRP-120094');
+  h.request(60, 200, 'PATCH', '/api/v1/trips/TRP-120095');
+  h.request(70, 200, 'GET', '/api/v1/cleaning/summary/2026-11');
+  h.request(5, 200, 'GET', '/index.html'); // not the API: ignored
+  const s = await h.summary();
+  assert.equal(s.routes[0].route, 'GET /api/v1/reports/mis-pack');
+  assert.deepEqual(s.routes.find((r) => r.route === 'GET /api/v1/trips'), { route: 'GET /api/v1/trips', count: 3, p50: 200, p95: 300, max: 300 });
+  assert.equal(s.routes.find((r) => r.route === 'PATCH /api/v1/trips/:id').count, 2);
+  assert.ok(s.routes.find((r) => r.route === 'GET /api/v1/cleaning/summary/:date'));
+  assert.equal(s.routes.length, 4);
+  now = new Date('2026-12-31T06:00:00Z');
+  assert.equal((await h.summary()).routes.length, 0, 'older than 24 hours: gone');
+});

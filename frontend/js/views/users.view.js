@@ -69,7 +69,7 @@ export async function render(outlet) {
     const editing = Boolean(user);
     const f = {};
     const field = (key, label, input, help) => {
-      f[key] = { input, err: h('div', { class: 'field-error' }) };
+      f[key] = { input, err: h('div', { class: 'field-error', role: 'alert' }) };
       return h('div', { class: 'field' }, h('label', { for: `f-${key}` }, label), input, help ? h('div', { class: 's' }, help) : null, f[key].err);
     };
     const inp = (key, attrs = {}) => h('input', { id: `f-${key}`, ...attrs });
@@ -116,7 +116,7 @@ export async function render(outlet) {
 
   function openPassword(user) {
     const input = h('input', { id: 'f-temp', type: 'text', autocomplete: 'off', maxlength: 128, required: true });
-    const err = h('div', { class: 'field-error' });
+    const err = h('div', { class: 'field-error', role: 'alert' });
     dialog(`Set temporary password – ${user.username}`, [
       h('p', { class: 'note' }, 'The user will have to choose a new password at their next sign-in. They will be signed out everywhere now.'),
       h('div', { class: 'field' }, h('label', { for: 'f-temp' }, 'Temporary password'),

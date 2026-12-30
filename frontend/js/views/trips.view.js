@@ -302,7 +302,7 @@ export async function render(outlet) {
     const src = editing ? record : { Trip_Date: todayIst(), Trip_Type: 'Regular Route', ...prefill };
     const errs = {};
     const field = (key, label, el, { req, hint, wide } = {}) => {
-      errs[key] = h('div', { class: 'field-error' });
+      errs[key] = h('div', { class: 'field-error', role: 'alert' });
       return h('div', { class: `field${wide ? ' wide' : ''}` },
         h('label', { for: el.id }, label, req ? h('span', { class: 'req', 'aria-hidden': 'true' }, ' *') : null),
         el, hint || null, errs[key]);
