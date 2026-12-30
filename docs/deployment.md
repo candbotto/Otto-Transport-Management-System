@@ -43,8 +43,9 @@ Settings → Branches → Add rule → branch name `develop`:
 **Website.** Every change that passes CI on `develop` is published to two places:
 - https://otms-web.candb-otms.workers.dev – Cloudflare (`.github/workflows/web.yml`, Worker `otms-web`, files only,
   with security headers). This is the address to give staff.
-- https://candbotto.github.io/Otto-Transport-Management-System/ – GitHub Pages, only while the repository is public.
-  Once the repository is made private, CI skips this step by itself.
+- https://candbotto.github.io/Otto-Transport-Management-System/ – the old address. Since 30 Dec 2026 it only shows
+  "OTMS has moved" and opens the new address (same screen). It stops when the repository is made private (CI then
+  skips this step by itself).
 
 To make the repository private (owner): GitHub › Settings › General › Danger Zone › Change visibility › Private.
 Do this only after staff use the Cloudflare address. Nothing else needs changing: the deploys use secrets that stay.
