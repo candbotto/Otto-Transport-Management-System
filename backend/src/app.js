@@ -255,7 +255,7 @@ function createApp({
   let combined = null;
   const archive = createArchiveService({
     db, archiveClient, clock: now, logger,
-    onFinished: () => { if (archiveDb) archiveDb.cache.clear(); if (combined) combined.results.clear(); },
+    onFinished: () => { if (archiveDb) archiveDb.cache.clear(); if (combined) { combined.results.clear(); combined.forgetMissing(); } },
   });
   if (archiveDb) {
     // Reports for any year: when the period starts before the kept 5 months (or "All dates"), the report reads
