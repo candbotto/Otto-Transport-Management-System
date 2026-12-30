@@ -174,3 +174,26 @@ test('reports: every year gives the same figures after archiving (main + archive
   assert.ok(expect[0].rows.length === 3 && expect[0].rows[0].total > 0 && expect[0].rows[0].trips > 0, JSON.stringify(expect[0]).slice(0, 300));
   assert.deepEqual(got, expect);
 });
+
+test('reports: an archive tab that does not exist yet counts as empty and is asked for only once', async () => {
+  const { createCombinedDb } = require('../src/db/combined');
+  const { createFakeSheets } = require('./helpers/fakeSheets');
+  const { createDb } = require('../src/db');
+  const mainClient = createFakeSheets({ OT_Transactions: [cols('overtime')] });
+  const archClient = createFakeSheets({}); // no OT_Transactions tab in the archive
+  let asked = 0;
+  const getValues = archClient.getValues.bind(archClient);
+  archClient.getValues = (range) => { asked += 1; return getValues(range); };
+  if (archClient.batchGetValues) { const b = archClient.batchGetValues.bind(archClient); archClient.batchGetValues = (r) => { asked += 1; return b(r); }; }
+  const db = createDb({ client: mainClient, cacheTtlMs: 0 });
+  const combined = createCombinedDb({ main: db, archive: createDb({ client: archClient, cacheTtlMs: 0 }), archived: ['overtime'], cacheTtlMs: 0 });
+  assert.deepEqual(await combined.repo('overtime').findAll(), []);
+  const first = asked;
+  assert.ok(first >= 1);
+  for (let i = 0; i < 5; i += 1) await combined.repo('overtime').findAll();
+  assert.equal(asked, first, 'Google is not asked again for a tab known to be missing');
+  assert.deepEqual(combined.absentTabs(), ['overtime']);
+  combined.forgetMissing();
+  await combined.repo('overtime').findAll();
+  assert.ok(asked > first, 'asked again after an archive run');
+});
