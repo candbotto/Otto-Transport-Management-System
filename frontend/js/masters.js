@@ -315,6 +315,7 @@ export const MASTER_SCREENS = {
   // ---------- Bus allocation (26 Dec 2026) ----------
   'bus-allocations': {
     path: 'bus-allocations', perm: 'busAllocations', title: 'Bus allocation', singular: 'bus allocation', idField: 'Allocation_ID', nameField: 'Vehicle_No', noStatus: true, newestFirst: 'Allocation_Date',
+    datePdf: true, // 30 Dec 2026: "PDF for a date" – the plan of one day, with a Tamil note on Sundays
     columns: [
       { key: 'Allocation_ID', label: 'ID' },
       { key: 'Allocation_Date', label: 'Date', date: true },
