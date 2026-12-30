@@ -83,6 +83,8 @@ jobs:
         run: cd e2e && node smoke.js
       - name: Two people editing the same entry
         run: cd e2e && node conflict-check.js
+      - name: Sign-out after 6 hours without use
+        run: cd e2e && node idle-check.js
       - name: Server log (on failure)
         if: failure()
         run: cat /tmp/e2e-server.log

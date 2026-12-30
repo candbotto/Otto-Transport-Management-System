@@ -236,3 +236,18 @@ test('ADMIN_GOOGLE_ONLY: Super Admin and Admin sign in with Google only; others 
   assert.ok((await make(true, null).login({ identifier: 'test.sa', password: PW, meta })).accessToken);
   assert.ok((await make(false).login({ identifier: 'test.ad', password: PW, meta })).accessToken);
 });
+
+test('6 hours without use: a session not renewed for 6 hours is signed out; renewing in time keeps it (30 Dec 2026)', async () => {
+  const s = setup();
+  await s.addUser({ password: PW });
+  const H = 60 * 60 * 1000;
+  let r = await s.authService.login({ identifier: 'test.user', password: PW, meta });
+  s.advance(5 * H + 59 * 60 * 1000); // 5 h 59 min later: still fine, and renewing restarts the 6 hours
+  r = await s.authService.refresh({ cookieValue: r.refreshCookie.value, meta });
+  s.advance(5 * H + 59 * 60 * 1000);
+  r = await s.authService.refresh({ cookieValue: r.refreshCookie.value, meta });
+  s.advance(6 * H + 60 * 1000); // 6 h 1 min without renewing
+  await assert.rejects(s.authService.refresh({ cookieValue: r.refreshCookie.value, meta }), { code: 'UNAUTHORIZED', message: /6 hours without use/ });
+  const sessions = await s.db.repo('sessions').findAll();
+  assert.equal(sessions[0].Revoke_Reason, 'idle');
+});

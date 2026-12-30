@@ -240,6 +240,13 @@ function createAuthService({
     const session = await sessions.findById(parsed.sessionId, { fresh: !fast });
     const expired = !session || session.Revoked_At || !timeOf(session.Expires_At) || timeOf(session.Expires_At) <= now().getTime();
     if (expired) throw new UnauthorizedError('Session expired. Please sign in again.');
+    // Not renewed for 6 hours (the app renews every 15 minutes while it is open and in use) = not in use: sign out.
+    const idleMs = (config.auth.idleSignOutHours || 6) * 60 * 60 * 1000;
+    const lastRenewed = timeOf(session.Rotated_At);
+    if (lastRenewed && now().getTime() - lastRenewed > idleMs) {
+      await revokeSession(session.Session_ID, 'idle', meta);
+      throw new UnauthorizedError('Signed out after 6 hours without use. Please sign in again.');
+    }
 
     const presented = hashRefreshToken(parsed.token, config.jwt.refreshSecret);
     if (!safeEqual(presented, session.Token_Hash)) {

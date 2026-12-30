@@ -129,6 +129,12 @@ function loadEnv(source = process.env) {
   if (!Number.isInteger(accessTtlMinutes) || accessTtlMinutes < 5 || accessTtlMinutes > 60) {
     problems.push('ACCESS_TOKEN_TTL_MINUTES must be between 5 and 60');
   }
+  // 30 Dec 2026 (owner's rule): every user is signed out after 6 hours without use. The browser signs out on its own
+  // after 6 idle hours; the server also refuses to renew a session not renewed for that long (tab closed, PC asleep).
+  const idleSignOutHours = Number(get('IDLE_SIGNOUT_HOURS') || 6);
+  if (!Number.isFinite(idleSignOutHours) || idleSignOutHours < 1 || idleSignOutHours > 24) {
+    problems.push('IDLE_SIGNOUT_HOURS must be between 1 and 24');
+  }
   const refreshTtlDays = Number(get('REFRESH_TOKEN_TTL_DAYS') || 7);
   if (!Number.isInteger(refreshTtlDays) || refreshTtlDays < 1 || refreshTtlDays > 30) {
     problems.push('REFRESH_TOKEN_TTL_DAYS must be between 1 and 30');
@@ -179,6 +185,7 @@ function loadEnv(source = process.env) {
     auth: Object.freeze({
       accessTtlSeconds: accessTtlMinutes * 60,
       refreshTtlDays,
+      idleSignOutHours,
       cookieSameSite: cookieSameSite || null,
       googleClientId: googleClientId || null,
       googleAllowedDomains: Object.freeze(googleAllowedDomains),
