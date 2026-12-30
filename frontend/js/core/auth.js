@@ -5,6 +5,9 @@ import { api, setSession, refreshSession, on as onApi } from './api.js';
  * Permissions only decide what the screen SHOWS; the backend checks every request.
  */
 let currentUser = null;
+// Google sign-in in this tab (sessionStorage): on sign-out the Google account is forgotten by the sign-in page.
+export const G_SIGNED_IN = 'otms_google_signin';
+export const G_FORGET = 'otms_google_forget';
 const changeListeners = new Set();
 const channel = 'BroadcastChannel' in window ? new BroadcastChannel('otms-auth') : null;
 
@@ -42,6 +45,7 @@ export const auth = {
   async loginWithGoogle(credential) {
     const data = await api.post('/api/v1/auth/google', { credential }, { auth: false });
     setSession(data);
+    try { sessionStorage.setItem(G_SIGNED_IN, '1'); } catch { /* storage may be off */ }
     return data.user;
   },
 
@@ -52,6 +56,12 @@ export const auth = {
   },
 
   async logout({ broadcast = true } = {}) {
+    // 30 Dec 2026: after a Google sign-in, the sign-in page forgets that Google account (it showed "Continue as …"
+    // with the person's name and email even after signing out – not wanted on a shared office computer).
+    try {
+      if (sessionStorage.getItem(G_SIGNED_IN) && currentUser && currentUser.email) sessionStorage.setItem(G_FORGET, currentUser.email);
+      sessionStorage.removeItem(G_SIGNED_IN);
+    } catch { /* storage may be off */ }
     try { await api.post('/api/v1/auth/logout', undefined, { auth: false }); } catch { /* signed out locally anyway */ }
     setSession(null);
     setUser(null);

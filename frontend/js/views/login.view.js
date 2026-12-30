@@ -1,5 +1,5 @@
 import { h, mount } from '../core/dom.js';
-import { auth } from '../core/auth.js';
+import { auth, G_FORGET } from '../core/auth.js';
 import { COMPANY } from '../config.js';
 
 const GSI_SRC = 'https://accounts.google.com/gsi/client';
@@ -82,6 +82,15 @@ export function renderLogin(container, { onSignedIn, message } = {}) {
         try { onSignedIn(await auth.loginWithGoogle(credential)); } catch (err) { fail(err); }
       },
     });
+    // After signing out of a Google sign-in: drop this site's link to that Google account, so the button reads
+    // "Sign in with Google" again instead of "Continue as <name>" with the email (the next Google sign-in asks
+    // once more to share name and email).
+    let forget = null;
+    try { forget = sessionStorage.getItem(G_FORGET); sessionStorage.removeItem(G_FORGET); } catch { /* storage may be off */ }
+    if (forget) {
+      window.google.accounts.id.disableAutoSelect();
+      await new Promise((done) => { try { window.google.accounts.id.revoke(forget, () => done()); } catch { done(); } setTimeout(done, 3000); });
+    }
     googleBox.classList.remove('hidden');
     mount(googleBox, h('div', { class: 'or' }, h('span', {}, 'or')), h('div', { id: 'google-btn' }),
       cfg.adminGoogleOnly ? h('p', { class: 'login-help' }, 'Super Admin and Admin: sign in with Google.') : null);
