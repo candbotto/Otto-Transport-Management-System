@@ -6,6 +6,7 @@ const { validate } = require('../utils/validate');
 const { setRefreshCookie, clearRefreshCookie, readRefreshCookie } = require('../auth/cookies');
 const { authenticate } = require('../middleware/authenticate');
 const { ForbiddenError } = require('../utils/errors');
+const { makeNonce } = require('./google-redirect');
 
 const metaOf = (req) => ({ ip: req.ip, userAgent: req.get('User-Agent'), requestId: req.id });
 
@@ -51,7 +52,10 @@ function authRoutes({ authService, config }) {
 
   router.get('/config', (req, res) => {
     // Public: lets the login page know which sign-in buttons to show.
-    res.json({ data: { googleEnabled: authService.googleEnabled, googleClientId: config.auth.googleClientId || null, adminGoogleOnly: Boolean(config.auth.adminGoogleOnly && authService.googleEnabled) } });
+    res.set('Cache-Control', 'no-store');
+    res.json({ data: { googleEnabled: authService.googleEnabled, googleClientId: config.auth.googleClientId || null, adminGoogleOnly: Boolean(config.auth.adminGoogleOnly && authService.googleEnabled),
+      // Phones sign in with Google by redirect; this nonce (1 hour) ties the returned token to OTMS.
+      googleNonce: authService.googleEnabled && config.jwt && config.jwt.accessSecret ? makeNonce(config.jwt.accessSecret) : null } });
   });
 
   router.post('/refresh', requireAppHeader, async (req, res) => {
