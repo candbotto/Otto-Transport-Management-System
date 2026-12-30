@@ -46,6 +46,11 @@ jobs:
           REMINDER_SHEET_ID: ${{ vars.REMINDER_SHEET_ID }}
           ARCHIVE_SPREADSHEET_ID: ${{ vars.ARCHIVE_SPREADSHEET_ID }}
           CORS_ORIGINS: ${{ vars.CORS_ORIGINS }}
+          # Google sign-in (30 Dec 2026). A Google OAuth Client ID is public by design (every sign-in page shows it), so
+          # it may sit here; a repository variable of the same name overrides it. No client secret is used.
+          GOOGLE_OAUTH_CLIENT_ID: ${{ vars.GOOGLE_OAUTH_CLIENT_ID || '494855221840-7egqjvh08hdgghjos2sphpgpuamnmt01.apps.googleusercontent.com' }}
+          # Admins must use Google: switched on only after every Super Admin and Admin has signed in with Google once.
+          ADMIN_GOOGLE_ONLY: ${{ vars.ADMIN_GOOGLE_ONLY }}
         run: node scripts/build-worker.js
       - name: Deploy
         if: steps.gate.outputs.go == 'yes'

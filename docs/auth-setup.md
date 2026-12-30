@@ -50,8 +50,8 @@ Changing either secret signs everyone out.
 
 1. Google Cloud Console → the same project as the service account → **APIs & Services → OAuth consent screen**: set app name "OTMS", user type *Internal* if you use Google Workspace (only your organisation can sign in), otherwise *External*.
 2. **Credentials → Create credentials → OAuth client ID → Web application**.
-3. **Authorised JavaScript origins**: the frontend address, e.g. `https://otms-frontend.onrender.com` (and `http://localhost:5500` for local testing).
-4. Copy the **Client ID** (ends with `.apps.googleusercontent.com`) into `GOOGLE_OAUTH_CLIENT_ID`. No client secret is needed.
+3. **Authorised JavaScript origins**: the frontend address, `https://otms-web.candb-otms.workers.dev` (and `http://localhost:5500` for local testing).
+4. Copy the **Client ID** (ends with `.apps.googleusercontent.com`) into `GOOGLE_OAUTH_CLIENT_ID` (production: set in `.github/workflows/cloudflare.yml`, 30 Dec 2026). No client secret is needed.
 5. Optional: `GOOGLE_ALLOWED_DOMAINS=yourcompany.com` to refuse all other Google accounts.
 
 ## 5. First Super Admin
