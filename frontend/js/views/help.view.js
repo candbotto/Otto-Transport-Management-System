@@ -2,7 +2,7 @@ import { h, mount } from '../core/dom.js';
 import { auth } from '../core/auth.js';
 
 /**
- * User guide (27 Dec 2026): one short guide per role, in English and Tamil, printable.
+ * User guide (27 Dec 2026; updated 30 Dec 2026 – Excel import, not-entered notes, new address, backups): one short guide per role, in English and Tamil, printable.
  * Opens on the guide for the signed-in role; anyone can read the others.
  * Opened from the user menu (top right) › User guide.
  */
@@ -17,6 +17,12 @@ const GUIDES = {
           'Press **Add trip** / **Add entry**, fill the form and **Save**. Choose the vehicle and driver from the list – do not type a new spelling.',
           'Made a mistake? Open the entry and press **Edit**. You can view, edit and download, but not delete. Ask an Admin if a row must be removed.',
           'Red messages tell you what to fix (for example "closing KM is less than starting KM"). The entry is not saved until it is fixed.',
+        ]],
+        ['Many entries at once – Import from Excel', [
+          'On **Trips** or **Fuel**, press **Import from Excel** and then **Download template**. Fill one row per trip or fuel fill; keep the column names.',
+          'Choose the filled file and press **Preview**. Nothing is saved yet: you see how many rows will be added and which rows have a problem, with the reason.',
+          'Rows that overlap an existing trip, repeat a fuel bill number, or fall in a locked month are never added. Fix them in the file or enter them by hand.',
+          'Press **Import** to save the good rows. The same file imported twice does not add the rows again.',
         ]],
         ['Every week – duty plan', [
           'Open **Fleet Planning › Duty plan**, choose the week, check the bus for each driver (pick from the list if needed) and **Save**.',
@@ -45,6 +51,12 @@ const GUIDES = {
           '**Add trip** / **Add entry** அழுத்தி படிவத்தை நிரப்பி **Save** செய்யுங்கள். வாகனம், டிரைவரை பட்டியலிலிருந்தே தேர்வு செய்யுங்கள் – புதிதாக டைப் செய்ய வேண்டாம்.',
           'தவறு நடந்தால் அந்த என்ட்ரியைத் திறந்து **Edit** அழுத்துங்கள். பார்க்க, திருத்த, டவுன்லோட் செய்ய முடியும்; நீக்க முடியாது. நீக்க வேண்டுமெனில் Admin-இடம் கேளுங்கள்.',
           'சிவப்பு செய்தி எதைச் சரிசெய்ய வேண்டும் என்று சொல்லும் (உதா: "closing KM, starting KM-ஐ விட குறைவு"). சரிசெய்யும் வரை சேமிக்காது.',
+        ]],
+        ['ஒரே நேரத்தில் பல என்ட்ரிகள் – Import from Excel', [
+          '**Trips** அல்லது **Fuel**-இல் **Import from Excel** அழுத்தி **Download template** எடுங்கள். ஒவ்வொரு டிரிப் / ஃபியூல் நிரப்புதலுக்கும் ஒரு வரி நிரப்புங்கள்; நெடுவரிசைப் பெயர்களை மாற்ற வேண்டாம்.',
+          'நிரப்பிய கோப்பைத் தேர்வு செய்து **Preview** அழுத்துங்கள். இன்னும் எதுவும் சேமிக்கப்படாது: எத்தனை வரிகள் சேரும், எந்த வரியில் என்ன சிக்கல் என்று காட்டும்.',
+          'ஏற்கனவே உள்ள டிரிப்புடன் மோதும் வரிகள், மீண்டும் வரும் ஃபியூல் பில் எண், லாக் ஆன மாதத்தின் வரிகள் ஒருபோதும் சேராது. கோப்பில் சரிசெய்யுங்கள் அல்லது கையால் பதிவு செய்யுங்கள்.',
+          'சரியான வரிகளைச் சேமிக்க **Import** அழுத்துங்கள். அதே கோப்பை இரண்டு முறை இம்போர்ட் செய்தாலும் வரிகள் மீண்டும் சேராது.',
         ]],
         ['வாரம்தோறும் – டியூட்டி பிளான்', [
           '**Fleet Planning › Duty plan** திறந்து வாரத்தைத் தேர்வு செய்து, ஒவ்வொரு டிரைவருக்கும் பஸ்ஸை சரிபார்த்து (தேவையெனில் பட்டியலில் தேர்வு செய்து) **Save** செய்யுங்கள்.',
@@ -87,6 +99,7 @@ const GUIDES = {
         ['Reports', [
           'Prints show the approval stamps with designations and dates (no names), and leave space for seal and signature.',
           'Report tabs have **Download Excel**, **Excel with working** (live formulas and a sheet explaining each figure), **PDF**, **PPT (2 slides)** and **CSV**. Lists and bills have **Export** – Excel or PDF.',
+          'A yellow note **Not fully entered for this period** above a report means some entries are missing (for example fuel entered only up to the 10th). The figures will change when the rest is entered – ask the data entry team before using them.',
         ]],
       ],
     },
@@ -111,6 +124,7 @@ const GUIDES = {
         ['ரிப்போர்ட்டுகள்', [
           'பிரிண்ட்டுகளில் அனுமதி முத்திரைகள் பதவி, தேதியுடன் வரும் (பெயர் இல்லை); சீல், கையெழுத்துக்கு இடம் இருக்கும்.',
           'ரிப்போர்ட் டேபுகளில் **Download Excel**, **Excel with working** (ஃபார்முலாக்களுடன்), **PDF**, **PPT (2 slides)**, **CSV** உள்ளன. பட்டியல்கள், பில்களில் **Export** – Excel அல்லது PDF.',
+          'ரிப்போர்ட்டின் மேலே **Not fully entered for this period** என்ற மஞ்சள் குறிப்பு இருந்தால், சில என்ட்ரிகள் இன்னும் பதிவாகவில்லை (உதா: ஃபியூல் 10-ஆம் தேதி வரை மட்டும்). மீதி பதிவானதும் எண்கள் மாறும் – பயன்படுத்தும் முன் டேட்டா என்ட்ரி குழுவிடம் கேளுங்கள்.',
         ]],
       ],
     },
@@ -173,6 +187,12 @@ const GUIDES = {
         ['Backups and system health (C&B)', [
           '**Storage** opens with the health panel: status, speed, errors, Google limit hits, last backup. A red number on the Storage menu means a problem in the last 24 hours.',
           'A backup of the whole sheet is made every night at 23:00 and kept 30 days. **Back up now** makes one at once; any day can be downloaded as Excel.',
+          'To get data back, restore into a **copy** of the sheet first, never straight into the live sheet. The steps and a 15-minute practice drill (every 3 months) are in the backup guide (docs/backup-restore.md).',
+        ]],
+        ['Reports and safety', [
+          'Cost reports show **Not fully entered for this period** when some entries are missing for the dates chosen. Check with the data entry team before sending the figures on.',
+          'Only the owner and the OTMS service account may edit the Google Sheets. Everyone else works through OTMS, so every change is logged and the role rules apply.',
+          'When Google sign-in is turned on for Admins, sign in with **Sign in with Google** and keep Google 2-Step Verification on.',
         ]],
       ],
     },
@@ -197,6 +217,12 @@ const GUIDES = {
         ['பேக்கப் மற்றும் சிஸ்டம் நிலை (C&B)', [
           '**Storage** திறந்தால் நிலைப் பலகை வரும்: நிலை, வேகம், பிழைகள், Google வரம்பு, கடைசி பேக்கப். Storage மெனுவில் சிவப்பு எண் இருந்தால் கடந்த 24 மணி நேரத்தில் சிக்கல் உள்ளது.',
           'ஒவ்வொரு இரவும் 23:00-க்கு முழு ஷீட்டின் பேக்கப் எடுக்கப்பட்டு 30 நாட்கள் வைக்கப்படும். **Back up now** உடனே ஒன்றை எடுக்கும்; எந்த நாளையும் Excel-ஆக டவுன்லோட் செய்யலாம்.',
+          'டேட்டாவைத் திரும்பப் பெற, முதலில் ஷீட்டின் **நகலில்** (copy) மீட்டெடுங்கள்; நேரடியாக லைவ் ஷீட்டில் வேண்டாம். படிகளும் 15 நிமிட பயிற்சியும் (3 மாதத்துக்கு ஒரு முறை) பேக்கப் வழிகாட்டியில் (docs/backup-restore.md) உள்ளன.',
+        ]],
+        ['ரிப்போர்ட்டுகள் மற்றும் பாதுகாப்பு', [
+          'தேர்ந்தெடுத்த தேதிகளுக்கு சில என்ட்ரிகள் இல்லையெனில் காஸ்ட் ரிப்போர்ட்டுகளில் **Not fully entered for this period** என்று வரும். எண்களை அனுப்பும் முன் டேட்டா என்ட்ரி குழுவிடம் சரிபாருங்கள்.',
+          'Google Sheets-ஐ உரிமையாளரும் OTMS சர்வீஸ் அக்கவுண்டும் மட்டுமே திருத்தலாம். மற்ற அனைவரும் OTMS மூலமே வேலை செய்ய வேண்டும் – ஒவ்வொரு மாற்றமும் பதிவாகும், ரோல் விதிகள் பொருந்தும்.',
+          'Admin-களுக்கு Google sign-in இயக்கப்பட்டதும், **Sign in with Google** மூலம் உள்நுழையுங்கள்; Google 2-Step Verification-ஐ இயக்கத்தில் வைத்திருங்கள்.',
         ]],
       ],
     },
@@ -205,11 +231,13 @@ const GUIDES = {
 
 const COMMON = {
   en: ['For everyone', [
+    'Open OTMS at **otms-web.candb-otms.workers.dev** and bookmark it (the old github.io address will stop working).',
     'Sign in with the user name and password given by the Admin. Change it from the menu at the top right › **Change password**.',
     'On a phone or computer, choose **Install as app** in the same menu (Chrome / Edge) to open OTMS like an app.',
     'If a screen looks old after an update, press **Refresh** or reload the page.',
   ]],
   ta: ['அனைவருக்கும்', [
+    'OTMS-ஐ **otms-web.candb-otms.workers.dev** என்ற முகவரியில் திறந்து புக்மார்க் செய்யுங்கள் (பழைய github.io முகவரி இனி வேலை செய்யாது).',
     'Admin தந்த பயனர் பெயர், பாஸ்வேர்டுடன் உள்நுழையுங்கள். மேலே வலதுபுற மெனு › **Change password** மூலம் மாற்றலாம்.',
     'போன் அல்லது கணினியில், அதே மெனுவில் **Install as app** (Chrome / Edge) தேர்வு செய்தால் OTMS-ஐ ஆப் போல திறக்கலாம்.',
     'அப்டேட்டுக்குப் பிறகு திரை பழையதாகத் தெரிந்தால் **Refresh** அழுத்துங்கள் அல்லது பக்கத்தை ரீலோட் செய்யுங்கள்.',
