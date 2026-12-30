@@ -41,6 +41,13 @@ export function vehicleTable(el, { list, outside, countLabel, onPick, showOutsid
         h('td', { class: 'num' }, formatNumber(outside.rows)), extra ? h('td', {}) : null, h('td', { class: 'num' }, money(outside.amount)), h('td', {})) : null))));
 }
 
+// "1 fill", not "1 fills" (30 Dec 2026). "entries" → "entry"; words that don't end in a plain -s ("SMS") stay as they are.
+export function singular(noun) {
+  if (/ies$/.test(noun)) return noun.replace(/ies$/, 'y');
+  if (/[a-z]s$/.test(noun) && !/ss$/.test(noun)) return noun.slice(0, -1);
+  return noun;
+}
+
 export function pager(el, { page, pages, total, noun, go }) {
   const nums = (() => {
     if (pages <= 7) return Array.from({ length: pages }, (_, i) => i + 1);
@@ -50,7 +57,7 @@ export function pager(el, { page, pages, total, noun, go }) {
     return out;
   })();
   mount(el,
-    h('span', { class: 'info' }, `${formatNumber(total)} ${noun} · Page ${page} of ${pages}`),
+    h('span', { class: 'info' }, `${formatNumber(total)} ${total === 1 ? singular(noun) : noun} · Page ${page} of ${pages}`),
     h('button', { disabled: page === 1, onclick: () => go(page - 1) }, 'Previous'),
     nums.map((p) => (p === '…' ? h('span', { class: 'gap' }, '…') : h('button', { class: page === p ? 'on' : '', onclick: () => go(p) }, String(p)))),
     h('button', { disabled: page === pages, onclick: () => go(page + 1) }, 'Next'));
