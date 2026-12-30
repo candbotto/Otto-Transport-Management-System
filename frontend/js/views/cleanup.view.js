@@ -20,6 +20,7 @@ export async function render(outlet) {
   const box = h('div');
   const fillBox = h('div');
   const fuelBox = h('div');
+  const kmBox = h('div');
   const fuelState = { picks: new Map(), ticked: new Set() };
   const busy = h('div', { class: 'progress', hidden: true }, h('i'));
   let scan = null;
@@ -226,6 +227,48 @@ export async function render(outlet) {
     }, 'Link');
   }
 
+  // ---------- Trip KM overlaps (30 Dec 2026, audit: data reliability) ----------
+  // Read-only list: trips of one vehicle whose Start → Closing KM starts inside an earlier trip's KM. New entries are
+  // already refused; these are older or sheet-typed rows. Each trip ID opens that trip on the Trips screen to correct it.
+  const kmState = { show: 'all', limit: 50, list: [] };
+  const LONG_KM = 500;
+  const KINDS = { repeat: 'Entered twice', 'same-km': 'Same KM, another day or shift', partly: 'KM partly overlap' };
+  async function loadKm() {
+    mount(kmBox, h('h2', { class: 'sec-title' }, 'Trip KM overlaps'), h('p', { class: 'note' }, 'Loading…'));
+    try {
+      kmState.list = await api.get('/api/v1/cleanup/km-overlaps');
+      drawKm();
+    } catch (err) {
+      mount(kmBox, h('h2', { class: 'sec-title' }, 'Trip KM overlaps'), h('div', { class: 'status error', role: 'alert' }, err.message || 'Could not load.'));
+    }
+  }
+  function drawKm() {
+    const all = kmState.list;
+    const long = (p) => p.a.km > LONG_KM || p.b.km > LONG_KM;
+    const list = all.filter((p) => kmState.show === 'all' || (kmState.show === 'long' ? long(p) : !long(p) && p.kind === kmState.show));
+    const longCount = all.filter(long).length;
+    const longTrips = new Set(all.flatMap((p) => [p.a, p.b]).filter((t) => t.km > LONG_KM).map((t) => t.id)).size;
+    const tripLink = (t) => h('a', { href: `#/daily/trips?from=${t.date}&to=${t.date}&q=${encodeURIComponent(t.id)}` }, t.id);
+    const trip = (t) => h('td', {}, tripLink(t), h('div', { class: 's' }, `${formatDate(t.date)} · ${formatNumber(t.start)} → ${formatNumber(t.close)} (${formatNumber(t.km)} km)`),
+      t.km > LONG_KM ? h('span', { class: 'pill bad' }, 'Very long trip') : null, h('div', { class: 's' }, [t.driver, t.route].filter(Boolean).join(' · ')));
+    const show = h('select', { 'aria-label': 'Show overlaps', onchange: (e) => { kmState.show = e.target.value; kmState.limit = 50; drawKm(); } },
+      [['all', 'All'], ['long', `With a very long trip (over ${LONG_KM} km)`], ['same-km', 'Same KM'], ['partly', 'KM partly overlap'], ['repeat', 'Entered twice']]
+        .map(([v, t]) => h('option', { value: v, selected: kmState.show === v }, t)));
+    mount(kmBox,
+      h('h2', { class: 'sec-title' }, 'Trip KM overlaps', h('small', {}, 'Read only – open a trip to correct its KM')),
+      all.length ? [
+        h('p', { class: 'note' }, `${formatNumber(all.length)} trips start inside the KM of an earlier trip of the same vehicle, so those KM may be counted twice in KM, cost per KM and KM per litre. `
+          + `${formatNumber(longCount)} of them come from ${formatNumber(longTrips)} very long trips (over ${LONG_KM} km) – correcting those first clears most of the list. `
+          + 'Correct the wrong trip (usually its Start or Closing KM); if a trip was entered twice, delete the copy. New entries with overlapping KM are already refused.'),
+        h('div', { class: 'filters' }, h('label', {}, h('b', {}, 'Show '), show), h('span', { class: 's' }, `${formatNumber(list.length)} shown`)),
+        h('div', { class: 'tbl-wrap' }, h('table', { class: 'list-cards cleanup-table' },
+          h('thead', {}, h('tr', {}, h('th', {}, 'Vehicle'), h('th', {}, 'Trip'), h('th', {}, 'Overlaps with'), h('th', { class: 'num' }, 'KM overlap'), h('th', {}, 'Kind'))),
+          h('tbody', {}, list.slice(0, kmState.limit).map((p) => h('tr', {},
+            h('td', {}, h('b', {}, p.vehicle)), trip(p.b), trip(p.a), h('td', { class: 'num' }, formatNumber(p.overlapKm)), h('td', {}, KINDS[p.kind] || p.kind)))))),
+        list.length > kmState.limit ? h('button', { class: 'btn', type: 'button', onclick: () => { kmState.limit += 100; drawKm(); } }, `Show more (${formatNumber(list.length - kmState.limit)} left)`) : null]
+        : h('p', { class: 'note' }, 'No trip KM overlaps – every vehicle\'s trips follow one another.'));
+  }
+
   mount(outlet,
     h('header', { class: 'filter-bar' }, h('div', { class: 'filters' },
       h('label', {}, h('b', {}, 'Names of '), kindSel), h('label', {}, h('b', {}, 'Show '), showSel),
@@ -233,6 +276,7 @@ export async function render(outlet) {
       h('label', { class: 'tick-label' }, nameTick, ' Use the master spelling'),
       canLink ? linkBtn : null)),
     h('p', { class: 'note' }, 'Entries where the driver or vehicle was typed but is not linked to the master. Sure matches come ticked; tick Likely and Check spelling lines only after checking, or pick the right master. A driver who left can be added to the master as Inactive. Amounts, litres, KM and dates never change.'),
-    tileBox, busy, box, fillBox, fuelBox);
+    tileBox, busy, box, fillBox, fuelBox, kmBox);
   await load();
+  loadKm();
 }

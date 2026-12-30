@@ -116,7 +116,53 @@ function clashMessage({ kind, clash }) {
     : `These KM overlap ${where}. A vehicle cannot run the same KM twice — check the Start and Closing KM.`;
 }
 
+/**
+ * Trips of one vehicle whose KM range starts inside an earlier trip's range (touching end-to-start is fine), for the
+ * Data clean-up list. kind: 'repeat' = same date, KM, driver, route and shift (entered twice);
+ * 'same-km' = same KM on another day or shift (one of them has copied KM); 'partly' = the ranges partly overlap
+ * (a typing slip). Newest first.
+ */
+function kmOverlapPairs(rows) {
+  const byVehicle = new Map();
+  for (const r of rows) {
+    const t = kmOf(r);
+    if (t.start === null || t.close === null || t.close <= t.start) continue;
+    const k = vehicleKey(r);
+    if (!byVehicle.has(k)) byVehicle.set(k, []);
+    byVehicle.get(k).push({ ...t, r });
+  }
+  const pick = (x) => ({
+    id: x.id, date: x.date, start: x.start, close: x.close, km: x.close - x.start, driver: String(x.r.Driver_Name || '').trim(),
+    route: String(x.r.Route_Name || '').trim(), shift: String(x.r.Shift || '').trim(),
+  });
+  const same = (a, b, f) => String(a.r[f] || '').trim().toUpperCase() === String(b.r[f] || '').trim().toUpperCase();
+  const out = [];
+  for (const list of byVehicle.values()) {
+    list.sort((a, b) => a.start - b.start || a.close - b.close);
+    // One line per trip that starts inside an earlier trip's KM (compared with the earlier trip reaching furthest),
+    // so one badly typed trip does not fill the list with every trip it covers.
+    let far = null;
+    for (const b of list) {
+      if (far && b.start < far.close) {
+        const a = far;
+        const sameKm = a.start === b.start && a.close === b.close;
+        const repeat = sameKm && a.date === b.date && same(a, b, 'Driver_Name') && same(a, b, 'Route_Name') && same(a, b, 'Shift');
+        const [x, y] = a.id <= b.id ? [a, b] : [b, a];
+        out.push({
+          vehicle: String(a.r.Vehicle_No || a.r.Vehicle_ID || '').trim(),
+          kind: repeat ? 'repeat' : sameKm ? 'same-km' : 'partly',
+          overlapKm: Math.min(a.close, b.close) - Math.max(a.start, b.start),
+          a: pick(x), b: pick(y),
+        });
+      }
+      if (!far || b.close > far.close) far = b;
+    }
+  }
+  return out.sort((p, q) => (q.b.date > p.b.date ? 1 : q.b.date < p.b.date ? -1 : 0) || p.vehicle.localeCompare(q.vehicle));
+}
+
 module.exports = {
+  kmOverlapPairs,
   MAX_TRIP_KM, vehicleKey, toNum, kmOf, buildIndex, addToIndex, findOverlap, checkClash, checkDateOrder,
   clashMessage, fmtDate, fmtKm,
 };

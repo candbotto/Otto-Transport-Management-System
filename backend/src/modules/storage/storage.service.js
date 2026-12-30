@@ -43,35 +43,56 @@ function createStorageService({ db, archiveClient, archive }) {
     }
   }
 
-  /** Rows with data in an archive tab (its ID column) – archive tabs are not kept in memory. */
-  async function archiveDetail(tab) {
-    const entity = TAB_ENTITY[tab];
-    if (!entity || !ARCHIVED[entity]) return {};
+  /**
+   * Rows with data and the date range of every archive tab (archive tabs are not kept in memory).
+   * 30 Dec 2026: two batch reads for all tabs (headers, then the ID and date columns) instead of up to three
+   * reads per tab one after another – the Storage screen took about 11.6 s, mostly waiting on these reads.
+   */
+  async function archiveDetails(tabs) {
+    const wanted = tabs.filter((tab) => TAB_ENTITY[tab] && ARCHIVED[TAB_ENTITY[tab]]);
+    const out = {};
+    if (!wanted.length) return out;
     try {
-      const header = ((await archiveClient.getValues(`${quoteTab(tab)}!A1:ZZ1`))[0] || []).map((h) => String(h).trim());
-      const c = header.indexOf(getTab(entity).idColumn);
-      const d = header.indexOf(ARCHIVED[entity]);
-      if (c < 0) return {};
-      const out = { dataRows: (await archiveClient.getValues(`${quoteTab(tab)}!${columnLetter(c + 1)}2:${columnLetter(c + 1)}`)).filter((r) => r && String(r[0] ?? '').trim()).length };
-      if (d >= 0) {
-        const dates = (await archiveClient.getValues(`${quoteTab(tab)}!${columnLetter(d + 1)}2:${columnLetter(d + 1)}`)).map((r) => anyDate((r || [])[0])).filter(Boolean).sort();
-        out.oldest = dates[0] || null; out.newest = dates[dates.length - 1] || null;
+      const headers = await archiveClient.batchGetValues(wanted.map((tab) => `${quoteTab(tab)}!A1:ZZ1`));
+      const ranges = []; const plan = [];
+      wanted.forEach((tab, i) => {
+        const entity = TAB_ENTITY[tab];
+        const header = ((headers[i] || [])[0] || []).map((h) => String(h).trim());
+        const c = header.indexOf(getTab(entity).idColumn);
+        const d = header.indexOf(ARCHIVED[entity]);
+        if (c < 0) { out[tab] = {}; return; }
+        const item = { tab, id: ranges.length, date: -1 };
+        ranges.push(`${quoteTab(tab)}!${columnLetter(c + 1)}2:${columnLetter(c + 1)}`);
+        if (d >= 0) { item.date = ranges.length; ranges.push(`${quoteTab(tab)}!${columnLetter(d + 1)}2:${columnLetter(d + 1)}`); }
+        plan.push(item);
+      });
+      const cols = ranges.length ? await archiveClient.batchGetValues(ranges) : [];
+      for (const item of plan) {
+        const ids = cols[item.id] || [];
+        const o = { dataRows: ids.filter((r) => r && String(r[0] ?? '').trim()).length };
+        if (item.date >= 0) {
+          const dates = (cols[item.date] || []).map((r) => anyDate((r || [])[0])).filter(Boolean).sort();
+          o.oldest = dates[0] || null; o.newest = dates[dates.length - 1] || null;
+        }
+        out[item.tab] = o;
       }
-      return out;
     } catch (err) {
-      return {};
+      // Same as before: a failed read leaves the row and date columns empty on screen.
     }
+    return out;
   }
 
   return {
     async summary() {
       const main = sizes(await db.client.getSheetInfo());
-      for (const t of main.tabs) Object.assign(t, await mainDetail(t.tab));
+      const mains = await Promise.all(main.tabs.map((t) => mainDetail(t.tab)));
+      main.tabs.forEach((t, i) => Object.assign(t, mains[i]));
       let arch = null;
       if (archiveClient) {
         try {
           arch = sizes(await archiveClient.getSheetInfo());
-          for (const t of arch.tabs) Object.assign(t, await archiveDetail(t.tab));
+          const details = await archiveDetails(arch.tabs.map((t) => t.tab));
+          for (const t of arch.tabs) Object.assign(t, details[t.tab] || {});
         } catch (err) {
           arch = { error: err.message };
         }

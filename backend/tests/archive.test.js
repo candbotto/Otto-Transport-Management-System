@@ -115,6 +115,20 @@ test('storage: sizes of both spreadsheets with rows and date ranges', async () =
   assert.equal(out.status.configured, true);
 });
 
+test('storage: archive tabs are read in two batch reads, not one read per tab (30 Dec 2026 speed fix)', async () => {
+  const { arch, db, archive } = setup(['2024-01-01', '2026-12-01']);
+  await archive.run();
+  let single = 0; let batch = 0;
+  const g = arch.getValues.bind(arch); const b = arch.batchGetValues.bind(arch);
+  let inBatch = false;
+  arch.getValues = async (r) => { if (!inBatch) single += 1; return g(r); };
+  arch.batchGetValues = async (r) => { batch += 1; inBatch = true; try { return await b(r); } finally { inBatch = false; } };
+  const out = await createStorageService({ db, archiveClient: arch, archive }).summary();
+  assert.equal(single, 0);
+  assert.equal(batch, 2);
+  assert.equal(out.archive.tabs.find((x) => x.tab === 'Trip_Transactions').dataRows, 1);
+});
+
 test('reports: every year gives the same figures after archiving (main + archive read together)', async () => {
   const { createCombinedDb } = require('../src/db/combined');
   const { ARCHIVED } = require('../src/modules/storage/archive.service');

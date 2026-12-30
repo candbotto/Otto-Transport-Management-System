@@ -45,6 +45,8 @@ jobs:
           set -e
           V="${GITHUB_SHA::7}"
           rm -rf dist-web && mkdir -p dist-web && cp -r frontend dist-web/site
+          # Smaller scripts and stylesheets (30 Dec 2026); the screen tests in CI ran on this same minified copy.
+          scripts/minify-frontend.sh dist-web/site
           cd dist-web/site
           rm -f README.md
           # Cache-busting, as on GitHub Pages: scripts move to js-<commit>/, stylesheets get ?v=<commit>.
