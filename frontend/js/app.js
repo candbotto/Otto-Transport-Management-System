@@ -1,4 +1,5 @@
 import { h, mount, icon, toast } from './core/dom.js';
+import { watchIdle, markUsed, clearUsed, idleTooLong, IDLE_HOURS } from './core/idle.js';
 import { auth } from './core/auth.js';
 import { createRouter } from './core/router.js';
 import { renderLogin } from './views/login.view.js';
@@ -207,6 +208,7 @@ function setActive({ name, title }) {
 }
 
 function showShell(user) {
+  markUsed(); // a fresh sign-in (or an opened OTMS) starts the 6 hours again
   loginView.classList.add('hidden');
   shell.classList.remove('hidden');
   showAssistant(true);
@@ -302,7 +304,21 @@ $('btn-password').prepend(icon('key'));
 $('btn-guide').addEventListener('click', () => { setUserMenu(false); window.location.hash = '#/help'; });
 $('btn-password').addEventListener('click', () => { setUserMenu(false); window.location.hash = '#/account/password'; });
 $('btn-logout').prepend(icon('logout'));
-$('btn-logout').addEventListener('click', async () => { setUserMenu(false); wasSignedIn = false; await auth.logout(); showLogin('You have signed out.'); });
+$('btn-logout').addEventListener('click', async () => { setUserMenu(false); wasSignedIn = false; clearUsed(); await auth.logout(); showLogin('You have signed out.'); });
+// 6 hours without use: sign out (every user).
+const IDLE_MESSAGE = `You were signed out after ${IDLE_HOURS} hours without use. Please sign in again.`;
+let idleSigningOut = false;
+watchIdle({
+  signedIn: () => Boolean(auth.user) && !shell.classList.contains('hidden'),
+  onIdle: async () => {
+    if (idleSigningOut) return;
+    idleSigningOut = true;
+    setUserMenu(false); wasSignedIn = false;
+    clearUsed();
+    try { await auth.logout(); } finally { idleSigningOut = false; }
+    showLogin(IDLE_MESSAGE);
+  },
+});
 
 // 30 Dec 2026 (accessibility, audit Phase 4): "Skip to content" for keyboard users (hash routes, so no #main link),
 // and every field error is tied to its box – the box is marked invalid and points to the message, so a screen reader
@@ -344,6 +360,13 @@ function showConnecting() {
     return;
   }
   showConnecting();
+  // Opened again after 6 hours without use: sign out first instead of carrying on the old session.
+  if (idleTooLong()) {
+    clearUsed();
+    await auth.logout({ broadcast: false });
+    showLogin(`You were signed out after ${IDLE_HOURS} hours without use. Please sign in again.`);
+    return;
+  }
   const user = await auth.restore();
   if (user) showShell(user);
   else showLogin(lastConnectionError ? lastConnectionError.message : undefined);
