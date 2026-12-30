@@ -61,3 +61,35 @@ test('worker entry: health, CORS, sign-in, protected list and scheduled jobs on 
   // no reminder or archive sheet here; the 09:00 health check runs (27 Dec 2026)
   assert.deepEqual(await server.jobs(new Date('2026-03-01T04:30:00Z')), { health: 'all OK', state: { healthDate: '2026-03-01' } });
 });
+
+test('worker entry: Google sign-in switched on still starts on the Cloudflare build (30 Dec 2026 outage)', { skip }, async () => {
+  // google-auth-library is a stub on Cloudflare: touching it threw and every request answered CONFIG_ERROR.
+  const Module = require('module');
+  const realLoad = Module._load;
+  Module._load = function load(request, ...rest) {
+    if (request === 'google-auth-library') return new Proxy({}, { get() { throw new Error('google-auth-library is not available on Cloudflare'); } });
+    return realLoad.call(this, request, ...rest);
+  };
+  try {
+    const { createAuthFixture } = require('./helpers/authFixture');
+    const { createWorkerServer } = require('../src/worker-entry');
+    const f = createAuthFixture();
+    const pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' });
+    const ids = { main: 'fakeMainSheet0123456789', auth: 'fakeAuthSheet0123456789' };
+    const env = {
+      NODE_ENV: 'production', SPREADSHEET_ID: ids.main, AUTH_SPREADSHEET_ID: ids.auth,
+      GOOGLE_SERVICE_ACCOUNT_EMAIL: 'robot@fake-project.iam.gserviceaccount.com', GOOGLE_PRIVATE_KEY: pem,
+      JWT_ACCESS_SECRET: 'fake-access-secret-for-tests-0123456789abcdef', JWT_REFRESH_SECRET: 'fake-refresh-secret-for-tests-0123456789abcdef',
+      CORS_ORIGINS: 'https://candbotto.github.io', GOOGLE_OAUTH_CLIENT_ID: 'fake-client-0123.apps.googleusercontent.com',
+    };
+    const server = createWorkerServer(env, { makeClient: (id) => (id === ids.main ? f.main : f.auth) });
+    const call = (path) => server.fetch(new Request(`https://otms-backend.example.workers.dev${path}`, { headers: { Origin: 'https://candbotto.github.io' } }));
+    assert.equal((await call('/api/v1/health')).status, 200);
+    const cfg = await (await call('/api/v1/auth/config')).json();
+    assert.equal(cfg.data.googleEnabled, true);
+    assert.equal(cfg.data.googleClientId, 'fake-client-0123.apps.googleusercontent.com');
+    assert.equal(cfg.data.adminGoogleOnly, false);
+  } finally {
+    Module._load = realLoad;
+  }
+});

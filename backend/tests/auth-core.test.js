@@ -112,3 +112,34 @@ test('google verifier: checks verified email and allowed domains', async () => {
   await assert.rejects(throws(cred), { code: 'UNAUTHORIZED' });
   assert.equal(createGoogleVerifier({ clientId: '' }), null);
 });
+
+test('Google ID token checked with Web Crypto (works on Cloudflare): signature, audience, issuer, expiry', async () => {
+  const { createWebCryptoClient } = require('../src/auth/google');
+  const { generateKeyPairSync, sign } = require('node:crypto');
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwk = publicKey.export({ format: 'jwk' });
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const NOW = Date.UTC(2026, 11, 30, 5, 0, 0);
+  const t = NOW / 1000;
+  const tok = (claims, kid = 'k1', key = privateKey) => {
+    const head = b64({ alg: 'RS256', kid, typ: 'JWT' }); const body = b64(claims);
+    return `${head}.${body}.${sign('sha256', Buffer.from(`${head}.${body}`), key).toString('base64url')}`;
+  };
+  let fetches = 0;
+  const fetchImpl = async () => { fetches += 1; return { ok: true, headers: new Headers({ 'cache-control': 'public, max-age=20000' }), json: async () => ({ keys: [{ ...jwk, kid: 'k1', alg: 'RS256', use: 'sig' }] }) }; };
+  const CID = 'test-client.apps.googleusercontent.com';
+  const good = { aud: CID, iss: 'https://accounts.google.com', exp: t + 3600, iat: t - 10, email: 'a@example.com', email_verified: true };
+  const c = createWebCryptoClient(CID, { fetchImpl, now: () => NOW });
+  assert.equal((await c.verifyIdToken({ idToken: tok(good) })).getPayload().email, 'a@example.com');
+  await c.verifyIdToken({ idToken: tok(good) });
+  assert.equal(fetches, 1, 'keys are kept between sign-ins');
+  await assert.rejects(c.verifyIdToken({ idToken: tok({ ...good, aud: 'other.apps.googleusercontent.com' }) }), /audience/);
+  await assert.rejects(c.verifyIdToken({ idToken: tok({ ...good, iss: 'evil.example.com' }) }), /issuer/);
+  await assert.rejects(c.verifyIdToken({ idToken: tok({ ...good, exp: t - 3600 }) }), /expired/);
+  const other = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey;
+  await assert.rejects(c.verifyIdToken({ idToken: tok(good, 'k1', other) }), /signature/);
+  await assert.rejects(c.verifyIdToken({ idToken: tok(good, 'unknown-kid') }), /unknown Google key/);
+  // The full verifier on top of it: an active-user email comes back in lower case.
+  const v = createGoogleVerifier({ clientId: CID, fetchImpl, now: () => NOW });
+  assert.deepEqual(await v(tok({ ...good, email: 'A@Example.com' })), { email: 'a@example.com', name: '' });
+});
