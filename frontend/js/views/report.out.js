@@ -190,8 +190,14 @@ export function printNow(sheet, { title, landscape = false }) {
   setTimeout(go, 1500); // never wait longer than this
   document.head.appendChild(page);
 }
+/**
+ * 30 Dec 2026 (owner): the C&B logo is printed only on the Reports and Admin pages. Downloads from Daily Entry,
+ * Monthly Bills, Fleet Planning, Approvals and Masters carry the OTTO logo alone (an empty spacer keeps the name centred).
+ */
+export const showCbLogo = (hash = (typeof window !== 'undefined' ? window.location.hash : '')) => /^#\/?(reports|admin)(\/|\?|$)/.test(String(hash || ''));
 export const masthead = () => h('div', { class: 'masthead' }, h('img', { class: 'logo-l', width: 56, height: 56, src: 'assets/img/otto-logo.png', alt: 'OTTO' }),
-  h('div', { class: 'company' }, 'Otto Clothing Pvt Ltd'), h('img', { class: 'logo-r', width: 119, height: 38, src: 'assets/img/cb-logo.jpg', alt: 'C&B Consulting & Beyond' }));
+  h('div', { class: 'company' }, 'Otto Clothing Pvt Ltd'),
+  showCbLogo() ? h('img', { class: 'logo-r', width: 119, height: 38, src: 'assets/img/cb-logo.jpg', alt: 'C&B Consulting & Beyond' }) : h('span', { class: 'logo-r', 'aria-hidden': 'true' }));
 export const printedLine = () => h('p', { class: 'note' }, `Printed ${formatDate(todayIst())} ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} by ${(auth.user || {}).displayName || ''} from OTMS.`);
 
 /**
