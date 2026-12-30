@@ -5,6 +5,7 @@ import { dialog, confirmDialog } from '../core/dialog.js';
 import { PAGE_SIZE } from '../config.js';
 import { MASTER_SCREENS } from '../masters.js';
 import { downloadCsv } from './expense.parts.js';
+import { printTable } from './report.out.js';
 import { inrShort, inrFull } from '../core/charts.js';
 import { experience, toIso } from '../core/dates.js';
 import { isAdminRole } from '../core/export.js';
@@ -268,9 +269,46 @@ export async function render(outlet, { route }) {
     downloadCsv(`otms-${cfg.path}-${todayIst()}.csv`, cols, list, { title: `OTMS – ${cfg.title || cfg.path} (master)` });
   }
 
+  // ---------- Bus allocation: PDF of one day's plan (30 Dec 2026) ----------
+  const TA_DAYS = ['ஞாயிறு', 'திங்கள்', 'செவ்வாய்', 'புதன்', 'வியாழன்', 'வெள்ளி', 'சனி'];
+  const EN_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  // Owner's wording (30 Dec 2026): printed under a Sunday plan.
+  const SUNDAY_NOTE = 'குறிப்பு: மிகக் குறைவான ஊழியர்கள் மட்டுமே பயணம் செய்தால் பேருந்து இயக்கப்படாமல் நிறுத்தி வைக்கப்படலாம், அல்லது ஊழியர்களின் வருகையைப் பொறுத்து பேருந்துகள் இணைக்கப்படலாம்.';
+  const dayOfAllocation = (r) => toIso(r.Allocation_Date);
+  async function printAllocation(day, list) {
+    const wd = new Date(`${day}T00:00:00Z`).getUTCDay();
+    await printTable({
+      title: 'பேருந்து ஒதுக்கீடு – Bus Allocation',
+      info: [['தேதி / Date', `${formatDate(day)} (${TA_DAYS[wd]} / ${EN_DAYS[wd]})`], ['பேருந்துகள் / Buses', formatNumber(list.length)]],
+      head: [['S.No', true], ['பேருந்து / Bus'], ['வழித்தடம் / Route'], ['ஓட்டுநர் / Driver'], ['குறிப்பு / Remarks']],
+      rows: list.map((r, i) => [String(i + 1), r.Vehicle_No || '', r.Route_Name || r.Route_ID || '', r.Driver_Name || '', r.Remarks || '']),
+      notes: wd === 0 ? [SUNDAY_NOTE] : [],
+      file: `OTMS Bus Allocation ${day}`,
+      compact: true,
+    });
+  }
+  function openDatePdf() {
+    const today = todayIst();
+    const upcoming = state.rows.map(dayOfAllocation).filter((d) => d && d >= today).sort()[0];
+    const dateIn = h('input', { type: 'date', value: upcoming || today, 'aria-label': 'Date of the plan', required: true });
+    dialog('Bus allocation PDF', h('div', {},
+      h('label', { class: 'field' }, h('span', {}, 'Date'), dateIn),
+      h('p', { class: 'note' }, 'The buses, routes and drivers planned for that day. Opens the print window – choose "Save as PDF". A Sunday plan gets the Tamil note about idle or clubbed buses at the bottom.')),
+    async (fail) => {
+      const day = dateIn.value;
+      if (!day) { fail('Pick a date.'); return false; }
+      const list = state.rows.filter((r) => dayOfAllocation(r) === day)
+        .sort((a, b) => String(a.Route_Name || '').localeCompare(String(b.Route_Name || '')) || String(a.Vehicle_No || '').localeCompare(String(b.Vehicle_No || '')));
+      if (!list.length) { fail(`No bus allocation is planned for ${formatDate(day)}.`); return false; }
+      setTimeout(() => printAllocation(day, list), 0); // after this box closes, so it is not in the print
+      return true;
+    }, 'Download PDF');
+  }
+
   mount(outlet,
     cbBox, tiles,
     h('div', { class: 'tbl-tools' }, search, cfg.noStatus ? null : statusSel, expirySel, h('span', { class: 'grow' }),
+      cfg.datePdf ? h('button', { class: 'btn', type: 'button', onclick: openDatePdf, title: 'The plan of one day as a PDF' }, 'PDF for a date') : null,
       h('button', { class: 'btn', onclick: exportCsv, title: 'Download the filtered list – Excel or PDF' }, 'Export'),
       can.create ? h('button', { class: 'btn primary', onclick: () => openForm(null) }, 'Add entry') : null),
     h('div', { class: 'tbl-wrap' }, h('table', { class: 'list-cards' },
