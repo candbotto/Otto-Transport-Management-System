@@ -660,6 +660,9 @@ body.printing .print-ack { display: grid; }
 /* Phones: entry lists as cards (one card per row, label above each value). */
 @media screen and (max-width: 760px) {
   .tbl-wrap:has(> table.list-cards) { border: 0; background: transparent; overflow: visible; }
+  /* 30 Dec 2026: a fixed-height list (.scroll, e.g. dashboard documents) must keep its cards inside the box –
+     with overflow visible they spilled over the sections below. Phones scroll inside the box instead. */
+  .tbl-wrap.scroll:has(> table.list-cards) { overflow-x: hidden; overflow-y: auto; max-height: 60vh; overscroll-behavior: contain; padding-right: 2px; }
   table.list-cards, table.list-cards tbody { display: block; width: 100%; }
   table.list-cards thead { display: none; }
   table.list-cards tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 14px; background: #fff; border: 1px solid var(--line); border-left: 3px solid var(--brand); border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; }
