@@ -1,5 +1,6 @@
 import { h, mount } from '../core/dom.js';
 import { auth, G_FORGET } from '../core/auth.js';
+import { api } from '../core/api.js';
 import { COMPANY, API_BASE } from '../config.js';
 
 const GSI_SRC = 'https://accounts.google.com/gsi/client';
@@ -74,30 +75,40 @@ export function renderLogin(container, { onSignedIn, message } = {}) {
   // Show the Google button only if the server has Google sign-in switched on.
   auth.getConfig().then(async (cfg) => {
     if (!cfg || !cfg.googleEnabled || !cfg.googleClientId) return;
+    try { sessionStorage.removeItem(G_FORGET); } catch { /* storage may be off */ }
+    googleBox.classList.remove('hidden');
+    const note = cfg.adminGoogleOnly ? h('p', { class: 'login-help' }, 'Super Admin and Admin: sign in with Google.') : null;
+    if (cfg.googleNonce && API_BASE) {
+      // 30 Dec 2026 (owner): always a plain "Sign in with Google" button – never "Sign in as <name>" – on computers
+      // and phones. It opens Google's own page with "Choose an account" every time; Google sends the person back to
+      // the OTMS server (form POST, same checks as before), which signs them in and returns them here.
+      const btn = h('button', { type: 'button', class: 'g-btn' },
+        h('img', { src: 'assets/img/google-g.svg', width: 18, height: 18, alt: '' }), h('span', {}, 'Sign in with Google'));
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          const fresh = await api.get('/api/v1/auth/config').catch(() => cfg); // a fresh nonce (1 hour)
+          const q = new URLSearchParams({
+            client_id: fresh.googleClientId || cfg.googleClientId, response_type: 'id_token', response_mode: 'form_post',
+            scope: 'openid email profile', redirect_uri: `${API_BASE}/api/v1/auth/google/redirect`,
+            nonce: fresh.googleNonce || cfg.googleNonce, prompt: 'select_account',
+          });
+          window.location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${q}`);
+        } catch (err) { btn.disabled = false; fail(err); }
+      });
+      mount(googleBox, h('div', { class: 'or' }, h('span', {}, 'or')), btn, note);
+      return;
+    }
+    // Older server without the redirect sign-in: Google's own button (pop-up).
     await loadGoogleScript();
-    // 30 Dec 2026: on phones the Google pop-up can end on Google's "400 … malformed" page, so phones use a full-page
-    // redirect: Google sends the person back to the OTMS server, which signs them in and returns them here.
-    const phone = Boolean(cfg.googleNonce && API_BASE && window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     window.google.accounts.id.initialize({
       client_id: cfg.googleClientId,
-      ...(phone ? { ux_mode: 'redirect', login_uri: `${API_BASE}/api/v1/auth/google/redirect`, nonce: cfg.googleNonce } : {}),
       callback: async ({ credential }) => {
         status.textContent = '';
         try { onSignedIn(await auth.loginWithGoogle(credential)); } catch (err) { fail(err); }
       },
     });
-    // After signing out of a Google sign-in: drop this site's link to that Google account, so the button reads
-    // "Sign in with Google" again instead of "Continue as <name>" with the email (the next Google sign-in asks
-    // once more to share name and email).
-    let forget = null;
-    try { forget = sessionStorage.getItem(G_FORGET); sessionStorage.removeItem(G_FORGET); } catch { /* storage may be off */ }
-    if (forget) {
-      window.google.accounts.id.disableAutoSelect();
-      await new Promise((done) => { try { window.google.accounts.id.revoke(forget, () => done()); } catch { done(); } setTimeout(done, 3000); });
-    }
-    googleBox.classList.remove('hidden');
-    mount(googleBox, h('div', { class: 'or' }, h('span', {}, 'or')), h('div', { id: 'google-btn' }),
-      cfg.adminGoogleOnly ? h('p', { class: 'login-help' }, 'Super Admin and Admin: sign in with Google.') : null);
+    mount(googleBox, h('div', { class: 'or' }, h('span', {}, 'or')), h('div', { id: 'google-btn' }), note);
     window.google.accounts.id.renderButton(googleBox.querySelector('#google-btn'), {
       theme: 'outline', size: 'large', text: 'signin_with', shape: 'rectangular', width: 300,
     });

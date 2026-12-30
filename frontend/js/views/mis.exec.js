@@ -27,8 +27,11 @@ const pctTxt = (x) => (x.pct === null ? 'N/A' : `${x.pct > 0 ? '+' : x.pct < 0 ?
 const arrow = (x) => (x.dir === 'up' ? '▲' : x.dir === 'down' ? '▼' : '');
 const toneWord = { good: 'Favourable', bad: 'Unfavourable', neutral: '' };
 
+// 30 Dec 2026 (owner): a colour picture on each KPI card (assets/img/kpi/<key>.png, 96 px shown at 40 px).
+const KPI_ICONS = new Set(['operatingCost', 'overallCost', 'costPerKm', 'costPerEmployee', 'fuelPerKm', 'maintPerKm', 'fastagPerKm', 'totalKm', 'fuelLitres', 'kmpl', 'utilization', 'availability']);
 function kpiCard(x) {
-  return h('div', { class: `xk ${x.tone}` },
+  return h('div', { class: `xk ${x.tone}${KPI_ICONS.has(x.key) ? ' has-ico' : ''}` },
+    KPI_ICONS.has(x.key) ? h('img', { class: 'xk-ico', src: `assets/img/kpi/${x.key}.png`, width: 40, height: 40, alt: '', loading: 'lazy', decoding: 'async' }) : null,
     h('div', { class: 'xk-k' }, x.label),
     h('div', { class: 'xk-v' }, fmt(x.cur, x.unit)),
     x.gap ? h('div', { class: 'xk-na' }, 'Not comparable – some expenses not fully entered for this period') : x.cur === null && x.na ? h('div', { class: 'xk-na' }, x.na) : h('div', { class: 'xk-cmp' },

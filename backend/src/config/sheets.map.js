@@ -139,7 +139,7 @@ const TABS = Object.freeze({
   busAllocations: {
     tab: 'Bus_Allocations', kind: 'transaction', idColumn: 'Allocation_ID', idPrefix: 'BAL', idPad: 6, dateColumn: 'Allocation_Date',
     // Which bus runs which route (and, optionally, with which driver) on a date. Buses only.
-    columns: ['Allocation_ID', 'Allocation_Date', 'Vehicle_ID', 'Vehicle_No', 'Route_ID', 'Route_Name', 'Driver_ID', 'Driver_Name', 'Remarks'],
+    columns: ['Allocation_ID', 'Allocation_Date', 'Vehicle_ID', 'Vehicle_No', 'Route_ID', 'Route_Name', 'Driver_ID', 'Driver_Name', 'Employee_ID', 'Remarks'],
   },
   duties: {
     tab: 'Duty_Allocations', kind: 'transaction', idColumn: 'Duty_ID', idPrefix: 'DTY', idPad: 6, dateColumn: 'Duty_Date',

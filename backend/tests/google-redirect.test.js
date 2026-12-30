@@ -75,6 +75,11 @@ test('Google redirect sign-in refuses tokens without a fresh OTMS nonce or for u
     assert.equal(forged.headers.get('location'), `${APP}/?gerr=expired#/`);
     const stranger = await post({ credential: token({ email: 'nobody@example.test', nonce: cfg.googleNonce }) });
     assert.equal(stranger.headers.get('location'), `${APP}/?gerr=not_registered#/`);
+    // The OTMS button: Google posts the standard id_token field.
+    const std = await post({ id_token: token({ email: EMAIL, nonce: cfg.googleNonce }) });
+    assert.equal(std.headers.get('location'), `${APP}/?g=1#/`);
+    const cancelled = await post({ error: 'access_denied' });
+    assert.equal(cancelled.headers.get('location'), `${APP}/?gerr=cancelled#/`);
     const empty = await post({});
     assert.equal(empty.headers.get('location'), `${APP}/?gerr=failed#/`);
   });

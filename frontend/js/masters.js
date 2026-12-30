@@ -323,6 +323,7 @@ export const MASTER_SCREENS = {
       { key: 'Route_ID', label: 'Route' },
       { key: 'Route_Name', label: 'Route name' },
       { key: 'Driver_Name', label: 'Driver' },
+      { key: 'Employee_ID', label: 'Emp ID' },
       { key: 'Remarks', label: 'Remarks' },
     ],
     fields: [
@@ -330,6 +331,8 @@ export const MASTER_SCREENS = {
       { key: 'Vehicle_ID', label: 'Bus (vehicle no)', type: 'vehicle', busOnly: true, required: true },
       { key: 'Route_ID', label: 'Route', type: 'route', required: true },
       { key: 'Driver_ID', label: 'Driver', type: 'driver', hint: 'Optional – the duty plan uses this bus for that driver on that day.' },
+      // 30 Dec 2026 (owner): the driver's Emp ID fills in by itself from Driver Master when a driver is picked.
+      { key: 'Employee_ID', label: 'Emp ID', type: 'auto', from: 'Driver_ID', list: 'drivers', field: 'Employee_ID', hint: 'Filled from Driver Master.' },
       { key: 'Remarks', label: 'Remarks', type: 'textarea', max: 300 },
     ],
   },

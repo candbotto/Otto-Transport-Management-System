@@ -371,6 +371,7 @@ function showConnecting() {
       not_registered: 'This Google account is not registered in OTMS. Contact an administrator.',
       expired: 'The sign-in page was open too long. Please tap "Sign in with Google" again.',
       busy: 'Too many sign-in attempts. Please wait 15 minutes.',
+      cancelled: 'Google sign-in was cancelled.',
     }[err] || 'Google sign-in did not work. Please try again.') : '';
     window.history.replaceState(null, '', `${window.location.pathname}${window.location.hash || '#/'}`);
   }
