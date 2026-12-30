@@ -53,6 +53,7 @@ jobs:
           ADMIN_GOOGLE_ONLY: ${{ vars.ADMIN_GOOGLE_ONLY }}
         run: node scripts/build-worker.js
       - name: Deploy
+        id: deploy
         if: steps.gate.outputs.go == 'yes'
         run: npx --yes wrangler@4 deploy --config dist/wrangler.json
       - name: OpenSMS disconnected – remove its key from Cloudflare
@@ -81,7 +82,10 @@ jobs:
         if: steps.gate.outputs.go == 'yes'
         run: |
           # 27 Dec 2026: the deploy fails if the live backend does not answer properly within a minute.
+          # 30 Dec 2026: first wait 60 s – right after a deploy the running server can still answer with the old code,
+          # which once let a broken deploy (every request CONFIG_ERROR) pass this check.
           API=https://otms-backend.candb-otms.workers.dev
+          sleep 60
           ok=no
           for i in 1 2 3 4 5 6; do
             if curl -fsS "$API/api/v1/health" | grep -q '"ok"'; then ok=yes; break; fi; sleep 10
@@ -94,3 +98,10 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://evil.example.com' "$API/api/v1/health")
           [ "$code" = 403 ] || { echo "::error::Another website was not refused (answered $code)"; exit 1; }
           echo "Live backend OK: health, sign-in protection, CORS."
+      - name: Roll back if the live check failed
+        # 30 Dec 2026: a deploy that fails its live check is undone at once – the previous version serves again.
+        # Only after this run's own deploy went through (a failed test before it changes nothing live).
+        if: failure() && steps.deploy.outcome == 'success'
+        run: |
+          printf 'y\n' | npx --yes wrangler@4 rollback --config dist/wrangler.json --message "Automatic rollback: live check failed after deploy ${GITHUB_SHA::7}" \
+            && echo "::warning::Rolled back to the previous backend version." || echo "::error::Rollback failed – roll back by hand in Cloudflare (Workers › otms-backend › Deployments)."
