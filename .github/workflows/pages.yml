@@ -24,40 +24,37 @@ jobs:
       - uses: actions/checkout@v4
       - name: Publish frontend/ to gh-pages
         run: |
+          # 30 Dec 2026: OTMS moved to https://otms-web.candb-otms.workers.dev. The old GitHub address now only sends
+          # people there (same screen, keeping the part after #), until the repository is made private.
           set -e
-          rm -rf /tmp/site && cp -r frontend /tmp/site
-          touch /tmp/site/.nojekyll
-          cd /tmp/site
-          # Cache-busting: GitHub Pages lets browsers keep files for 10 minutes, and ES modules are
-          # then reused from cache even after a refresh. Each publish moves the scripts to js-<commit>/
-          # (all imports inside are relative, so they follow) and stamps the stylesheets, so one
-          # refresh always loads the new version.
-          V="${GITHUB_SHA::7}"
-          mv js "js-$V"
-          sed -i "s#src=\"js/app.js\"#src=\"js-$V/app.js\"#; s#href=\"js/#href=\"js-$V/#g; s#\(href=\"assets/css/[a-z-]*\.css\)\"#\1?v=$V\"#g" index.html
-          grep -q "js-$V/app.js" index.html
-          # Keep the scripts of the last 5 publishes too: a page that was open before this publish still loads
-          # its screens (it asks for js-<old>/views/…) instead of failing until the user refreshes.
-          if git clone -q --depth 1 -b gh-pages "https://github.com/${GITHUB_REPOSITORY}.git" /tmp/old 2>/dev/null; then
-            for d in $(ls -dt /tmp/old/js-* 2>/dev/null | head -5); do
-              b=$(basename "$d"); [ "$b" = "js-$V" ] || cp -r "$d" "./$b"
-            done
-          fi
+          rm -rf /tmp/site && mkdir -p /tmp/site && cd /tmp/site
+          touch .nojekyll
+          cat > index.html <<'EOF'
+          <!DOCTYPE html>
+          <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>OTMS has moved</title>
+          <meta http-equiv="refresh" content="3; url=https://otms-web.candb-otms.workers.dev/">
+          <script>location.replace('https://otms-web.candb-otms.workers.dev/' + (location.hash || ''));</script>
+          <style>body{font-family:Cambria,Georgia,serif;background:#fafafa;color:#0b2014;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0}
+          .c{background:#fff;border:1px solid #dce2ea;border-top:3px solid #f8a51a;border-radius:10px;padding:20px 24px;max-width:440px;text-align:center}
+          a{color:#0b2014;font-weight:700}</style></head>
+          <body><div class="c"><h1 style="font-size:19px">OTMS has moved</h1>
+          <p>Opening the new address… If nothing happens, open<br><a href="https://otms-web.candb-otms.workers.dev/">otms-web.candb-otms.workers.dev</a><br>and bookmark it.</p>
+          <p lang="ta">OTMS புதிய முகவரிக்கு மாறியுள்ளது. மேலே உள்ள முகவரியைத் திறந்து புக்மார்க் செய்யுங்கள்.</p></div></body></html>
+          EOF
+          sed -i 's/^          //' index.html
+          cp index.html 404.html
           git init -q -b gh-pages
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -q -m "Publish frontend from ${GITHUB_SHA::7}"
+          git commit -q -m "Old address: send to the new OTMS site (${GITHUB_SHA::7})"
           git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
       - name: Live check after publish
         run: |
-          # 27 Dec 2026: wait until GitHub Pages serves this version, then check the page and its script load.
-          V="${GITHUB_SHA::7}"
           SITE=https://candbotto.github.io/Otto-Transport-Management-System
           for i in $(seq 1 30); do
-            if curl -fsS "$SITE/index.html?nocache=$i$V" | grep -q "js-$V/app.js"; then
-              curl -fsS -o /dev/null "$SITE/js-$V/app.js" && curl -fsS -o /dev/null "$SITE/assets/css/app.css" && { echo "Site serves $V."; exit 0; }
-            fi
+            if curl -fsS "$SITE/index.html?nocache=$i${GITHUB_SHA::7}" | grep -q "otms-web.candb-otms.workers.dev"; then echo "Old address now sends people to the new site."; exit 0; fi
             sleep 10
           done
-          echo "::error::GitHub Pages did not serve version $V within 5 minutes"; exit 1
+          echo "::error::GitHub Pages did not serve the move page within 5 minutes"; exit 1
