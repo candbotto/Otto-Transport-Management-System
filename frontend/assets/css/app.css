@@ -1016,3 +1016,10 @@ p.empty, td.empty { text-align: center; color: var(--muted); padding: 66px 12px 
   .pill.bad { color: #a8342b; }
   .pill.good { color: #276b43; }
 }
+
+/* 30 Dec 2026 (accessibility): "Skip to content" shows only when reached with the keyboard. */
+.skip-link { position: absolute; left: 8px; top: -60px; z-index: 100; background: var(--ink); color: #fff; padding: 8px 14px; border-radius: 6px; font-weight: 700; text-decoration: none; }
+.skip-link:focus { top: 8px; }
+main:focus { outline: none; }
+/* 30 Dec 2026 (audit Phase 4): on phones the floating "Ask OTMS" button no longer covers the last lines of a page. */
+@media (max-width: 760px) { body #shell > main { padding-bottom: 84px; } }

@@ -37,6 +37,7 @@
 
   <!-- App shell: the menu sits in the top bar (desktop / laptop); on phones and small tablets it opens from ☰. -->
   <div id="shell" class="hidden">
+    <a class="skip-link" href="#" id="skip-link">Skip to content</a>
     <header id="topbar">
       <button id="toggle" class="icon-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar"></button>
       <a class="brand" href="#/dashboard" title="Dashboard"><img src="assets/img/otto-logo.png" width="30" height="30" alt=""><span>OTMS</span></a>
@@ -65,7 +66,7 @@
     </header>
     <div id="nav-backdrop" hidden></div>
 
-    <main>
+    <main id="main" tabindex="-1">
       <div class="masthead" id="app-masthead">
         <img class="logo-l" src="assets/img/otto-logo.png" width="56" height="56" alt="OTTO">
         <p class="company">Otto Clothing Pvt Ltd</p>

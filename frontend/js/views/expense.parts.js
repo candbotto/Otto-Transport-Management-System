@@ -193,7 +193,7 @@ export function entryForm(opts) {
       });
     }
     els[f.key] = el;
-    errs[f.key] = h('div', { class: 'field-error' });
+    errs[f.key] = h('div', { class: 'field-error', role: 'alert' });
     return h('div', { class: `field${f.wide ? ' wide' : ''}` },
       h('label', { for: id }, f.label, f.required ? h('span', { class: 'req' }, ' *') : null), el,
       f.list ? h('datalist', { id: `${id}-list` }, f.list.map((v) => h('option', { value: v }))) : null,

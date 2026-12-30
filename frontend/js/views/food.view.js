@@ -85,7 +85,7 @@ export async function render(outlet) {
     let again = false;
     const errs = {};
     const field = (key, label, el, req, hint) => {
-      errs[key] = h('div', { class: 'field-error' });
+      errs[key] = h('div', { class: 'field-error', role: 'alert' });
       return h('div', { class: 'field' }, h('label', { for: el.id }, label, req ? h('span', { class: 'req' }, ' *') : null), el, hint || null, errs[key]);
     };
     const date = h('input', { id: 'f-date', type: 'date', max: todayIst(), value: src.Allowance_Date || '' });

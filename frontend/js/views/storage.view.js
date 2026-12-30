@@ -208,5 +208,17 @@ async function healthSection() {
     : h('p', { class: 'note' }, '✓ No errors in the last 24 hours.');
   return h('section', { class: 'card' }, h('h2', { class: 'sec-title' }, 'System health'),
     h('p', { class: 'note' }, `The server records every error, every time Google's limit is reached and how long each answer takes. A check runs every morning at 09:00. Running since ${formatDateTime(d.since)}.`),
-    top, daily, h('h2', { class: 'sec-title' }, 'Errors in the last 24 hours'), list);
+    top, daily, speedTable(d.routes), h('h2', { class: 'sec-title' }, 'Errors in the last 24 hours'), list);
+}
+
+/** 30 Dec 2026 (audit Phase 6): server time per screen, slowest first (time inside the server, network not included). */
+function speedTable(routes) {
+  if (!routes || !routes.length) return null;
+  const sec = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`);
+  return h('details', { class: 'insights' }, h('summary', {}, h('b', {}, 'Speed per screen (last 24 hours)'), ' – slowest first'),
+    h('div', { class: 'tbl-wrap' }, h('table', {},
+      h('thead', {}, h('tr', {}, ['Request', 'Times', 'Usually', '95% within', 'Slowest'].map((x, i) => h('th', { class: i ? 'num' : '' }, x)))),
+      h('tbody', {}, routes.map((r) => h('tr', {}, h('td', {}, r.route), h('td', { class: 'num' }, formatNumber(r.count)),
+        h('td', { class: 'num' }, sec(r.p50)), h('td', { class: `num${r.p95 > 1500 ? ' bad' : ''}` }, sec(r.p95)), h('td', { class: 'num' }, sec(r.max))))))),
+    h('p', { class: 'note' }, 'Time inside the server, from the request arriving to the answer leaving (Google Sheets reads included, the network to your browser not included).'));
 }

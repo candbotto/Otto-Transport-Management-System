@@ -95,7 +95,7 @@ function createApp({
   // System health (27 Dec 2026): how long each answer took (Cloudflare only; see services/health.service.js).
   if (health) {
     app.locals.health = health;
-    app.use((req, res, next) => { const t = Date.now(); res.on('finish', () => health.request(Date.now() - t, res.statusCode)); next(); });
+    app.use((req, res, next) => { const t = Date.now(); res.on('finish', () => health.request(Date.now() - t, res.statusCode, req.method, req.originalUrl || req.url)); next(); });
   }
 
   app.use(requestId());

@@ -16,7 +16,7 @@ const WARN_SHOWN = /^(sheets\.retry|sheets\.failed|refresh\.failed|warmup\.faile
 const EXPECTED = /^request\.rejected$/; // 4xx answers (wrong password, validation): normal use, not a problem
 
 function createHealth({ store = null, clock = () => new Date() } = {}) {
-  const state = { since: toIstIso(clock()), hours: {}, errors: [], daily: null };
+  const state = { since: toIstIso(clock()), hours: {}, errors: [], daily: null, routes: {} };
   let dirty = false; let saving = null;
   const hourKey = (t = clock()) => new Date(Math.floor(t.getTime() / HOUR) * HOUR).toISOString();
   const bucket = () => {
@@ -36,6 +36,7 @@ function createHealth({ store = null, clock = () => new Date() } = {}) {
     }).finally(() => { saving = null; });
   };
   const ready = store ? store.get('health').then((old) => {
+    if (old && old.routes) state.routes = { ...old.routes, ...state.routes };
     if (old && old.hours) { Object.assign(state.hours, old.hours); state.errors = [...(old.errors || []), ...state.errors].slice(-KEEP_ERRORS); state.daily = old.daily || null; }
   }).catch(() => {}) : Promise.resolve();
 
@@ -55,7 +56,33 @@ function createHealth({ store = null, clock = () => new Date() } = {}) {
     save();
   }
 
-  function request(ms, status) {
+  // 30 Dec 2026 (audit Phase 6): time per screen – "GET /api/v1/reports/:module" style, IDs, dates and months replaced,
+  // the newest 60 answers kept per route for 24 hours. Shows which screens are slow, not only the overall figure.
+  const routeKey = (method, path) => `${method} ${String(path || '').split('?')[0]
+    .replace(/\/\d{4}-\d{2}(-\d{2})?(?=\/|$)/g, '/:date').replace(/\/[A-Z]{2,5}-\d+(?=\/|$)/g, '/:id').replace(/\/\d+(?=\/|$)/g, '/:n')}`;
+  function routeTime(method, path, ms) {
+    if (!path || !String(path).startsWith('/api/')) return;
+    const k = routeKey(method, path);
+    const r = state.routes[k] || (state.routes[k] = { t: [] });
+    r.t.push([clock().getTime(), Math.round(ms)]);
+    if (r.t.length > 60) r.t.splice(0, r.t.length - 60);
+    const keys = Object.keys(state.routes);
+    if (keys.length > 120) { // forget the least-used routes
+      keys.sort((a, b) => state.routes[a].t.length - state.routes[b].t.length).slice(0, keys.length - 120).forEach((x) => delete state.routes[x]);
+    }
+  }
+  function routeSummary() {
+    const cutoff = clock().getTime() - 24 * HOUR;
+    return Object.entries(state.routes).map(([route, r]) => {
+      const ms = r.t.filter(([at]) => at >= cutoff).map(([, v]) => v).sort((a, b) => a - b);
+      if (!ms.length) return null;
+      const q = (p) => ms[Math.min(ms.length - 1, Math.floor(p * ms.length))];
+      return { route, count: ms.length, p50: q(0.5), p95: q(0.95), max: ms[ms.length - 1] };
+    }).filter(Boolean).sort((a, b) => b.p95 - a.p95).slice(0, 25);
+  }
+
+  function request(ms, status, method, path) {
+    routeTime(method, path, ms);
     const b = bucket();
     b.requests += 1;
     if (ms > SLOW_MS) b.slow += 1;
@@ -83,7 +110,7 @@ function createHealth({ store = null, clock = () => new Date() } = {}) {
       await ready;
       const l = last24();
       const cutoff = toIstIso(new Date(clock().getTime() - 24 * HOUR));
-      return { since: state.since, last24: l, recent: state.errors.filter((e) => e.at >= cutoff).slice(-30).reverse(), daily: state.daily };
+      return { since: state.since, last24: l, recent: state.errors.filter((e) => e.at >= cutoff).slice(-30).reverse(), daily: state.daily, routes: routeSummary() };
     },
     /** Daily check: returns { date, ok, issues[] } and keeps it. */
     async check({ lastBackupAt = null } = {}) {
