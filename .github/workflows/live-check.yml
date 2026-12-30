@@ -1,0 +1,53 @@
+name: Live security check (read-only)
+
+# 30 Dec 2026 (audit Phase 2). Looks at the live site and API from outside, the way a stranger would. Read-only:
+# it never signs in, never sends a password and changes nothing. Results in the run summary.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['audit/**']
+    paths: ['.github/workflows/live-check.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      API: https://otms-backend.candb-otms.workers.dev
+      WEB: https://otms-web.candb-otms.workers.dev
+    steps:
+      - name: Look at the live site and API
+        run: |
+          set +e
+          out="$GITHUB_STEP_SUMMARY"; fails=0
+          row() { echo "| $1 | $2 | $3 |" >> "$out"; [ "$3" = "OK" ] || fails=$((fails+1)); }
+          echo "## Live security check $(date -u +%FT%TZ)" >> "$out"
+          echo "| Check | Seen | Result |" >> "$out"; echo "|---|---|---|" >> "$out"
+          hdr() { curl -sS -D - -o /dev/null "$@" | tr -d '\r'; }
+          H=$(hdr "$API/api/v1/health")
+          for k in strict-transport-security x-content-type-options x-frame-options content-security-policy; do
+            v=$(echo "$H" | grep -i "^$k:" | head -1 | cut -d' ' -f2-); row "API header $k" "${v:-missing}" "$([ -n "$v" ] && echo OK || echo MISSING)"; done
+          v=$(echo "$H" | grep -i "^x-powered-by:"); row "API hides server type (x-powered-by)" "${v:-none}" "$([ -z "$v" ] && echo OK || echo SHOWN)"
+          W=$(hdr "$WEB/")
+          for k in strict-transport-security x-content-type-options x-frame-options; do
+            v=$(echo "$W" | grep -i "^$k:" | head -1 | cut -d' ' -f2-); row "Site header $k" "${v:-missing}" "$([ -n "$v" ] && echo OK || echo MISSING)"; done
+          c=$(curl -s -o /dev/null -w '%{http_code}' "$WEB/" ); row "Site loads" "$c" "$([ "$c" = 200 ] && echo OK || echo FAIL)"
+          # Another website must not be able to read API replies.
+          A=$(hdr -H "Origin: https://evil.example" "$API/api/v1/auth/config" | grep -i '^access-control-allow-origin:' | cut -d' ' -f2-)
+          row "API answer to an unknown website" "${A:-no allow-origin}" "$([ -z "$A" ] && echo OK || echo ALLOWED)"
+          P=$(hdr -X OPTIONS -H "Origin: https://evil.example" -H "Access-Control-Request-Method: DELETE" "$API/api/v1/trips" | grep -i '^access-control-allow-origin:' | cut -d' ' -f2-)
+          row "Preflight from an unknown website" "${P:-refused}" "$([ -z "$P" ] && echo OK || echo ALLOWED)"
+          O=$(hdr -H "Origin: $WEB" "$API/api/v1/auth/config" | grep -i '^access-control-allow-origin:' | cut -d' ' -f2-)
+          row "API answer to the OTMS site" "${O:-none}" "$([ "$O" = "$WEB" ] && echo OK || echo WRONG)"
+          # Nothing readable without sign-in.
+          for p in /api/v1/trips /api/v1/users /api/v1/reports/costs /api/v1/storage/backups /api/v1/audit /api/v1/fuel; do
+            c=$(curl -s -o /dev/null -w '%{http_code}' "$API$p"); row "GET $p without sign-in" "$c" "$([ "$c" = 401 ] && echo OK || echo OPEN)"; done
+          c=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/api/v1/auth/refresh"); row "Refresh without the OTMS header" "$c" "$([ "$c" = 403 ] && echo OK || echo CHECK)"
+          b=$(curl -s "$API/api/v1/nope/../../etc/passwd"); row "Unknown path reply shows no code paths" "$(echo "$b" | head -c 60)" "$(echo "$b" | grep -qE 'node_modules|/src/|at [A-Za-z]+ \(' && echo LEAK || echo OK)"
+          c=$(curl -s -o /dev/null -w '%{http_code}' "http://otms-backend.candb-otms.workers.dev/api/v1/health"); row "Plain http is not served as is" "$c" "$([ "$c" != 200 ] && echo OK || echo HTTP)"
+          t=$(echo | openssl s_client -connect otms-backend.candb-otms.workers.dev:443 -servername otms-backend.candb-otms.workers.dev -tls1_1 2>&1 | grep -c "Cipher is (NONE)\|alert\|error"); row "Old TLS 1.1 refused" "$t" "$([ "$t" -gt 0 ] && echo OK || echo ACCEPTED)"
+          echo "" >> "$out"; echo "Problems: $fails" >> "$out"
+          cat "$out"
+          exit 0

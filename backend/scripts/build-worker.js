@@ -168,7 +168,13 @@ const main = (env) => env.OTMS.get(env.OTMS.idFromName('main'));
 
 export default {
   async fetch(request, env) {
-    if (new URL(request.url).pathname.startsWith('/__')) return new Response('Not found', { status: 404 });
+    const url = new URL(request.url);
+    if (url.pathname.startsWith('/__')) return new Response('Not found', { status: 404 });
+    // 30 Dec 2026 (security test): plain http is never served – sent to https (workers.dev has no "Always use HTTPS").
+    if (url.protocol === 'http:' && url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') {
+      url.protocol = 'https:';
+      return new Response(null, { status: 308, headers: { Location: url.toString() } });
+    }
     return main(env).fetch(request);
   },
   // Keeps the server warm through the working day and runs the daily jobs (Reminder-sheet sync, archive check).
