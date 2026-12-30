@@ -1,6 +1,6 @@
 import { h, mount } from '../core/dom.js';
 import { auth, G_FORGET } from '../core/auth.js';
-import { COMPANY } from '../config.js';
+import { COMPANY, API_BASE } from '../config.js';
 
 const GSI_SRC = 'https://accounts.google.com/gsi/client';
 
@@ -75,8 +75,12 @@ export function renderLogin(container, { onSignedIn, message } = {}) {
   auth.getConfig().then(async (cfg) => {
     if (!cfg || !cfg.googleEnabled || !cfg.googleClientId) return;
     await loadGoogleScript();
+    // 30 Dec 2026: on phones the Google pop-up can end on Google's "400 … malformed" page, so phones use a full-page
+    // redirect: Google sends the person back to the OTMS server, which signs them in and returns them here.
+    const phone = Boolean(cfg.googleNonce && API_BASE && window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     window.google.accounts.id.initialize({
       client_id: cfg.googleClientId,
+      ...(phone ? { ux_mode: 'redirect', login_uri: `${API_BASE}/api/v1/auth/google/redirect`, nonce: cfg.googleNonce } : {}),
       callback: async ({ credential }) => {
         status.textContent = '';
         try { onSignedIn(await auth.loginWithGoogle(credential)); } catch (err) { fail(err); }

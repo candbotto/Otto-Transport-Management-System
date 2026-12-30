@@ -3,6 +3,7 @@
 const express = require('express');
 const helmet = require('helmet');
 const cors = require('cors');
+const { googleRedirect, appUrl } = require('./routes/google-redirect');
 const { rateLimit } = require('express-rate-limit');
 
 const { requestId } = require('./middleware/requestId');
@@ -101,6 +102,13 @@ function createApp({
   app.use(requestId());
   app.use(compressReplies());
   app.use(helmet());
+
+  // Google sign-in by redirect (phones, 30 Dec 2026): Google posts the form from accounts.google.com, so this one
+  // route sits before the CORS check. It only accepts a Google ID token carrying a fresh OTMS nonce.
+  app.post('/api/v1/auth/google/redirect', rateLimit({
+    windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false,
+    handler: (req, res) => res.status(303).set('Location', `${appUrl(config)}/?gerr=busy#/`).end(),
+  }), googleRedirect({ authService, config }));
 
   const allowed = new Set(config.corsOrigins);
   app.use(cors({

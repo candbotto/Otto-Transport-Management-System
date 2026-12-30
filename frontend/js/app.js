@@ -1,6 +1,6 @@
 import { h, mount, icon, toast } from './core/dom.js';
 import { watchIdle, markUsed, clearUsed, idleTooLong, IDLE_HOURS } from './core/idle.js';
-import { auth } from './core/auth.js';
+import { auth, G_SIGNED_IN } from './core/auth.js';
 import { createRouter } from './core/router.js';
 import { renderLogin } from './views/login.view.js';
 import { NAV, GROUPS, TAB_ICONS, buildRoutes } from './nav.js';
@@ -360,6 +360,21 @@ function showConnecting() {
     return;
   }
   showConnecting();
+  // Back from Google sign-in by redirect (phones, 30 Dec 2026): ?g=1 = signed in, ?gerr=… = why not. The query is
+  // removed from the address at once; nothing secret is in it.
+  const back = new URLSearchParams(window.location.search);
+  let googleMsg = '';
+  if (back.has('g') || back.has('gerr')) {
+    const err = back.get('gerr');
+    if (!err) { markUsed(); try { sessionStorage.setItem(G_SIGNED_IN, '1'); } catch { /* storage may be off */ } }
+    googleMsg = err ? ({
+      not_registered: 'This Google account is not registered in OTMS. Contact an administrator.',
+      expired: 'The sign-in page was open too long. Please tap "Sign in with Google" again.',
+      busy: 'Too many sign-in attempts. Please wait 15 minutes.',
+    }[err] || 'Google sign-in did not work. Please try again.') : '';
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.hash || '#/'}`);
+  }
+  if (googleMsg) { showLogin(googleMsg); return; }
   // Opened again after 6 hours without use: sign out first instead of carrying on the old session.
   if (idleTooLong()) {
     clearUsed();
