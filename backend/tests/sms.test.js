@@ -21,6 +21,9 @@ function sheets({ settings = {} } = {}) {
   const add = (entity, rec) => { const head = tabs[TABS[entity].tab][0]; tabs[TABS[entity].tab].push(head.map((c) => (c === 'Is_Deleted' ? 'FALSE' : c === 'Version' ? 1 : rec[c] ?? ''))); };
   add('vehicles', { Vehicle_ID: 'VEH-0001', Vehicle_No: 'TN 21 BZ 7081', Vehicle_Type: 'Bus', Status: 'Active' });
   add('vehicles', { Vehicle_ID: 'VEH-0002', Vehicle_No: 'TN 87 H 6154', Vehicle_Type: 'Bus', Status: 'Active' });
+  add('routes', { Route_ID: 'RTE-0001', Route_Name: 'ANAGAPUTHUR TO OTTO FACTORY', From_Location: 'Anagaputhur', To_Location: 'OTTO FACTORY', Status: 'Active' });
+  add('routes', { Route_ID: 'RTE-0002', Route_Name: 'OTTO PARKING TO ANAKAPUTHUR TO OTTO', From_Location: 'ANAGAPUTHUR', To_Location: 'OTTO', Status: 'Active' });
+  add('routes', { Route_ID: 'RTE-0003', Route_Name: 'AVADI TO OTTO FACTORY', From_Location: 'AVADI', To_Location: 'OTTO FACTORY', Status: 'Active' });
   add('trips', { Trip_ID: 'TRP-000001', Trip_Date: '2026-12-29', Vehicle_ID: 'VEH-0001', Route_Name: 'OTTO PARKING TO ANAKAPUTHUR TO OTTO', Start_KM: 1, Closing_KM: 20 }); // spelt with K
   let n = 0;
   for (const [k, v] of Object.entries(settings)) { n += 1; add('settings', { Setting_ID: `SET-${900 + n}`, Setting_Key: k, Setting_Value: v }); }
@@ -210,12 +213,15 @@ test('sms: employees import, breakdown places from the trips, preview and send',
   assert.deepEqual([again.added, again.updated], [0, 1]);
 
   const sug = await service.suggest({ vehicle: 'VEH-0001', date: '2026-12-29' });
-  // 30 Dec 2026: places are route names (Route Master + the routes this bus ran); employees match by boarding place.
-  assert.deepEqual(sug.suggested, ['OTTO PARKING TO ANAKAPUTHUR TO OTTO']);
-  assert.equal(sug.places.find((x) => x.place === 'OTTO PARKING TO ANAKAPUTHUR TO OTTO').count, 2);
-  const byRoute = await service.preview({ vehicleId: 'VEH-0001', places: sug.suggested, templateIds: ['BUILTIN-BRK-TA'] });
-  assert.equal(byRoute.totals.people, 2);
-  assert.deepEqual([...new Set(byRoute.people.map((x) => x.place))], ['ANAGAPUTHUR']);
+  // 30 Dec 2026 (21:20): places = Route Master From_Location; the bus's route that day pre-picks its From_Location;
+  // employees are picked by Transport Employees Route_Place (same place name).
+  assert.deepEqual(sug.suggested, ['ANAGAPUTHUR']);
+  assert.deepEqual(sug.places, [{ place: 'ANAGAPUTHUR', count: 2 }, { place: 'AVADI', count: 1 }]);
+  assert.deepEqual(sug.employeePlaces.map((x) => x.place), ['ANAGAPUTHUR', 'AVADI']);
+  const byFrom = await service.preview({ vehicleId: 'VEH-0001', places: sug.suggested, templateIds: ['BUILTIN-BRK-TA'] });
+  assert.equal(byFrom.totals.people, 2);
+  const typed = await service.preview({ vehicleId: 'VEH-0001', places: ['  avadi '], templateIds: ['BUILTIN-BRK-TA'] }); // typed by hand
+  assert.deepEqual(typed.people.map((x) => x.name), ['DEVI']);
   const body = { vehicleId: 'VEH-0001', altVehicleId: 'VEH-0002', places: ['ANAGAPUTHUR'], templateIds: ['BUILTIN-BRK-TA', 'BUILTIN-ALT-TA'], expected: '7:45', includeExecutives: true, shift: 'Morning' };
   const pv = await service.preview(body);
   assert.equal(pv.totals.people, 3); // 2 employees + 1 executive
