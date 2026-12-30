@@ -49,7 +49,7 @@ export async function renderBreakdown(outlet) {
   let templates = await api.get('/api/v1/sms/templates').catch(() => []);
   templates = templates.filter((t) => t.Status !== 'Inactive' && t.Event_Type !== 'General');
   const vOpt = (first) => [h('option', { value: '' }, first), ...buses.map((v) => h('option', { value: v.Vehicle_ID }, `${v.Vehicle_No} · ${v.Vehicle_Type}`))];
-  const state = { places: new Set(), allPlaces: [], suggested: [], routes: [] };
+  const state = { places: new Set(), allPlaces: [], empPlaces: [], suggested: [], routes: [] };
 
   const dateIn = h('input', { type: 'date', value: todayIst(), max: todayIst() });
   const timeIn = h('input', { type: 'time', value: new Date().toTimeString().slice(0, 5) });
@@ -65,7 +65,17 @@ export async function renderBreakdown(outlet) {
   const keypadSel = h('select', { 'aria-label': 'Keypad users get the SMS from' },
     h('option', { value: 'phone' }, 'My phone (Google Messages)'), h('option', { value: 'gateway', disabled: !(banner.st && banner.st.configured) }, 'Gateway phone (automatic)'));
   const placeBox = h('div', { class: 'chips' }, h('span', { class: 's' }, 'Choose the bus first.'));
-  const addPlace = h('select', { 'aria-label': 'Add a place from Route Master', onchange: (e) => { if (e.target.value) { state.places.add(e.target.value); e.target.value = ''; drawPlaces(); } } });
+  const addPlace = h('select', { 'aria-label': 'Add a place from Route Master', 'data-no-seg': '', onchange: (e) => { if (e.target.value) { state.places.add(e.target.value); e.target.value = ''; drawPlaces(); } } });
+  // A place that is not in Route Master can be typed and added (Breakdown SMS only, 30 Dec 2026).
+  const typedPlace = h('input', { type: 'text', maxlength: 60, placeholder: 'Place not in the list? Type it', 'aria-label': 'Type a place', list: 'bd-emp-places', autocomplete: 'off' });
+  const empPlaceList = h('datalist', { id: 'bd-emp-places' });
+  const addTyped = () => {
+    const v = typedPlace.value.trim().toUpperCase().replace(/\s+/g, ' ');
+    if (!v) return;
+    state.places.add(v); typedPlace.value = ''; drawPlaces();
+  };
+  typedPlace.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addTyped(); } });
+  const typedBtn = h('button', { class: 'btn', type: 'button', onclick: addTyped }, 'Add place');
   const tplBox = h('div', { class: 'tpl-list' });
   const previewBox = h('div', {});
   const resultBox = h('div', {});
@@ -100,19 +110,21 @@ export async function renderBreakdown(outlet) {
     if (!busSel.value) return;
     try {
       const r = await api.get(`/api/v1/sms/breakdown/suggest?vehicle=${encodeURIComponent(busSel.value)}&date=${dateIn.value}`);
-      state.allPlaces = r.places; state.suggested = r.suggested; state.routes = r.routes;
+      state.allPlaces = r.places; state.empPlaces = r.employeePlaces || []; state.suggested = r.suggested; state.routes = r.routes;
       state.places = new Set(r.suggested);
       drawPlaces();
     } catch (err) { toast(err.message, 'bad'); }
   }
   function drawPlaces() {
-    const count = (p) => (state.allPlaces.find((x) => x.place === p) || {}).count || 0;
+    const count = (p) => ((state.allPlaces.find((x) => x.place === p) || state.empPlaces.find((x) => x.place === p)) || {}).count || 0;
     mount(placeBox,
       state.places.size ? [...state.places].map((p) => h('span', { class: 'chip on' }, `${p} (${count(p)})`, h('button', { type: 'button', 'aria-label': `Remove ${p}`, onclick: () => { state.places.delete(p); drawPlaces(); } }, '×')))
-        : h('span', { class: 's' }, 'No trip or allocation found for this bus on this date – add the route below.'),
+        : h('span', { class: 's' }, 'No trip or allocation found for this bus on this date – add the place below.'),
       state.routes.length ? h('div', { class: 's' }, `Bus route that day: ${state.routes.join(' · ')}`) : null);
-    // 30 Dec 2026 (owner): the list is the Route Master route names; employees whose boarding place is on the route are told.
-    mount(addPlace, h('option', { value: '' }, '+ Add a place (route from Route Master)…'), ...state.allPlaces.filter((x) => !state.places.has(x.place)).map((x) => h('option', { value: x.place }, `${x.place} (${x.count} employees)`)));
+    // 30 Dec 2026 (owner): the list is the Route Master "From location"; employees whose Route Place (Transport
+    // Employees) is that place are told. The typed box suggests the employees' own Route Place names.
+    mount(empPlaceList, ...state.empPlaces.map((x) => h('option', { value: x.place }, `${x.count} employees`)));
+    mount(addPlace, h('option', { value: '' }, '+ Add a place (From location, Route Master)…'), ...state.allPlaces.filter((x) => !state.places.has(x.place)).map((x) => h('option', { value: x.place }, `${x.place} (${x.count} employees)`)));
     refreshSamples();
   }
 
@@ -233,7 +245,7 @@ export async function renderBreakdown(outlet) {
         field('Bus that broke down', busSel), field('Alternate bus', altSel, 'Leave empty if not decided – send the breakdown message now and the alternate bus message later.'),
         field('Alternate bus reaches by', expIn, 'Fills {time} in the message'), field('Reason', reasonIn), field('Location', locIn)),
       h('h3', {}, 'Places to tell', h('small', { class: 's' }, ' employees who board at these places get the SMS')),
-      placeBox, addPlace,
+      placeBox, addPlace, h('div', { class: 'bd-typed' }, typedPlace, empPlaceList, typedBtn),
       h('h3', {}, 'Message'), tplBox,
       h('label', { class: 'field keypad-by' }, h('b', {}, 'Keypad users get the SMS from'), keypadSel, h('span', { class: 's' }, 'My phone: a button opens Google Messages with the numbers and the message filled in – you press send. Android users get the WhatsApp channel post.')),
       h('label', { class: 'tick-label' }, execChk, ' Also send to the transport executives (Admin › SMS setup)'),

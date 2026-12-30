@@ -466,7 +466,7 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
     const vehicle = upper(query.vehicle);
     const emps = (await rows('transportEmployees', 'Transport_Employees')).filter((e) => (e.Status || 'Active') !== 'Inactive');
     const placeCount = new Map();
-    for (const e of emps) { const p = upper(e.Route_Place); if (p) placeCount.set(p, (placeCount.get(p) || 0) + 1); }
+    for (const e of emps) { const p = place(e.Route_Place); if (p) placeCount.set(p, (placeCount.get(p) || 0) + 1); }
     const routeNames = new Set();
     if (vehicle) {
       let alloc = []; try { alloc = await repo('busAllocations').findAll(); } catch { alloc = []; }
@@ -481,24 +481,24 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
         if (last) mine.filter((t) => anyDate(t.Trip_Date) === last).forEach((t) => routeNames.add(upper(t.Route_Name)));
       }
     }
-    // 30 Dec 2026 (owner): places are chosen from Route Master route names. Employees are matched to a route when
-    // their boarding place is part of the route name (e.g. NEMILI → "NEMILI TO OTTO FACTORY").
-    const master = (await repo('routes').findAll()).filter((r) => (r.Status || 'Active') !== 'Inactive' && r.Route_Name);
-    const names = new Set(master.map((r) => upper(r.Route_Name)));
-    routeNames.forEach((r) => names.add(r));
-    const countFor = (route) => emps.filter((e) => onRoute(route, e.Route_Place)).length;
+    // 30 Dec 2026 (owner, 21:20): the places list is the Route Master "From_Location" (where the bus starts and the
+    // employees board). Employees are picked by their Transport Employees "Route_Place" – the same place name.
+    // A place that is not in the list can be typed in on the Breakdown SMS screen.
+    const master = (await repo('routes').findAll()).filter((r) => (r.Status || 'Active') !== 'Inactive');
+    const from = new Set(master.map((r) => place(r.From_Location)).filter(Boolean));
+    const fromOfRoute = new Map(master.map((r) => [upper(r.Route_Name), place(r.From_Location)]));
+    const suggested = [...new Set([...routeNames].map((r) => fromOfRoute.get(r)).filter(Boolean))].sort();
+    const count = (p) => emps.filter((e) => place(e.Route_Place) === p).length;
     return {
-      date, routes: [...routeNames].sort(), suggested: [...routeNames].sort(),
-      places: [...names].map((place) => ({ place, count: countFor(place) })).sort((a, b) => a.place.localeCompare(b.place)),
+      date, routes: [...routeNames].sort(), suggested,
+      places: [...from].map((p) => ({ place: p, count: count(p) })).sort((x, y) => x.place.localeCompare(y.place)),
+      // Employee boarding places with counts – for a place typed in by hand.
+      employeePlaces: [...placeCount.entries()].map(([p, n]) => ({ place: p, count: n })).sort((x, y) => x.place.localeCompare(y.place)),
     };
   }
 
-  /** Is an employee's boarding place on this route (route name, or a plain place name)? */
-  function onRoute(route, place) {
-    const r = upper(route); const p = upper(place);
-    if (!r || !p) return false;
-    return r === p || r.includes(p) || (fold(p).length >= 4 && fold(r).includes(fold(p)));
-  }
+  /** One spelling for a place: capitals, single spaces. */
+  function place(v) { return upper(v).replace(/\s+/g, ' ').trim(); }
 
   async function plan(body = {}) {
     const vehicles = await repo('vehicles').findAll();
@@ -508,7 +508,7 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
     const alt = body.altVehicleId ? vNo(body.altVehicleId) : '';
     if (body.altVehicleId && !alt) throw new ValidationError('The alternate bus is not in the vehicle master.');
     if (alt && alt === bus) throw new ValidationError('The alternate bus must be a different bus.');
-    const places = [...new Set((Array.isArray(body.places) ? body.places : []).map(upper).filter(Boolean))];
+    const places = [...new Set((Array.isArray(body.places) ? body.places : []).map(place).filter(Boolean))];
     if (!places.length) throw new ValidationError('Choose at least one place (route) whose employees should be told.');
     const ids = (Array.isArray(body.templateIds) ? body.templateIds : [body.templateIds]).filter(Boolean);
     if (!ids.length) throw new ValidationError('Choose the message to send.');
@@ -519,9 +519,9 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
       if (t.Event_Type === 'Alternate bus' && !alt) throw new ValidationError('An alternate bus message needs the alternate bus.');
       tpls.push(t);
     }
-    const emps = (await rows('transportEmployees', 'Transport_Employees')).filter((e) => (e.Status || 'Active') !== 'Inactive' && places.some((r) => onRoute(r, e.Route_Place)));
+    const emps = (await rows('transportEmployees', 'Transport_Employees')).filter((e) => (e.Status || 'Active') !== 'Inactive' && places.includes(place(e.Route_Place)));
     // The {place} in the messages is the boarding place (short), not the whole route name.
-    const boarding = [...new Set(emps.map((e) => upper(e.Route_Place)).filter(Boolean))].sort();
+    const boarding = [...new Set(emps.map((e) => place(e.Route_Place)).filter(Boolean))].sort();
     const placeText = boarding.length ? boarding.join(', ') : places.join(', ');
     const s = await settings();
     const vars = (place, name) => ({ bus, altbus: alt, place, time: String(body.expected || '').trim(), date: String(body.date || today()), reason: String(body.reason || '').trim(), location: String(body.location || '').trim(), name });
@@ -533,7 +533,7 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
       if (!phone) { invalid.push({ name: e.Employee_Name, id: e.Employee_No, mobile: e.Mobile }); continue; }
       if (seenPhone.has(phone)) continue;
       seenPhone.add(phone);
-      people.push({ name: e.Employee_Name, id: e.Employee_No, phone, place: upper(e.Route_Place), call: e.Phone_Call_Needed === 'Yes', type: e.User_Type || 'Keypad' });
+      people.push({ name: e.Employee_Name, id: e.Employee_No, phone, place: place(e.Route_Place), call: e.Phone_Call_Needed === 'Yes', type: e.User_Type || 'Keypad' });
     }
     if (body.includeExecutives) for (const x of s.executives) if (!seenPhone.has(x.phone)) { seenPhone.add(x.phone); people.push({ name: x.name, id: 'Executive', phone: x.phone, place: placeText, call: false, type: 'Executive' }); }
     // 29 Dec 2026: Android users follow the WhatsApp channel – they get the channel post, not an SMS (keeps the SIM's

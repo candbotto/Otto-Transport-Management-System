@@ -95,7 +95,8 @@ const HELP = [
   ], '#/planning/bus-allocation'],
   [/breakdown|sms|whatsapp|alternate bus/, 'Fleet Planning › Breakdown SMS', [
     'Open Fleet Planning › Breakdown SMS and pick the bus that broke down (and the alternate bus if one is sent).',
-    'The routes that bus ran that day are added. Add more with "+ Add a place" – the list is the Route Master route names.',
+    'The starting place (Route Master From location) of the route that bus ran that day is added. Add more with "+ Add a place", or type a place that is not in the list and press Add place.',
+    'Employees whose Route Place (Transport Employees) is one of the chosen places get the message.',
     'Choose the message, type the expected time and press Preview to see who will be told. Then Save / Send, and use the WhatsApp channel and Google Messages buttons.',
   ], '#/planning/breakdown-sms'],
   [/vehicle master|driver master|route master|vendor|fuel card|master|add (a )?(vehicle|driver|route)/, 'Masters', [
