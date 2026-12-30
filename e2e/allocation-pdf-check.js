@@ -50,12 +50,14 @@ const NOTE = 'பேருந்துகள் இணைக்கப்பட�
       await page.fill('dialog[open] input[type=date]', day);
       await page.click('dialog[open] button[type=submit]');
       await page.waitForSelector('.print-sheet', { timeout: 10000, state: 'attached' }).catch(async () => { throw new Error('no print sheet; dialog says: ' + await page.textContent('dialog[open] .status.error').catch(() => '(closed)')); });
-      const out = await page.evaluate(() => ({ text: document.querySelector('.print-sheet').textContent, rows: document.querySelectorAll('.print-sheet tbody tr').length }));
+      const out = await page.evaluate(() => ({ text: document.querySelector('.print-sheet').textContent, rows: document.querySelectorAll('.print-sheet tbody tr').length, cb: !!document.querySelector('.print-sheet img[src*="cb-logo"]'), otto: !!document.querySelector('.print-sheet img[src*="otto-logo"]') }));
       await page.evaluate(() => { document.querySelectorAll('.print-sheet').forEach((e) => e.remove()); document.body.classList.remove('printing'); });
       return out;
     };
     const sun = await printDay(SUNDAY);
     if (sun.rows !== 2) problems.push(`Sunday sheet has ${sun.rows} buses, expected 2`);
+    if (sun.cb) problems.push('Fleet Planning sheet still shows the C&B logo');
+    if (!sun.otto) problems.push('Fleet Planning sheet lost the OTTO logo');
     if (!sun.text.includes(NOTE)) problems.push('Sunday sheet has no Tamil note');
     if (!sun.text.includes('ஞாயிறு')) problems.push('Sunday sheet does not name the day in Tamil');
     const mon = await printDay(MONDAY);
