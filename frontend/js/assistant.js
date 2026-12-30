@@ -3,7 +3,7 @@ import { api } from './core/api.js';
 
 /**
  * Ask OTMS (29 Dec 2026) – a small chat panel, bottom right on every screen after sign-in.
- * Read-only: it answers from OTMS data (the server checks the person's role; costs only for Super Admin and Admin).
+ * Read-only: it explains the modules and how to enter data, and answers from OTMS data. No Reports or costs (30 Dec 2026).
  */
 let root = null;
 
@@ -33,9 +33,9 @@ export function showAssistant(on) {
 
 function build() {
   const log = h('div', { class: 'ask-log', 'aria-live': 'polite' },
-    bubble('bot', h('p', {}, 'Hi! Ask me about OTMS data – trips, KM, diesel and KM per litre, vehicle documents, vehicles with no trip, or how to do something. I only read; I never change anything.')));
+    bubble('bot', h('p', {}, 'Hi! I can explain how each OTMS module works and how to enter data (trips, fuel, maintenance, overtime, bills…), and look up trips, KM, diesel, vehicle documents and vehicles with no trip. I only read; I never change anything.')));
   const chips = h('div', { class: 'ask-chips' });
-  const input = h('input', { type: 'text', maxlength: 400, placeholder: 'Ask about trips, fuel, documents…', 'aria-label': 'Your question', autocomplete: 'off' });
+  const input = h('input', { type: 'text', maxlength: 400, placeholder: 'e.g. How do I enter a trip?', 'aria-label': 'Your question', autocomplete: 'off' });
   const send = h('button', { class: 'btn primary small', type: 'submit' }, 'Ask');
   const form = h('form', { class: 'ask-form' }, input, send);
 

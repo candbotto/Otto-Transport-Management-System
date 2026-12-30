@@ -481,11 +481,23 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
         if (last) mine.filter((t) => anyDate(t.Trip_Date) === last).forEach((t) => routeNames.add(upper(t.Route_Name)));
       }
     }
-    const places = [...placeCount.keys()].filter((p) => [...routeNames].some((r) => r.includes(p) || (fold(p).length >= 4 && fold(r).includes(fold(p)))));
+    // 30 Dec 2026 (owner): places are chosen from Route Master route names. Employees are matched to a route when
+    // their boarding place is part of the route name (e.g. NEMILI → "NEMILI TO OTTO FACTORY").
+    const master = (await repo('routes').findAll()).filter((r) => (r.Status || 'Active') !== 'Inactive' && r.Route_Name);
+    const names = new Set(master.map((r) => upper(r.Route_Name)));
+    routeNames.forEach((r) => names.add(r));
+    const countFor = (route) => emps.filter((e) => onRoute(route, e.Route_Place)).length;
     return {
-      date, routes: [...routeNames].sort(), suggested: places.sort(),
-      places: [...placeCount.entries()].map(([place, count]) => ({ place, count })).sort((a, b) => a.place.localeCompare(b.place)),
+      date, routes: [...routeNames].sort(), suggested: [...routeNames].sort(),
+      places: [...names].map((place) => ({ place, count: countFor(place) })).sort((a, b) => a.place.localeCompare(b.place)),
     };
+  }
+
+  /** Is an employee's boarding place on this route (route name, or a plain place name)? */
+  function onRoute(route, place) {
+    const r = upper(route); const p = upper(place);
+    if (!r || !p) return false;
+    return r === p || r.includes(p) || (fold(p).length >= 4 && fold(r).includes(fold(p)));
   }
 
   async function plan(body = {}) {
@@ -507,7 +519,10 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
       if (t.Event_Type === 'Alternate bus' && !alt) throw new ValidationError('An alternate bus message needs the alternate bus.');
       tpls.push(t);
     }
-    const emps = (await rows('transportEmployees', 'Transport_Employees')).filter((e) => (e.Status || 'Active') !== 'Inactive' && places.includes(upper(e.Route_Place)));
+    const emps = (await rows('transportEmployees', 'Transport_Employees')).filter((e) => (e.Status || 'Active') !== 'Inactive' && places.some((r) => onRoute(r, e.Route_Place)));
+    // The {place} in the messages is the boarding place (short), not the whole route name.
+    const boarding = [...new Set(emps.map((e) => upper(e.Route_Place)).filter(Boolean))].sort();
+    const placeText = boarding.length ? boarding.join(', ') : places.join(', ');
     const s = await settings();
     const vars = (place, name) => ({ bus, altbus: alt, place, time: String(body.expected || '').trim(), date: String(body.date || today()), reason: String(body.reason || '').trim(), location: String(body.location || '').trim(), name });
     const people = [];
@@ -520,13 +535,13 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
       seenPhone.add(phone);
       people.push({ name: e.Employee_Name, id: e.Employee_No, phone, place: upper(e.Route_Place), call: e.Phone_Call_Needed === 'Yes', type: e.User_Type || 'Keypad' });
     }
-    if (body.includeExecutives) for (const x of s.executives) if (!seenPhone.has(x.phone)) { seenPhone.add(x.phone); people.push({ name: x.name, id: 'Executive', phone: x.phone, place: places.join(', '), call: false, type: 'Executive' }); }
+    if (body.includeExecutives) for (const x of s.executives) if (!seenPhone.has(x.phone)) { seenPhone.add(x.phone); people.push({ name: x.name, id: 'Executive', phone: x.phone, place: placeText, call: false, type: 'Executive' }); }
     // 29 Dec 2026: Android users follow the WhatsApp channel – they get the channel post, not an SMS (keeps the SIM's
     // daily limit for keypad phones). "SMS Android users too" sends them an SMS as well.
     const androidBySms = Boolean(body.androidBySms);
     const channelPeople = people.filter((p) => p.type === 'Android');
     const smsPeople = androidBySms ? people : people.filter((p) => p.type !== 'Android');
-    const channelText = tpls.map((t) => renderTemplate(t.Body, vars(places.join(', '), ''))).join('\n');
+    const channelText = tpls.map((t) => renderTemplate(t.Body, vars(placeText, ''))).join('\n');
     // Keypad users: by the gateway phone (automatic) or from the user's own phone – Google Messages opens with the
     // numbers and the text filled in (29 Dec 2026). In test mode the phone link holds only the test number.
     const keypadBy = body.keypadBy === 'phone' ? 'phone' : 'gateway';
@@ -537,7 +552,7 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
       messages.push({ name: p.name, phone: p.phone, message: text, templateId: t.Template_ID, kind: t.Event_Type === 'Alternate bus' ? 'Alternate bus' : 'Breakdown' });
     }
     const unfilled = messages.filter((m) => /\{[a-z]+\}/i.test(m.message));
-    const samples = tpls.map((t) => { const text = renderTemplate(t.Body, vars(places[0], '')); return { templateId: t.Template_ID, name: t.Template_Name, text, ...smsParts(text) }; });
+    const samples = tpls.map((t) => { const text = renderTemplate(t.Body, vars(boarding[0] || places[0], '')); return { templateId: t.Template_ID, name: t.Template_Name, text, ...smsParts(text) }; });
     const sentToday = (await status()).sentToday;
     return {
       bus, alt, places, people, messages, invalid, samples, unfilled: unfilled.length,

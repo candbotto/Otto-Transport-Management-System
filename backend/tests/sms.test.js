@@ -210,7 +210,12 @@ test('sms: employees import, breakdown places from the trips, preview and send',
   assert.deepEqual([again.added, again.updated], [0, 1]);
 
   const sug = await service.suggest({ vehicle: 'VEH-0001', date: '2026-12-29' });
-  assert.deepEqual(sug.suggested, ['ANAGAPUTHUR']);
+  // 30 Dec 2026: places are route names (Route Master + the routes this bus ran); employees match by boarding place.
+  assert.deepEqual(sug.suggested, ['OTTO PARKING TO ANAKAPUTHUR TO OTTO']);
+  assert.equal(sug.places.find((x) => x.place === 'OTTO PARKING TO ANAKAPUTHUR TO OTTO').count, 2);
+  const byRoute = await service.preview({ vehicleId: 'VEH-0001', places: sug.suggested, templateIds: ['BUILTIN-BRK-TA'] });
+  assert.equal(byRoute.totals.people, 2);
+  assert.deepEqual([...new Set(byRoute.people.map((x) => x.place))], ['ANAGAPUTHUR']);
   const body = { vehicleId: 'VEH-0001', altVehicleId: 'VEH-0002', places: ['ANAGAPUTHUR'], templateIds: ['BUILTIN-BRK-TA', 'BUILTIN-ALT-TA'], expected: '7:45', includeExecutives: true, shift: 'Morning' };
   const pv = await service.preview(body);
   assert.equal(pv.totals.people, 3); // 2 employees + 1 executive

@@ -71,7 +71,9 @@ function googleRedirect({ authService, config }) {
   return async (req, res) => {
     let form = {};
     try { form = await readForm(req); } catch { return back(res, 'gerr=failed'); }
-    const credential = String(form.credential || '');
+    // Google's button (phones) posts "credential"; the OTMS button posts Google's standard "id_token" (30 Dec 2026).
+    if (form.error) return back(res, `gerr=${form.error === 'access_denied' ? 'cancelled' : 'failed'}`);
+    const credential = String(form.credential || form.id_token || '');
     if (!credential || credential.length > 8192) return back(res, 'gerr=failed');
     if (!nonceOk(nonceOf(credential), secret)) return back(res, 'gerr=expired');
     try {

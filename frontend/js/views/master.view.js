@@ -183,6 +183,9 @@ export async function render(outlet, { route }) {
         if (editing && value && !opts.some((d) => d.Driver_ID === value)) opts.unshift({ Driver_ID: value, Driver_Name: `${record.Driver_Name || value} (inactive)` });
         input = h('select', { id }, h('option', { value: '' }, '— Not linked —'),
           opts.map((d) => h('option', { value: d.Driver_ID, selected: value === d.Driver_ID }, d.Driver_Name)));
+      } else if (f.type === 'auto') {
+        // Read-only: filled from another field's record (e.g. driver → Emp ID); the server saves it the same way.
+        input = h('input', { id, value: String(value), readonly: true, tabindex: -1, autocomplete: 'off' });
       } else if (f.type === 'choice') {
         const cur = String(value).trim().toLowerCase(); // "OWN" typed in the sheet selects "Own"
         input = h('select', { id }, h('option', { value: '', selected: !value }, 'Not set'),
@@ -208,11 +211,24 @@ export async function render(outlet, { route }) {
         input, f.hint ? h('div', { class: 's' }, f.hint) : null, errs[f.key]);
     });
 
+    // Auto fields follow their source field (driver → Emp ID) as soon as it changes.
+    const lists = { drivers, vehicles, routes };
+    cfg.fields.filter((f) => f.type === 'auto' && inputs[f.from]).forEach((f) => {
+      const idKey = { drivers: 'Driver_ID', vehicles: 'Vehicle_ID', routes: 'Route_ID' }[f.list];
+      const fill = () => {
+        const rec = (lists[f.list] || []).find((x) => x[idKey] === inputs[f.from].value);
+        inputs[f.key].value = rec ? String(rec[f.field] || '') : '';
+      };
+      inputs[f.from].addEventListener('change', fill);
+      if (!editing || !inputs[f.key].value) fill();
+    });
+
     const title = editing ? `Edit ${cfg.singular} – ${record[cfg.nameField] || record[cfg.idField]}` : `Add ${cfg.singular}`;
     dialog(title, body, async (setError) => {
       Object.values(errs).forEach((e) => { e.textContent = ''; });
       const payload = {};
       for (const f of cfg.fields) {
+        if (f.type === 'auto') continue; // worked out by the server
         let v = inputs[f.key].value;
         if (typeof v === 'string') v = v.trim();
         if (f.type === 'number') v = v === '' ? '' : Number(v);

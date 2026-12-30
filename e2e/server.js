@@ -34,7 +34,7 @@ async function main() {
   const vehicles = [];
   for (let i = 1; i <= 3; i += 1) vehicles.push(await db.repo('vehicles').insert({ Vehicle_No: `TN 99 Z 000${i}`, Vehicle_Type: 'Bus', Capacity: 40, Status: 'Active' }, ctx));
   const drivers = [];
-  for (const n of ['TESTDRIVER ONE', 'TESTDRIVER TWO', 'TESTDRIVER THREE']) drivers.push(await db.repo('drivers').insert({ Driver_Name: n, Status: 'Active', Driver_Type: 'Bus' }, ctx));
+  for (const [i, n] of ['TESTDRIVER ONE', 'TESTDRIVER TWO', 'TESTDRIVER THREE'].entries()) drivers.push(await db.repo('drivers').insert({ Driver_Name: n, Employee_ID: `T-${9001 + i}`, Status: 'Active', Driver_Type: 'Bus' }, ctx));
   await db.repo('otSlabs').insert({ OT_Category: 'Test', From_Hours: 0, To_Hours: 4, Rate_Type: 'Per Hour', OT_Rate: 50, Currency: 'INR', Effective_From: '2024-01-01', Status: 'Active' }, ctx);
   const last = ym(-1);
   // Fake salary register rows for last month (Fleet MIS driver salary, 29 Dec 2026) – test drivers only.

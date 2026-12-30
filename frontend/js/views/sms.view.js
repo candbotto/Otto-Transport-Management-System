@@ -65,7 +65,7 @@ export async function renderBreakdown(outlet) {
   const keypadSel = h('select', { 'aria-label': 'Keypad users get the SMS from' },
     h('option', { value: 'phone' }, 'My phone (Google Messages)'), h('option', { value: 'gateway', disabled: !(banner.st && banner.st.configured) }, 'Gateway phone (automatic)'));
   const placeBox = h('div', { class: 'chips' }, h('span', { class: 's' }, 'Choose the bus first.'));
-  const addPlace = h('select', { 'aria-label': 'Add a place', onchange: (e) => { if (e.target.value) { state.places.add(e.target.value); e.target.value = ''; drawPlaces(); } } });
+  const addPlace = h('select', { 'aria-label': 'Add a place from Route Master', onchange: (e) => { if (e.target.value) { state.places.add(e.target.value); e.target.value = ''; drawPlaces(); } } });
   const tplBox = h('div', { class: 'tpl-list' });
   const previewBox = h('div', {});
   const resultBox = h('div', {});
@@ -109,9 +109,10 @@ export async function renderBreakdown(outlet) {
     const count = (p) => (state.allPlaces.find((x) => x.place === p) || {}).count || 0;
     mount(placeBox,
       state.places.size ? [...state.places].map((p) => h('span', { class: 'chip on' }, `${p} (${count(p)})`, h('button', { type: 'button', 'aria-label': `Remove ${p}`, onclick: () => { state.places.delete(p); drawPlaces(); } }, '×')))
-        : h('span', { class: 's' }, state.routes.length ? `No employee place matches this bus’s route (${state.routes.join(', ')}). Add the place below.` : 'No trip or allocation found for this bus on this date – add the place below.'),
+        : h('span', { class: 's' }, 'No trip or allocation found for this bus on this date – add the route below.'),
       state.routes.length ? h('div', { class: 's' }, `Bus route that day: ${state.routes.join(' · ')}`) : null);
-    mount(addPlace, h('option', { value: '' }, '+ Add a place…'), ...state.allPlaces.filter((x) => !state.places.has(x.place)).map((x) => h('option', { value: x.place }, `${x.place} (${x.count} employees)`)));
+    // 30 Dec 2026 (owner): the list is the Route Master route names; employees whose boarding place is on the route are told.
+    mount(addPlace, h('option', { value: '' }, '+ Add a place (route from Route Master)…'), ...state.allPlaces.filter((x) => !state.places.has(x.place)).map((x) => h('option', { value: x.place }, `${x.place} (${x.count} employees)`)));
     refreshSamples();
   }
 

@@ -972,6 +972,9 @@ th[hidden], td[hidden] { display: none; }
 .xk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin-bottom: 10px; }
 .xk { background: #fff; border: 1px solid var(--line); border-top: 3px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 3px; }
 .xk.good { border-top-color: var(--good); } .xk.bad { border-top-color: var(--bad); }
+.xk.has-ico { position: relative; padding-right: 60px; }
+.xk-ico { position: absolute; top: 10px; right: 10px; width: 40px; height: 40px; border-radius: 10px; box-shadow: 0 2px 6px rgba(11, 32, 20, .18); }
+@media print { .xk-ico { box-shadow: none; } }
 .xk-k { font-size: 12.5px; font-weight: 600; }
 .xk-v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .xk-cmp { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--muted); align-items: baseline; }
@@ -1026,3 +1029,8 @@ p.empty, td.empty { text-align: center; color: var(--muted); padding: 66px 12px 
 main:focus { outline: none; }
 /* 30 Dec 2026 (audit Phase 4): on phones the floating "Ask OTMS" button no longer covers the last lines of a page. */
 @media (max-width: 760px) { body #shell > main { padding-bottom: 84px; } }
+/* 30 Dec 2026: plain "Sign in with Google" button (Google's light style) – never shows a name or email. */
+.g-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; width: 100%; max-width: 320px; height: 44px; padding: 0 14px; background: #fff; color: #1f1f1f; border: 1px solid #747775; border-radius: 6px; font: 500 14px/1 Roboto, Arial, sans-serif; cursor: pointer; }
+.g-btn:hover { background: #f7f8f8; box-shadow: 0 1px 3px rgba(60, 64, 67, .2); }
+.g-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.g-btn:disabled { opacity: .6; cursor: progress; }
