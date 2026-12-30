@@ -49,8 +49,10 @@ jobs:
           # Google sign-in (30 Dec 2026). A Google OAuth Client ID is public by design (every sign-in page shows it), so
           # it may sit here; a repository variable of the same name overrides it. No client secret is used.
           GOOGLE_OAUTH_CLIENT_ID: ${{ vars.GOOGLE_OAUTH_CLIENT_ID || '494855221840-7egqjvh08hdgghjos2sphpgpuamnmt01.apps.googleusercontent.com' }}
-          # Admins must use Google: switched on only after every Super Admin and Admin has signed in with Google once.
-          ADMIN_GOOGLE_ONLY: ${{ vars.ADMIN_GOOGLE_ONLY }}
+          # Admins must use Google: switched on 30 Dec 2026 after both the Super Admin and the Admin had signed in with
+          # Google (Sessions sheet, Auth_Method google). Their passwords stop working; Google's 2-Step Verification
+          # protects these accounts. To switch it off in an emergency, set the repository variable ADMIN_GOOGLE_ONLY=no.
+          ADMIN_GOOGLE_ONLY: ${{ vars.ADMIN_GOOGLE_ONLY || 'yes' }}
         run: node scripts/build-worker.js
       - name: Deploy
         id: deploy
