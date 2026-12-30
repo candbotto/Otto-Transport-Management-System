@@ -71,13 +71,18 @@ jobs:
         run: |
           (cd backend && if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi)
           cd e2e && npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1 && npx playwright install --with-deps chromium
+      # The screen tests run on the minified copy – the same files the Cloudflare site publishes.
+      - name: Minified copy of the site
+        run: rm -rf /tmp/site && cp -r frontend /tmp/site && scripts/minify-frontend.sh /tmp/site
       - name: Start the test server (fake data)
         run: |
-          node e2e/server.js > /tmp/e2e-server.log 2>&1 &
+          OTMS_FRONTEND_DIR=/tmp/site node e2e/server.js > /tmp/e2e-server.log 2>&1 &
           for i in $(seq 1 30); do grep -q ready /tmp/e2e-server.log && break; sleep 1; done
           cat /tmp/e2e-server.log
       - name: Screen tests
         run: cd e2e && node smoke.js
+      - name: Two people editing the same entry
+        run: cd e2e && node conflict-check.js
       - name: Server log (on failure)
         if: failure()
         run: cat /tmp/e2e-server.log

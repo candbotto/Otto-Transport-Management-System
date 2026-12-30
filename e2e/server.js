@@ -80,7 +80,8 @@ async function main() {
   const token = await app.locals.entryDocs.upload({ module: 'food', type: 'gate-register', fileName: 'gate-register.pdf', mimeType: 'application/pdf', data: Buffer.from('%PDF-1.4 fake test copy').toString('base64') }, { userId: 'TEST', role: 'OPERATOR' });
   await app.locals.entryDocs.link('food', foodRows.map((r) => ({ id: r.Food_ID, date: r.Allowance_Date })), [token], ctx);
   await new Promise((r) => app.listen(3000, r));
-  const root = path.join(__dirname, '..', 'frontend');
+  // OTMS_FRONTEND_DIR (30 Dec 2026): serve another copy of the site, e.g. the minified one CI checks before publishing.
+  const root = path.resolve(process.env.OTMS_FRONTEND_DIR || path.join(__dirname, '..', 'frontend'));
   const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
   const site = http.createServer((req, res) => {
     const file = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));

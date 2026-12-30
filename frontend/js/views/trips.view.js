@@ -163,7 +163,8 @@ export async function render(outlet) {
   const link = linkParams();
   if (link.from) { state.from = link.from; state.to = link.to; }
   if (link.vehicle) state.vehicle = link.vehicle;
-  const fromLink = Boolean(link.from || link.vehicle);
+  if (link.q) state.q = link.q; // 30 Dec 2026: a link can open on one trip (Data clean-up › Trip KM overlaps)
+  const fromLink = Boolean(link.from || link.vehicle || link.q);
   if (fromLink) prefetched = null;
 
   // ---------- filters ----------

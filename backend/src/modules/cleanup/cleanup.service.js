@@ -1,6 +1,7 @@
 'use strict';
 
 const { createDriverMatcher, signature } = require('../../utils/driverMatch');
+const { kmOverlapPairs } = require('../trips/trips.rules');
 const { ValidationError } = require('../../utils/errors');
 
 /**
@@ -423,6 +424,16 @@ function createCleanupService({ db }) {
     },
 
     /** body = { name, type } – adds a driver who left to the Driver Master as Inactive. */
+    /**
+     * Trip KM overlaps (30 Dec 2026, audit: data reliability): pairs of active trips of one vehicle whose
+     * Start → Closing KM ranges overlap. New entries are already refused (trips.rules); these are older or
+     * sheet-typed rows. Read-only – the list tells the team which trips to correct; nothing is changed here.
+     */
+    async kmOverlaps() {
+      const trips = (await db.repo('trips').findAll()).filter((r) => !isDeleted(r));
+      return kmOverlapPairs(trips);
+    },
+
     async addDriver(body = {}, ctx = {}) {
       const name = collapse(body.name).toUpperCase();
       if (!name) throw new ValidationError('Type the driver name', { fields: { name: 'required' } });
