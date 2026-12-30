@@ -265,7 +265,10 @@ function createDutyService({ db, clock = () => new Date() }) {
 
   /** Saves a plan (the rows shown on screen, with hand changes and leave) for its week; the week's old rows are replaced. */
   async function save({ week, rows, leaves = [] } = {}, ctx = {}) {
-    const start = mondayOf(anyDate(week) || '');
+    // 30 Dec 2026 (security test): a missing or wrong week is a plain "check the form" answer, not a server error.
+    const picked = anyDate(week);
+    if (!picked) throw new ValidationError('Pick the week to save');
+    const start = mondayOf(picked);
     if (!start || !Array.isArray(rows) || !rows.length) throw new ValidationError('Nothing to save');
     const end = addDays(start, 6);
     const days = [0, 1, 2, 3, 4, 5].map((i) => addDays(start, i));

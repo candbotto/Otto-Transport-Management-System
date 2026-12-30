@@ -1,7 +1,7 @@
 'use strict';
 
 const { ENTRY_DOCS, DOCS_REQUIRED_FROM } = require('../../config/documents');
-const { ValidationError, NotFoundError, AppError } = require('../../utils/errors');
+const { ValidationError, NotFoundError, AppError, ForbiddenError } = require('../../utils/errors');
 const { hasPermission, normalizeRole } = require('../../config/roles');
 
 /**
@@ -167,7 +167,7 @@ function createEntryDocsService({ db, files, clock = () => new Date() }) {
 
     /** Admins only: take a wrong document off an entry (the file stays in storage). */
     async remove(docId, ctx = {}) {
-      if (!ADMINS.has(normalizeRole(ctx.role))) throw new ValidationError('Only an Admin can remove a document');
+      if (!ADMINS.has(normalizeRole(ctx.role))) throw new ForbiddenError('Only an Admin can remove a document'); // 403, not 400 (security test, 30 Dec 2026)
       const r = (await repo().findAll()).find((x) => x.Doc_ID === docId);
       if (!r) throw new NotFoundError('Document not found');
       await repo().softDelete(docId, { ...ctx, expectedVersion: Number(r.Version) });
