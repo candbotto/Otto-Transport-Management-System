@@ -65,11 +65,13 @@ async function main() {
     ids[u] = user.User_ID;
     await db.repo('credentials').insert({ User_ID: user.User_ID, Password_Hash: await hashPassword(PASSWORD, FAST), Password_Updated_At: '', Must_Change_Password: false, Failed_Attempts: 0, Locked_Until: '', Last_Login_At: '' }, ctx);
   }
+  // A fake data-entry user who has never had a password (first sign-in test, 31 Dec 2026).
+  await db.repo('users').insert({ Username: 'nw', Display_Name: 'TEST NEW USER', Role: 'OPERATOR', Status: 'Active' }, ctx);
   for (const n of [1, 2, 3]) await db.repo('settings').insert({ Setting_Key: `approvalLevel${n}User`, Setting_Value: ids[`l${n}`], Notes: 'test' }, ctx);
 
   const config = { isProd: false, corsOrigins: ['http://localhost:5500'],
     jwt: { accessSecret: 'e2e-only-access-secret-0123456789abcdef', refreshSecret: 'e2e-only-refresh-secret-0123456789abcdef' },
-    auth: { accessTtlSeconds: 3600, refreshTtlDays: 1, cookieSameSite: null, googleClientId: null, googleAllowedDomains: [] } };
+    auth: { accessTtlSeconds: 3600, refreshTtlDays: 1, cookieSameSite: null, googleClientId: null, googleAllowedDomains: [], firstSignin: true } };
   const quiet = { debug() {}, info() {}, warn() {}, error(m, x) { console.error('backend error:', m, x && x.error ? x.error.message : ''); } };
   // A fake Google Drive in memory for bill documents (nothing leaves this machine).
   const files = new Map();

@@ -40,9 +40,9 @@ function authRoutes({ authService, config }) {
   router.post('/login', loginLimiter, async (req, res) => {
     const body = validate(req.body, {
       username: { type: 'string', required: true, max: 254 },
-      password: { type: 'string', required: true, max: 256, trim: false },
+      password: { type: 'string', max: 256, trim: false }, // empty = first sign-in (no password yet)
     });
-    send(res, await authService.login({ identifier: body.username, password: body.password, meta: metaOf(req) }));
+    send(res, await authService.login({ identifier: body.username, password: body.password || '', meta: metaOf(req) }));
   });
 
   router.post('/google', loginLimiter, async (req, res) => {
@@ -82,10 +82,10 @@ function authRoutes({ authService, config }) {
 
   router.post('/change-password', requireUser, async (req, res) => {
     const body = validate(req.body, {
-      currentPassword: { type: 'string', required: true, max: 256, trim: false },
+      currentPassword: { type: 'string', max: 256, trim: false }, // not asked after a first sign-in
       newPassword: { type: 'string', required: true, max: 256, trim: false },
     });
-    send(res, await authService.changePassword({ user: req.user, ...body, meta: metaOf(req) }));
+    send(res, await authService.changePassword({ user: req.user, ...body, currentPassword: body.currentPassword || '', meta: metaOf(req) }));
   });
 
   return router;

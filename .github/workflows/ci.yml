@@ -87,6 +87,8 @@ jobs:
         run: cd e2e && node idle-check.js
       - name: Bus allocation PDF for a date
         run: cd e2e && node allocation-pdf-check.js
+      - name: First sign-in with username only, then set a password
+        run: cd e2e && node first-signin-check.js
       - name: Server log (on failure)
         if: failure()
         run: cat /tmp/e2e-server.log

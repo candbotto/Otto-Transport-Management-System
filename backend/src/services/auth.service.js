@@ -70,6 +70,7 @@ function createAuthService({
       roleLabel: role ? ROLES[role].label : '',
       permissions: permissionsFor(role),
       mustChangePassword: Boolean(cred && isTrue(cred.Must_Change_Password)),
+      noPassword: !(cred && cred.Password_Hash), // first sign-in: the change screen asks for no current password
     };
   }
 
@@ -162,6 +163,21 @@ function createAuthService({
       await revokeUserSessions(user.User_ID, { reason: 'reset_code_used', meta });
       const result = await startSession(user, updatedCred, 'reset_code', meta);
       await audit('LOGIN_SUCCESS', user.User_ID, { method: 'reset_code', ip: meta.ip }, meta);
+      return result;
+    }
+
+    // First sign-in (31 Dec 2026, owner): an active user who has NEVER had a password (and is not Super Admin /
+    // Admin) signs in with the username alone; the session can only set a password until one is set. Once the
+    // password exists this way is closed for that user for good (an admin's "Set password" also closes it).
+    const neverHadPassword = !(cred && cred.Password_Hash) && !(cred && cred.Password_Updated_At);
+    if (config.auth.firstSignin && user && isActive(user) && String(password) === '' && neverHadPassword
+      && normalizeRole(user.Role) && !GOOGLE_ONLY_ROLES.has(normalizeRole(user.Role))) {
+      const fields = { Must_Change_Password: true, Failed_Attempts: 0, Locked_Until: '', Last_Login_At: nowIso() };
+      const firstCred = cred
+        ? await updateLatest(credentials, user.User_ID, () => fields, { userId: user.User_ID, requestId: meta.requestId })
+        : await credentials.insert({ User_ID: user.User_ID, Password_Hash: '', Password_Updated_At: '', ...fields }, { userId: user.User_ID, requestId: meta.requestId });
+      const result = await startSession(user, firstCred, 'first_signin', meta);
+      await audit('LOGIN_SUCCESS', user.User_ID, { method: 'first_signin', ip: meta.ip }, meta);
       return result;
     }
 
@@ -329,15 +345,18 @@ function createAuthService({
     const user = await activeUser(actor.id);
     if (!user) throw new UnauthorizedError();
     const cred = await credentials.findById(user.User_ID, { fresh: true });
-    if (!cred || !cred.Password_Hash) {
+    // First sign-in: no password yet and the session was started for setting one → no current password asked.
+    const firstSet = Boolean(config.auth.firstSignin && actor.mustChangePassword && cred && !cred.Password_Hash && !cred.Password_Updated_At
+      && !GOOGLE_ONLY_ROLES.has(normalizeRole(user.Role)));
+    if ((!cred || !cred.Password_Hash) && !firstSet) {
       throw new ValidationError('This account signs in with Google and has no password. Ask an administrator to set one.');
     }
-    if (!(await verifyPassword(currentPassword, cred.Password_Hash))) {
+    if (!firstSet && !(await verifyPassword(currentPassword, cred.Password_Hash))) {
       await audit('PASSWORD_CHANGE_FAILED', user.User_ID, { reason: 'bad_current_password' }, meta);
       throw new ValidationError('Current password is incorrect', { fields: { currentPassword: 'is incorrect' } });
     }
     const problems = checkPasswordPolicy(newPassword, { username: user.Username });
-    if (await verifyPassword(newPassword, cred.Password_Hash)) problems.push('must be different from the current password');
+    if (!firstSet && await verifyPassword(newPassword, cred.Password_Hash)) problems.push('must be different from the current password');
     if (problems.length) throw new ValidationError('New password does not meet the rules', { fields: { newPassword: problems.join('; ') } });
 
     const hash = await hashPassword(newPassword, passwordParams);
@@ -345,7 +364,7 @@ function createAuthService({
       Password_Hash: hash, Password_Updated_At: nowIso(), Must_Change_Password: false, Failed_Attempts: 0, Locked_Until: '',
     }), { userId: user.User_ID, requestId: meta.requestId });
     const revoked = await revokeUserSessions(user.User_ID, { exceptSessionId: actor.sessionId, reason: 'password_changed', meta });
-    await audit('PASSWORD_CHANGED', user.User_ID, { otherSessionsRevoked: revoked }, meta);
+    await audit('PASSWORD_CHANGED', user.User_ID, { otherSessionsRevoked: revoked, firstPassword: firstSet }, meta);
     return issue(user, updated, actor.sessionId, null);
   }
 
