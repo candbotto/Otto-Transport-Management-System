@@ -57,6 +57,7 @@ export const GROUPS = {
       // 29 Dec 2026: bus breakdown / alternate bus SMS (OpenSMS gateway)
       { key: 'breakdown-sms', label: 'Breakdown SMS', perm: 'sms:create', load: view('sms.view.js', 'renderBreakdown') },
       { key: 'sms-history', label: 'SMS history', perm: 'sms:read', load: view('sms.view.js', 'renderSmsHistory') },
+      { key: 'sms-setup', label: 'SMS setup', perm: 'sms:manage', load: view('sms.view.js', 'renderSmsSetup') },
     ],
   },
   reports: {
@@ -97,7 +98,6 @@ export const GROUPS = {
       { key: 'locks', label: 'Month lock', perm: 'monthLocks:read', load: view('registers.view.js', 'renderMonthLocks') },
       { key: 'alert-settings', label: 'Alert settings', perm: 'settings:read', load: view('registers.view.js', 'renderSettings') },
       { key: 'cleanup', label: 'Data clean-up', perm: 'cleanup:read', load: view('cleanup.view.js') },
-      { key: 'sms-setup', label: 'SMS setup', perm: 'sms:manage', load: view('sms.view.js', 'renderSmsSetup') },
     ],
   },
 };
@@ -106,10 +106,10 @@ export const GROUPS = {
 export const TAB_ICONS = {
   daily: { trips: 'bus', fuel: 'fuel', fastag: 'tag', maintenance: 'wrench', food: 'food', cleaning: 'broom', overtime: 'clock', other: 'rupee' },
   bills: { status: 'doc', 'cleaning-amount': 'broom', food: 'food', overtime: 'clock', tyres: 'tyre' },
-  planning: { 'duty-plan': 'calendar', 'bus-allocation': 'bus', 'breakdown-sms': 'sms', 'sms-history': 'sms' },
+  planning: { 'duty-plan': 'calendar', 'bus-allocation': 'bus', 'breakdown-sms': 'sms', 'sms-history': 'sms', 'sms-setup': 'sms' },
   reports: { mis: 'chart', alerts: 'alert', tracking: 'check', budget: 'budget', budgets: 'budget', savings: 'savings', costs: 'rupee', fuel: 'fuel', maintenance: 'wrench', fastag: 'tag', overtime: 'clock', tyres: 'tyre', drivers: 'user', compliance: 'shield', accidents: 'alert' },
   approvals: { bills: 'doc', overtime: 'clock', maintenance: 'wrench' },
-  admin: { users: 'users', audit: 'doc', locks: 'lock', 'alert-settings': 'settings', cleanup: 'broom', 'sms-setup': 'sms' },
+  admin: { users: 'users', audit: 'doc', locks: 'lock', 'alert-settings': 'settings', cleanup: 'broom' },
 };
 TAB_ICONS.masters = { vehicles: 'bus', drivers: 'user', routes: 'route', vendors: 'store', 'fuel-cards': 'card' };
 

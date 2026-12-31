@@ -118,6 +118,9 @@ const ROLES = Object.freeze({
       'dashboard:read',
       ...each(MASTERS, ['read']),
       ...each(TRANSACTIONS, ['read', 'create', 'update']),
+      // 31 Dec 2026 (owner): Fleet Planning › Breakdown SMS, SMS history and SMS setup. There is no delete in SMS;
+      // switching SMS to live stays Super Admin only.
+      'sms:read', 'sms:create', 'sms:manage',
     ],
   },
   VIEWER: {
