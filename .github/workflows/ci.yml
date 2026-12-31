@@ -79,6 +79,9 @@ jobs:
           OTMS_FRONTEND_DIR=/tmp/site node e2e/server.js > /tmp/e2e-server.log 2>&1 &
           for i in $(seq 1 30); do grep -q ready /tmp/e2e-server.log && break; sleep 1; done
           cat /tmp/e2e-server.log
+      # First, while the 20-per-15-minutes sign-in limit is fresh (the later tests sign in many times).
+      - name: First sign-in with username only, then set a password
+        run: cd e2e && node first-signin-check.js
       - name: Screen tests
         run: cd e2e && node smoke.js
       - name: Two people editing the same entry

@@ -190,6 +190,9 @@ function loadEnv(source = process.env) {
       googleClientId: googleClientId || null,
       googleAllowedDomains: Object.freeze(googleAllowedDomains),
       adminGoogleOnly,
+      // 31 Dec 2026 (owner): a user who has never had a password signs in with the username alone and must set a
+      // password at once. FIRST_SIGNIN_WITHOUT_PASSWORD=no switches this off.
+      firstSignin: !/^(no|false|0|off)$/i.test(String(get('FIRST_SIGNIN_WITHOUT_PASSWORD') || 'yes')),
     }),
   });
 }

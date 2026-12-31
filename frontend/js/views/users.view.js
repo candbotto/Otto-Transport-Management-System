@@ -33,7 +33,10 @@ export async function render(outlet) {
 
   function passwordPill(u) {
     if (u.locked) return h('span', { class: 'pill bad' }, 'Locked');
-    if (!u.hasPassword) return h('span', { class: 'pill muted' }, 'Google only');
+    if (!u.hasPassword) {
+      return ['SUPER_ADMIN', 'ADMIN'].includes(u.role) ? h('span', { class: 'pill muted' }, 'Google only')
+        : h('span', { class: 'pill warn', title: 'Signs in the first time with the username only, then sets a password' }, 'Not set – first sign-in');
+    }
     if (u.mustChangePassword) return h('span', { class: 'pill warn' }, 'Temporary');
     return h('span', { class: 'pill good' }, 'Set');
   }

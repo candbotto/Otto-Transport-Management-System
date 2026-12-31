@@ -267,3 +267,41 @@ test('6 hours without use: a session not renewed for 6 hours is signed out; rene
   const sessions = await s.db.repo('sessions').findAll();
   assert.equal(sessions[0].Revoke_Reason, 'idle');
 });
+
+test('first sign-in: username only when no password ever, then a password must be set (31 Dec 2026)', async () => {
+  const f = createAuthFixture();
+  const config = { ...f.config, auth: { ...f.config.auth, firstSignin: true } };
+  const authService = createAuthService({ db: f.db, config, clock: f.clock, passwordParams: f.passwordParams });
+  const op = await f.addUser({ username: 'test.first', role: 'OPERATOR' });
+  await f.addUser({ username: 'test.admin', role: 'ADMIN' });
+  await f.addUser({ username: 'test.off', role: 'OPERATOR', status: 'Inactive' });
+  await f.addUser({ username: 'test.haspw', role: 'OPERATOR', password: PW });
+
+  // Admin, inactive users and users who have a password cannot use it.
+  await assert.rejects(authService.login({ identifier: 'test.admin', password: '', meta }), { code: 'UNAUTHORIZED' });
+  await assert.rejects(authService.login({ identifier: 'test.off', password: '', meta }), { code: 'UNAUTHORIZED' });
+  await assert.rejects(authService.login({ identifier: 'test.haspw', password: '', meta }), { code: 'UNAUTHORIZED' });
+  await assert.rejects(authService.login({ identifier: 'nobody', password: '', meta }), { code: 'UNAUTHORIZED' });
+
+  const r = await authService.login({ identifier: 'TEST.FIRST', password: '', meta });
+  assert.equal(r.user.mustChangePassword, true);
+  assert.equal(r.user.noPassword, true);
+  const claims = verifyAccessToken(r.accessToken, { secret: config.jwt.accessSecret, now: f.clock().getTime() });
+  assert.equal(claims.mcp, true); // every other screen answers "change your password first"
+  const actor = { id: op.User_ID, sessionId: claims.sid, mustChangePassword: true };
+  await assert.rejects(authService.changePassword({ user: actor, currentPassword: '', newPassword: 'short', meta }), { code: 'VALIDATION_ERROR' });
+  const done = await authService.changePassword({ user: actor, currentPassword: '', newPassword: 'First-pass-2027', meta });
+  assert.equal(done.user.mustChangePassword, false);
+  assert.equal(done.user.noPassword, false);
+
+  // The door is closed now: blank no longer works, the new password does.
+  await assert.rejects(authService.login({ identifier: 'test.first', password: '', meta }), { code: 'UNAUTHORIZED' });
+  const again = await authService.login({ identifier: 'test.first', password: 'First-pass-2027', meta });
+  assert.equal(again.user.mustChangePassword, false);
+  assert.ok(f.auditActions().includes('LOGIN_SUCCESS'));
+
+  // Switched off: no first sign-in.
+  const off = createAuthService({ db: f.db, config: f.config, clock: f.clock, passwordParams: f.passwordParams });
+  await f.addUser({ username: 'test.first2', role: 'OPERATOR' });
+  await assert.rejects(off.login({ identifier: 'test.first2', password: '', meta }), { code: 'UNAUTHORIZED' });
+});

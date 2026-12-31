@@ -20,7 +20,7 @@ export function renderLogin(container, { onSignedIn, message } = {}) {
   const status = h('div', { class: 'status error', role: 'alert' }, message || '');
   if (message) status.className = 'status';
   const username = h('input', { id: 'username', name: 'username', autocomplete: 'username', required: true, maxlength: 254 });
-  const password = h('input', { id: 'password', name: 'password', type: 'password', autocomplete: 'current-password', required: true, maxlength: 128 });
+  const password = h('input', { id: 'password', name: 'password', type: 'password', autocomplete: 'current-password', maxlength: 128 });
   const submit = h('button', { class: 'btn primary wide', type: 'submit' }, 'Sign in');
   const googleBox = h('div', { class: 'google-box hidden' });
 
@@ -35,7 +35,8 @@ export function renderLogin(container, { onSignedIn, message } = {}) {
     onsubmit: async (e) => {
       e.preventDefault();
       status.textContent = '';
-      if (!username.value.trim() || !password.value) { fail({ message: 'Enter your username and password.' }); return; }
+      // 31 Dec 2026: the password may be empty on the very first sign-in (the next screen sets it).
+      if (!username.value.trim()) { fail({ message: 'Enter your username.' }); return; }
       submit.disabled = true;
       submit.textContent = 'Signing in…';
       try {
@@ -66,6 +67,7 @@ export function renderLogin(container, { onSignedIn, message } = {}) {
         h('div', { class: 'login-brand' }, h('h1', { class: 'login-title' }, 'Transport Management')),
         h('p', { class: 'login-sub' }, 'Sign in with your username or email'),
         status, form, googleBox,
+        h('p', { class: 'login-help' }, 'First time? Type your username, leave the password empty and press Sign in – you will set your own password next.'),
         h('p', { class: 'login-help' }, 'Forgot your password? Ask your OTMS administrator to reset it.'),
         h('div', { class: 'login-powered' }, h('span', {}, 'Powered by'),
           h('img', { width: 88, height: 28, src: 'assets/img/cb-logo.jpg', alt: 'C&B Consulting & Beyond' })))));

@@ -25,7 +25,8 @@ function authRoutes({ authService, config }) {
   const cookieCfg = { isProd: config.isProd, sameSite: config.auth.cookieSameSite };
 
   const loginLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false,
+    // 20 sign-ins per 15 minutes per address. Only the in-memory screen-test server sets a higher number.
+    windowMs: 15 * 60 * 1000, limit: config.auth.loginRateLimit || 20, standardHeaders: 'draft-7', legacyHeaders: false,
     handler: (req, res) => res.status(429).json({
       error: { code: 'RATE_LIMITED', message: 'Too many sign-in attempts. Please wait 15 minutes.', requestId: req.id },
     }),
@@ -40,9 +41,9 @@ function authRoutes({ authService, config }) {
   router.post('/login', loginLimiter, async (req, res) => {
     const body = validate(req.body, {
       username: { type: 'string', required: true, max: 254 },
-      password: { type: 'string', required: true, max: 256, trim: false },
+      password: { type: 'string', max: 256, trim: false }, // empty = first sign-in (no password yet)
     });
-    send(res, await authService.login({ identifier: body.username, password: body.password, meta: metaOf(req) }));
+    send(res, await authService.login({ identifier: body.username, password: body.password || '', meta: metaOf(req) }));
   });
 
   router.post('/google', loginLimiter, async (req, res) => {
@@ -82,10 +83,10 @@ function authRoutes({ authService, config }) {
 
   router.post('/change-password', requireUser, async (req, res) => {
     const body = validate(req.body, {
-      currentPassword: { type: 'string', required: true, max: 256, trim: false },
+      currentPassword: { type: 'string', max: 256, trim: false }, // not asked after a first sign-in
       newPassword: { type: 'string', required: true, max: 256, trim: false },
     });
-    send(res, await authService.changePassword({ user: req.user, ...body, meta: metaOf(req) }));
+    send(res, await authService.changePassword({ user: req.user, ...body, currentPassword: body.currentPassword || '', meta: metaOf(req) }));
   });
 
   return router;
