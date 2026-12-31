@@ -10,7 +10,7 @@ import { toast, tiles, pager, downloadCsv, filterBar, monthStart } from './expen
  * SMS (29 Dec 2026) – bus breakdown and alternate bus messages through the OpenSMS Android gateway.
  *   Fleet Planning › Breakdown SMS   pick the bus, the places, the message; preview; send
  *   Fleet Planning › SMS history     every message with its status at the phone; retry / cancel; export
- *   Admin › SMS setup                test SMS, test / live mode, daily limit, executives, templates, employees
+ *   Fleet Planning › SMS setup                test SMS, test / live mode, daily limit, executives, templates, employees
  * The OpenSMS key stays on the server; this page never sees it.
  */
 const STATUS = {
@@ -194,7 +194,7 @@ export async function renderBreakdown(outlet) {
         h('button', { class: 'btn whatsapp', type: 'button', onclick: async () => {
           const ok = await copy(ch.text);
           if (ch.link) { window.open(ch.link, '_blank', 'noopener'); toast(ok ? 'Message copied – paste it in the channel and post' : 'Copy failed – select the text above and copy it', ok ? 'good' : 'bad'); }
-          else toast(ok ? 'Message copied. Add the channel link in Admin › SMS setup to open it from here.' : 'Copy failed – select the text and copy it', ok ? 'good' : 'bad');
+          else toast(ok ? 'Message copied. Add the channel link in Fleet Planning › SMS setup to open it from here.' : 'Copy failed – select the text and copy it', ok ? 'good' : 'bad');
         } }, ch.link ? 'Copy & open WhatsApp channel' : 'Copy message'),
         eventId ? h('button', { class: 'btn primary', type: 'button', onclick: async (e) => {
           try { await api.post(`/api/v1/sms/breakdown/${encodeURIComponent(eventId)}/channel-posted`, {}); e.target.disabled = true; posted.textContent = ' Recorded as posted.'; loadEvents(); } catch (err) { toast(err.message, 'bad'); }
@@ -248,7 +248,7 @@ export async function renderBreakdown(outlet) {
       placeBox, addPlace, h('div', { class: 'bd-typed' }, typedPlace, empPlaceList, typedBtn),
       h('h3', {}, 'Message'), tplBox,
       h('label', { class: 'field keypad-by' }, h('b', {}, 'Keypad users get the SMS from'), keypadSel, h('span', { class: 's' }, 'My phone: a button opens Google Messages with the numbers and the message filled in – you press send. Android users get the WhatsApp channel post.')),
-      h('label', { class: 'tick-label' }, execChk, ' Also send to the transport executives (Admin › SMS setup)'),
+      h('label', { class: 'tick-label' }, execChk, ' Also send to the transport executives (Fleet Planning › SMS setup)'),
       h('label', { class: 'tick-label' }, androidChk, ' Also SMS the Android users (normally they get the WhatsApp channel post – tick only for those not on the channel yet)'),
       h('div', { class: 'tbl-tools' }, h('span', { class: 'grow' }), h('button', { class: 'btn', type: 'button', onclick: preview }, 'Preview'))),
     resultBox, previewBox,

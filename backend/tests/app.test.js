@@ -475,13 +475,17 @@ test('10 am mail outbox: only the Apps Script with the private key can read it',
   } finally { server.close(); }
 });
 
-test('sms API: data entry is refused; admins see the status; the OpenSMS key is never returned (29 Dec 2026)', { skip }, async () => {
+test('sms API: data entry may use SMS (31 Dec 2026) but not go live or delete; admins see the status; the OpenSMS key is never returned', { skip }, async () => {
   await withServer(async ({ call, login, f }) => {
     await f.addUser({ username: 'sms.op', password: PW });
     await f.addUser({ username: 'sms.admin', role: 'ADMIN', password: PW });
     const op = await login('sms.op');
-    assert.equal((await call('/api/v1/sms/status', { token: op.token })).status, 403);
-    assert.equal((await call('/api/v1/sms/breakdown/send', { method: 'POST', token: op.token, body: {} })).status, 403);
+    assert.equal((await call('/api/v1/sms/status', { token: op.token })).status, 200);
+    assert.notEqual((await call('/api/v1/sms/employees', { token: op.token })).status, 403); // SMS setup lists (the test sheet has no SMS tabs)
+    assert.equal((await call('/api/v1/sms/settings', { method: 'PUT', token: op.token, body: { mode: 'live' } })).status, 403); // live: Super Admin only
+    await f.addUser({ username: 'sms.viewer', role: 'VIEWER', password: PW });
+    const vw = await login('sms.viewer');
+    assert.equal((await call('/api/v1/sms/status', { token: vw.token })).status, 403);
     const ad = await login('sms.admin');
     const st = await call('/api/v1/sms/status', { token: ad.token });
     assert.equal(st.status, 200);

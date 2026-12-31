@@ -157,7 +157,7 @@ function createSmsService({ db, client, clock = () => new Date(), logger = null,
     const kind = KINDS.includes(meta.kind) ? meta.kind : 'Manual';
     const s = await settings();
     const direct = Boolean(meta.direct); // admin test SMS: always to the number typed
-    if (!direct && s.mode !== 'live' && !s.testTo) throw new ValidationError('SMS is in test mode and no test number is set – add one on Admin › SMS setup.');
+    if (!direct && s.mode !== 'live' && !s.testTo) throw new ValidationError('SMS is in test mode and no test number is set – add one on Fleet Planning › SMS setup.');
     await rows('smsLog', 'SMS_Log');
     const now = nowIso();
     const since = ms(now) - DEDUPE_MINUTES * 60000;
