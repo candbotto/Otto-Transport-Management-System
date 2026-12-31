@@ -78,7 +78,7 @@ test('roles: permissions per role', () => {
   assert.equal(hasPermission('VIEWER', 'reports:read'), false); // cost reports: Super Admin and Admin only
   assert.equal(hasPermission('MANAGER', 'reports:read'), false);
   assert.equal(hasPermission('ADMIN', 'reports:read'), true);
-  assert.equal(hasPermission('ADMIN', 'users:manage'), false);
+  assert.equal(hasPermission('ADMIN', 'users:manage'), true); // 31 Dec 2026: Admin adds and edits users (not Super Admins)
   assert.equal(hasPermission('VIEWER', 'fuel:create'), false);
   assert.equal(hasPermission(null, 'dashboard:read'), false);
   assert.deepEqual(permissionsFor('nope'), []);

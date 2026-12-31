@@ -7,6 +7,9 @@ import { dialog } from '../core/dialog.js';
 /** Users: list, search, add, edit, set temporary password. */
 export async function render(outlet) {
   const canManage = auth.can('users:manage');
+  // 31 Dec 2026: Admin can add and edit users too, but only a Super Admin changes Super Admins or gives that role.
+  const iAmSuper = (auth.user || {}).role === 'SUPER_ADMIN';
+  const canTouch = (u) => canManage && (iAmSuper || u.role !== 'SUPER_ADMIN');
   const [users, roles] = await Promise.all([api.get('/api/v1/users'), api.get('/api/v1/roles')]);
   const roleLabel = Object.fromEntries(roles.map((r) => [r.code, r.label]));
   const state = { users, q: '', role: '', status: '', page: 1 };
@@ -53,9 +56,9 @@ export async function render(outlet) {
         h('td', {}, h('span', { class: `pill ${u.status === 'Active' ? 'good' : 'muted'}` }, u.status || '—')),
         h('td', {}, u.email || ''),
         h('td', {}, passwordPill(u), u.lastLoginAt ? h('div', { class: 's' }, `Last sign-in ${formatDateTime(u.lastLoginAt)}`) : null),
-        canManage ? h('td', { class: 'actions' },
+        canManage ? h('td', { class: 'actions' }, canTouch(u) ? [
           h('button', { class: 'btn small', onclick: () => openForm(u) }, 'Edit'),
-          h('button', { class: 'btn small', onclick: () => openPassword(u) }, 'Set password')) : null));
+          h('button', { class: 'btn small', onclick: () => openPassword(u) }, 'Set password')] : h('span', { class: 's' }, 'Super Admin only')) : null));
     }
     mount(pager,
       h('span', { class: 'info' }, `${rows.length} user${rows.length === 1 ? '' : 's'} · Page ${state.page} of ${pages}`),
@@ -81,7 +84,7 @@ export async function render(outlet) {
       field('displayName', 'Full name', inp('displayName', { required: true, maxlength: 100, value: editing ? user.displayName || '' : '' })),
       field('email', 'Email', inp('email', { type: 'email', maxlength: 254, value: editing ? user.email || '' : '' }), 'Needed for Google sign-in.'),
       field('role', 'Role', h('select', { id: 'f-role', disabled: isSelf },
-        roles.map((r) => h('option', { value: r.code, selected: editing ? user.role === r.code : r.code === 'OPERATOR' }, `${r.label} – ${r.description}`)))),
+        roles.filter((r) => iAmSuper || r.code !== 'SUPER_ADMIN').map((r) => h('option', { value: r.code, selected: editing ? user.role === r.code : r.code === 'OPERATOR' }, `${r.label} – ${r.description}`)))),
       field('status', 'Status', h('select', { id: 'f-status', disabled: isSelf },
         ['Active', 'Inactive'].map((s) => h('option', { value: s, selected: editing ? user.status === s : s === 'Active' }, s)))),
       field('notes', 'Notes', h('textarea', { id: 'f-notes', maxlength: 500, rows: 2 }, editing ? user.notes || '' : '')),
