@@ -25,7 +25,8 @@ function authRoutes({ authService, config }) {
   const cookieCfg = { isProd: config.isProd, sameSite: config.auth.cookieSameSite };
 
   const loginLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false,
+    // 20 sign-ins per 15 minutes per address. Only the in-memory screen-test server sets a higher number.
+    windowMs: 15 * 60 * 1000, limit: config.auth.loginRateLimit || 20, standardHeaders: 'draft-7', legacyHeaders: false,
     handler: (req, res) => res.status(429).json({
       error: { code: 'RATE_LIMITED', message: 'Too many sign-in attempts. Please wait 15 minutes.', requestId: req.id },
     }),

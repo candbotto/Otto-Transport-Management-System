@@ -71,7 +71,7 @@ async function main() {
 
   const config = { isProd: false, corsOrigins: ['http://localhost:5500'],
     jwt: { accessSecret: 'e2e-only-access-secret-0123456789abcdef', refreshSecret: 'e2e-only-refresh-secret-0123456789abcdef' },
-    auth: { accessTtlSeconds: 3600, refreshTtlDays: 1, cookieSameSite: null, googleClientId: null, googleAllowedDomains: [], firstSignin: true } };
+    auth: { accessTtlSeconds: 3600, refreshTtlDays: 1, cookieSameSite: null, googleClientId: null, googleAllowedDomains: [], firstSignin: true, loginRateLimit: 500 } }; // many test sign-ins from one address
   const quiet = { debug() {}, info() {}, warn() {}, error(m, x) { console.error('backend error:', m, x && x.error ? x.error.message : ''); } };
   // A fake Google Drive in memory for bill documents (nothing leaves this machine).
   const files = new Map();
