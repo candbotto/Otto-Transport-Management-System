@@ -48,10 +48,11 @@ const ROLES = Object.freeze({
   },
   ADMIN: {
     label: 'Admin',
-    description: 'All transport data, cost reports and approvals; can see users but not change them',
+    description: 'All transport data, cost reports and approvals; can add and edit users (not Super Admins)',
     permissions: [
       ...BILLS_ALL,
       'dashboard:read', 'users:read', 'audit:read',
+      'users:manage', // 31 Dec 2026 (owner): add and edit users; Super Admin accounts and role stay Super Admin only
       ...each([...MASTERS, ...TRANSACTIONS], ['read', 'create', 'update', 'delete', 'manage']),
       ...each(APPROVABLE, ['approve']),
       'approvals:read', 'approvals:approve', 'reports:read', 'reports:export',

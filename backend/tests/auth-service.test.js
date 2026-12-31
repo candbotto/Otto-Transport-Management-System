@@ -146,7 +146,7 @@ test('google sign-in only for an existing active user with that email', async ()
 test('users admin: create, unique names, role and status guards', async () => {
   const s = setup();
   const admin = await s.addUser({ username: 'test.admin', role: 'SUPER_ADMIN', password: PW });
-  const actor = { id: admin.User_ID };
+  const actor = { id: admin.User_ID, role: 'SUPER_ADMIN' };
   const created = await s.usersService.create({ username: 'test.new', displayName: 'Test New', role: 'VIEWER', temporaryPassword: 'Temp-pass-123' }, { actor, meta });
   assert.equal(created.id, 'USR-0002');
   assert.equal(created.hasPassword, true);
@@ -168,7 +168,23 @@ test('users admin: create, unique names, role and status guards', async () => {
 test('last active Super Admin cannot be removed', async () => {
   const s = setup();
   const a = await s.addUser({ username: 'test.sa', role: 'SUPER_ADMIN' });
-  await assert.rejects(s.usersService.update(a.User_ID, { status: 'Inactive', expectedVersion: 1 }, { actor: { id: 'USR-OTHER' }, meta }), { code: 'VALIDATION_ERROR' });
+  await assert.rejects(s.usersService.update(a.User_ID, { status: 'Inactive', expectedVersion: 1 }, { actor: { id: 'USR-OTHER', role: 'SUPER_ADMIN' }, meta }), { code: 'VALIDATION_ERROR' });
+});
+
+test('Admin can add and edit users but cannot touch Super Admins (31 Dec 2026)', async () => {
+  const s = setup();
+  const sa = await s.addUser({ username: 'test.sa', role: 'SUPER_ADMIN' });
+  const ad = await s.addUser({ username: 'test.ad', role: 'ADMIN' });
+  const actor = { id: ad.User_ID, role: 'ADMIN' };
+  const u = await s.usersService.create({ username: 'test.op', displayName: 'Test Op', role: 'OPERATOR', temporaryPassword: 'Temp-pass-123' }, { actor, meta });
+  const edited = await s.usersService.update(u.id, { displayName: 'Test Operator', role: 'VIEWER', expectedVersion: 1 }, { actor, meta });
+  assert.equal(edited.displayName, 'Test Operator');
+  assert.equal(edited.role, 'VIEWER');
+  await assert.rejects(s.usersService.create({ username: 'test.sa2', displayName: 'X', role: 'SUPER_ADMIN' }, { actor, meta }), { code: 'FORBIDDEN' });
+  await assert.rejects(s.usersService.update(u.id, { role: 'SUPER_ADMIN', expectedVersion: 2 }, { actor, meta }), { code: 'FORBIDDEN' });
+  await assert.rejects(s.usersService.update(sa.User_ID, { displayName: 'Changed', expectedVersion: 1 }, { actor, meta }), { code: 'FORBIDDEN' });
+  await assert.rejects(s.usersService.assertCanManage(actor, sa.User_ID), { code: 'FORBIDDEN' });
+  await s.usersService.assertCanManage(actor, u.id);
 });
 
 test('deactivating a user ends their sessions immediately', async () => {
@@ -176,7 +192,7 @@ test('deactivating a user ends their sessions immediately', async () => {
   const admin = await s.addUser({ username: 'test.admin', role: 'SUPER_ADMIN' });
   const u = await s.addUser({ username: 'test.target', password: PW });
   const r = await s.authService.login({ identifier: 'test.target', password: PW, meta });
-  await s.usersService.update(u.User_ID, { status: 'Inactive', expectedVersion: 1 }, { actor: { id: admin.User_ID }, meta });
+  await s.usersService.update(u.User_ID, { status: 'Inactive', expectedVersion: 1 }, { actor: { id: admin.User_ID, role: 'SUPER_ADMIN' }, meta });
   assert.equal(await s.authService.resolveSession(s.claims(r)), null);
 });
 

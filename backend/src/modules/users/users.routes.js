@@ -49,6 +49,7 @@ function usersRoutes({ usersService, authService }) {
 
   router.post('/:id/password', authorize('users:manage'), async (req, res) => {
     const body = validate(req.body, { temporaryPassword: { type: 'string', required: true, max: 128, trim: false } });
+    await usersService.assertCanManage(req.user, req.params.id); // Admin cannot reset a Super Admin's password
     await authService.setTemporaryPassword({ targetUserId: req.params.id, password: body.temporaryPassword, actor: req.user, meta: metaOf(req) });
     res.status(204).end();
   });

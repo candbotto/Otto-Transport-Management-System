@@ -47,7 +47,24 @@ function createUsersService({ db, authService, clock = () => new Date() }) {
     return (await users.findAll()).filter((u) => u.User_ID !== exceptId && isActive(u) && normalizeRole(u.Role) === 'SUPER_ADMIN');
   }
 
+  /**
+   * 31 Dec 2026 (owner): Admin may add and edit users too, but only a Super Admin may create a Super Admin, give
+   * the Super Admin role, or change a Super Admin's details or password.
+   */
+  const isSuper = (actor) => normalizeRole(actor && actor.role) === 'SUPER_ADMIN';
+  function guardSuper(actor, { newRole, target } = {}) {
+    if (isSuper(actor)) return;
+    if (newRole === 'SUPER_ADMIN') throw new ForbiddenError('Only a Super Admin can give the Super Admin role');
+    if (target && normalizeRole(target.Role) === 'SUPER_ADMIN') throw new ForbiddenError('Only a Super Admin can change a Super Admin');
+  }
+  async function assertCanManage(actor, id) {
+    const target = await users.findById(id, { fresh: true });
+    if (!target) throw new NotFoundError('User not found');
+    guardSuper(actor, { target });
+  }
+
   async function create(input, { actor, meta = {} }) {
+    guardSuper(actor, { newRole: input.role });
     await assertUnique({ username: input.username, email: input.email });
     const created = await users.insert({
       Username: input.username,
@@ -68,6 +85,7 @@ function createUsersService({ db, authService, clock = () => new Date() }) {
     const current = await users.findById(id, { fresh: true });
     if (!current) throw new NotFoundError('User not found');
     const { expectedVersion, ...changes } = input;
+    guardSuper(actor, { newRole: changes.role, target: current });
 
     if (id === actor.id && changes.role && changes.role !== normalizeRole(current.Role)) {
       throw new ForbiddenError('You cannot change your own role');
@@ -101,7 +119,7 @@ function createUsersService({ db, authService, clock = () => new Date() }) {
     return (await users.findAll({ includeDeleted: true })).map((u) => ({ id: u.User_ID, name: u.Display_Name || u.User_ID }));
   }
 
-  return { list, create, update, names };
+  return { list, create, update, names, assertCanManage };
 }
 
 module.exports = { createUsersService };
