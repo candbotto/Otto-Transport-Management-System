@@ -3,7 +3,7 @@ import { api } from '../core/api.js';
 import { auth } from '../core/auth.js';
 import { dialog, confirmDialog } from '../core/dialog.js';
 import { toast } from './expense.parts.js';
-import { printTable } from './report.out.js';
+import { printTable, FLEET_PLAN_DESIG } from './report.out.js';
 
 /**
  * Daily entry › Duty plan (26 Dec 2026). The week's special duties for Bus drivers, worked out from the trip
@@ -314,7 +314,7 @@ export async function render(outlet) {
         r.manual ? `${r.Driver_Name} *` : r.Driver_Name, r.Employee_ID || '', r.Vehicle_No || ''];
     });
     await printTable({
-      title: 'வாராந்திர சிறப்பு பணி ஒதுக்கீடு – Weekly Special Duty Allocation', landscape: false, compact: true, file: `OTMS Duty Plan ${p.week}`, bill: { module: 'duties', month: p.week },
+      title: 'வாராந்திர சிறப்பு பணி ஒதுக்கீடு – Weekly Special Duty Allocation', landscape: false, compact: true, desig: FLEET_PLAN_DESIG, file: `OTMS Duty Plan ${p.week}`, bill: { module: 'duties', month: p.week },
       info: [['வாரம் / Week', `${formatDate(p.week)} – ${formatDate(p.end)}`], ['பணிகள் / Duties', formatNumber(p.rows.length)], ...(groups.length ? [['விடுப்பு / Leave', groups.map((g) => `${g.name} (${g.days})`).join(', ')]] : [])],
       head: [['S.No', true], ['நாள் / Day'], ['பணி / Duty'], ['ஓட்டுநர் / Driver'], ['Emp Id'], ['பேருந்து / Bus']],
       rows,

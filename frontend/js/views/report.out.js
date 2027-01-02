@@ -78,8 +78,12 @@ export function wholeMonth(from, to, module) {
  * real approvers and the date each one approved (27 Dec 2026); otherwise names only, for signing by hand.
  */
 const PRINT_DESIG = { 1: 'Manager – Fleet', 2: 'Sr. Manager – Admin', 3: 'Head – Factory & WH' };
-export async function ackBlock(bill = null) {
+/** Fleet Planning prints (duty plan, bus allocation): the 2nd signature is the DGM – HR & IR (owner, 2 Jan 2027). */
+export const FLEET_PLAN_DESIG = { 2: 'DGM – HR & IR' };
+export async function ackBlock(bill = null, desigOverride = null) {
   const user = auth.user || {};
+  // 2 Jan 2027 (owner): some prints name a different post (Fleet Planning: DGM – HR & IR instead of Sr. Manager – Admin).
+  const D = { ...PRINT_DESIG, ...(desigOverride || {}) };
   let so = null;
   if (bill && bill.module && /^\d{4}-\d{2}(-\d{2})?$/.test(bill.month || '')) so = await api.get(`/api/v1/bills/${bill.module}/${bill.month}/signoff`).catch(() => null);
   const when = (iso) => (iso ? `Approved ${formatDate(String(iso).slice(0, 10))} ${String(iso).slice(11, 16)}` : '');
@@ -91,9 +95,9 @@ export async function ackBlock(bill = null) {
       ? box('Checked & Prepared by', '', so.preparedBy, so.preparedAt ? `Sent ${formatDate(String(so.preparedAt).slice(0, 10))}` : '')
       : box('Checked & Prepared by', user.role ? roleName(user.role) : '', user.displayName || user.username || ''),
     // 28 Dec 2026: designations only, never the approvers' names (people change; the post stays).
-    box('Approved by', '', PRINT_DESIG[1], when(step(1).at) || pending(1)),
-    box('Approved by', '', PRINT_DESIG[2], when(step(2).at) || pending(2)),
-    box('Final Authorization by', '', PRINT_DESIG[3], when(step(3).at) || pending(3)));
+    box('Approved by', '', D[1], when(step(1).at) || pending(1)),
+    box('Approved by', '', D[2], when(step(2).at) || pending(2)),
+    box('Final Authorization by', '', D[3], when(step(3).at) || pending(3)));
 }
 const roleName = (r) => ({ OPERATOR: 'Data entry', SUPERVISOR: 'Supervisor', MANAGER: 'Manager', ADMIN: 'Admin', SUPER_ADMIN: 'Super Admin', CB_ADMIN: 'C&B Admin', APPROVER: 'Approver', VIEWER: 'Viewer' }[r] || r);
 
@@ -204,7 +208,7 @@ export const printedLine = () => h('p', { class: 'note' }, `Printed ${formatDate
  * A payment / register sheet: masthead, title, info band, one table (numbers right-aligned), notes, acknowledgement.
  * head: [label, isNumber?][], rows: cell[][], total: cell[] | null.
  */
-export async function printTable({ title, info = [], head, rows, total = null, notes = [], landscape = false, file, bill = null, compact = false }) {
+export async function printTable({ title, info = [], head, rows, total = null, notes = [], landscape = false, file, bill = null, compact = false, desig = null }) {
   const sheet = h('div', { class: `print-sheet${landscape ? ' landscape' : ''}${compact ? ' compact' : ''}` }, masthead(),
     h('div', { class: 'report-title' }, title),
     info.length ? h('div', { class: 'header' }, info.map(([k, v]) => h('span', {}, h('b', {}, `${k}: `), v))) : null,
@@ -213,7 +217,7 @@ export async function printTable({ title, info = [], head, rows, total = null, n
       h('tbody', {}, rows.map((r) => h('tr', {}, r.map((c, i) => h('td', { class: head[i] && head[i][1] ? 'num' : '' }, c ?? '')))),
         total ? h('tr', { class: 'total' }, total.map((c, i) => h('td', { class: head[i] && head[i][1] ? 'num' : '' }, c ?? ''))) : null)),
     notes.map((n) => h('p', { class: 'note' }, n)),
-    await ackBlock(bill), printedLine());
+    await ackBlock(bill, desig), printedLine());
   printNow(sheet, { title: file || `OTMS ${title}`, landscape });
 }
 
