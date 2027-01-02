@@ -50,13 +50,15 @@ const NOTE = 'பேருந்துகள் இணைக்கப்பட�
       await page.fill('dialog[open] input[type=date]', day);
       await page.click('dialog[open] button[type=submit]');
       await page.waitForSelector('.print-sheet', { timeout: 10000, state: 'attached' }).catch(async () => { throw new Error('no print sheet; dialog says: ' + await page.textContent('dialog[open] .status.error').catch(() => '(closed)')); });
-      const out = await page.evaluate(() => ({ text: document.querySelector('.print-sheet').textContent, rows: document.querySelectorAll('.print-sheet tbody tr').length, cb: !!document.querySelector('.print-sheet img[src*="cb-logo"]'), otto: !!document.querySelector('.print-sheet img[src*="otto-logo"]') }));
+      const out = await page.evaluate(() => ({ text: document.querySelector('.print-sheet').textContent, rows: document.querySelectorAll('.print-sheet tbody tr').length, cb: !!document.querySelector('.print-sheet img[src*="cb-logo"]'), otto: !!document.querySelector('.print-sheet img[src*="otto-logo"]'), ack: (document.querySelector('.print-sheet .print-ack') || {}).textContent || '', empCol: [...document.querySelectorAll('.print-sheet th')].some((t) => t.textContent.trim() === 'Emp Id') }));
       await page.evaluate(() => { document.querySelectorAll('.print-sheet').forEach((e) => e.remove()); document.body.classList.remove('printing'); });
       return out;
     };
     const sun = await printDay(SUNDAY);
     if (sun.rows !== 2) problems.push(`Sunday sheet has ${sun.rows} buses, expected 2`);
     if (sun.cb) problems.push('Fleet Planning sheet still shows the C&B logo');
+    if (!/DGM – HR & IR/.test(sun.ack) || /Sr\. Manager – Admin/.test(sun.ack)) problems.push('signature should read DGM – HR & IR, not Sr. Manager – Admin');
+    if (!sun.empCol) problems.push('no Emp Id column on the bus allocation sheet');
     if (!sun.otto) problems.push('Fleet Planning sheet lost the OTTO logo');
     if (!sun.text.includes(NOTE)) problems.push('Sunday sheet has no Tamil note');
     if (!sun.text.includes('ஞாயிறு')) problems.push('Sunday sheet does not name the day in Tamil');

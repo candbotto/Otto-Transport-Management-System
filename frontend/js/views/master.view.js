@@ -5,7 +5,7 @@ import { dialog, confirmDialog } from '../core/dialog.js';
 import { PAGE_SIZE } from '../config.js';
 import { MASTER_SCREENS } from '../masters.js';
 import { downloadCsv } from './expense.parts.js';
-import { printTable } from './report.out.js';
+import { printTable, FLEET_PLAN_DESIG } from './report.out.js';
 import { inrShort, inrFull } from '../core/charts.js';
 import { experience, toIso } from '../core/dates.js';
 import { isAdminRole } from '../core/export.js';
@@ -296,11 +296,12 @@ export async function render(outlet, { route }) {
     await printTable({
       title: 'பேருந்து ஒதுக்கீடு – Bus Allocation',
       info: [['தேதி / Date', `${formatDate(day)} (${TA_DAYS[wd]} / ${EN_DAYS[wd]})`], ['பேருந்துகள் / Buses', formatNumber(list.length)]],
-      head: [['S.No', true], ['பேருந்து / Bus'], ['வழித்தடம் / Route'], ['ஓட்டுநர் / Driver'], ['குறிப்பு / Remarks']],
-      rows: list.map((r, i) => [String(i + 1), r.Vehicle_No || '', r.Route_Name || r.Route_ID || '', r.Driver_Name || '', r.Remarks || '']),
+      head: [['S.No', true], ['பேருந்து / Bus'], ['வழித்தடம் / Route'], ['ஓட்டுநர் / Driver'], ['Emp Id'], ['குறிப்பு / Remarks']],
+      rows: list.map((r, i) => [String(i + 1), r.Vehicle_No || '', r.Route_Name || r.Route_ID || '', r.Driver_Name || '', r.Employee_ID || '', r.Remarks || '']),
       notes: wd === 0 ? [SUNDAY_NOTE] : [],
       file: `OTMS Bus Allocation ${day}`,
       compact: true,
+      desig: FLEET_PLAN_DESIG,
     });
   }
   function openDatePdf() {
